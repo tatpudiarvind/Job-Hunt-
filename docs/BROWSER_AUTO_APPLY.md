@@ -4,10 +4,13 @@ The Worker drives a **visible** Chromium browser with a persistent profile so yo
 
 ## Setup
 
-1. Build the Worker once, then install the Playwright browser:
-   `pwsh src/ArvindJobHunter.Worker/bin/Debug/net10.0/playwright.ps1 install chromium`
-2. Start the Worker (`http://127.0.0.1:5310`). The profile lives under the Worker's `Browser/profile` folder.
-3. In **Settings → Browser auto-apply sites**, enable the sites you want (`company`, `linkedin`, `indeed`) and set a daily cap. LinkedIn and Indeed are off by default.
+1. Build the solution once, then install the Playwright browser:
+   `pwsh bin/ArvindJobHunter.Worker/Debug/net10.0/playwright.ps1 install chromium`
+2. Give the Worker and the API the same shared secret (at least 16 characters), and tell the API where the Worker is. For example, in PowerShell before starting both:
+   `$env:Worker__SharedSecret = "<your secret>"; $env:Worker__BaseUrl = "http://127.0.0.1:5310"`
+   The API uses the Worker only when both `Worker:BaseUrl` and `Worker:SharedSecret` are set. Otherwise the browser features are unavailable: opening or capturing a page, listing job links and importing a download answer "The Worker browser is not configured.", and filling a form answers "Browser auto-apply needs the Worker." A Worker started without a secret generates a one-time secret and prints it to its console.
+3. Start the Worker (`http://127.0.0.1:5310`). The browser profile lives in `browser/profile` under the Worker's output folder (`bin/ArvindJobHunter.Worker/Debug/net10.0/`), or under `Worker:BrowserDirectory` if you set it.
+4. In **Settings → Browser auto-apply sites**, enable the sites you want (`company`, `linkedin`, `indeed`) and set a daily cap. LinkedIn and Indeed are off by default.
 
 ## Flow
 
@@ -17,7 +20,7 @@ The Worker drives a **visible** Chromium browser with a persistent profile so yo
 4. Approve and execute it on the **Approvals** page. The executor re-checks the approval, execution mode, site switch, daily cap and resume file hash, then asks the Worker to click Submit in the same browser session.
 5. On success the application moves to **APPLIED** and the confirmation text and screenshot are recorded.
 
-In DEMO and DRY_RUN modes the final click is simulated.
+In DEMO and DRY_RUN modes the form is not submitted; executing the approval only records that the submission was approved.
 
 ## Resume selection
 

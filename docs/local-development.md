@@ -11,10 +11,9 @@ This guide describes the standard local development workflow for ArvindJobHunter
 The recommended local development environment includes:
 
 - .NET 10 SDK
-- Node.js 20 or later
-- Angular CLI 22-compatible tooling
+- Node.js 24 LTS (Angular CLI 22 needs Node.js 22.22.3 or later, 24.15 or later, or 26)
 
-Microsoft Word is not required for the current local workflow because resume automation uses Open XML in the present implementation path.
+Microsoft Word is not required for the current local workflow because resume automation uses Open XML in the present implementation path. Word or LibreOffice is needed only to export a tailored resume as PDF. Chromium, installed through Playwright, is needed only for the browser features and for the Worker's browser tests (see [BROWSER_AUTO_APPLY.md](BROWSER_AUTO_APPLY.md)).
 
 ---
 
@@ -34,7 +33,9 @@ Expected local endpoints:
 - API: `http://localhost:5228`
 - Worker (optional): `http://127.0.0.1:5310`
 
-The worker is optional unless the development scenario requires worker-based capabilities.
+The worker is optional unless the development scenario requires worker-based capabilities. The API uses it only when both `Worker:BaseUrl` and `Worker:SharedSecret` are configured, with the same secret on the Worker.
+
+If `dotnet build` stops with `NU1301`, a package source configured on your machine (not in this repository) could not be reached. Either fix that source, or run `dotnet restore ArvindJobHunter.slnx --ignore-failed-sources` followed by `dotnet build ArvindJobHunter.slnx --no-restore`.
 
 ---
 
@@ -44,14 +45,15 @@ The worker is optional unless the development scenario requires worker-based cap
 
 The API writes a Markdown log per day to `<data directory>/logs/jobhunter-api-<yyyy-MM-dd>.md`; the worker writes `src/ArvindJobHunter.Worker/logs/jobhunter-worker-<yyyy-MM-dd>.md`. Open them with VS Code's Markdown preview. Each API response has an `X-Correlation-Id` header that you can search for in the log. Details and settings: [logging.md](logging.md).
 
-Note: `dotnet test ArvindJobHunter.slnx` builds only the test projects and what they reference — the Worker is not among them. Use `dotnet build ArvindJobHunter.slnx` to compile everything.
+Note: `dotnet build ArvindJobHunter.slnx` also builds the Angular app (`npm run build`) through the web project. Run `npm ci` in `src/ArvindJobHunter.Web` first so that build uses the locked dependency versions.
 
 ## Frontend
 
 ```powershell
 cd src/ArvindJobHunter.Web
-npm install
+npm ci
 npm start
+npm test -- --watch=false
 npm run build
 ```
 
@@ -70,7 +72,7 @@ The application currently uses JSON-based local persistence.
 - Default data directory: `./data` under the API content root
 - Override setting: `Storage__DataDirectory`
 
-You can reset the local seeded state by removing the current data directory and restarting the application.
+Nothing is seeded: a fresh data directory has no account, profile, facts or jobs, and the app opens on the sign-up page. To start again from that state, stop the application, remove the data directory and start it again.
 
 Related document:
 
@@ -82,13 +84,18 @@ Related document:
 
 The default local mode is `DEMO`.
 
-In Demo mode:
+The execution mode decides what happens when an approved action is executed. In `DEMO` and `DRY_RUN`, execution records a receipt and nothing else: no document is written, Gmail is not contacted and no form is submitted. `LIVE` performs the action.
 
-- no real external provider calls should occur
-- no production-style external execution should occur
-- the environment remains safe for exploration and controlled testing
+The mode does not switch off other outbound requests. These happen in every mode when the feature is used:
 
-Other modes such as `DRY_RUN` and `LIVE` should be enabled intentionally and only when the related setup is understood.
+- job discovery and import from a URL fetch public job pages and feeds
+- the visible browser opens the pages you ask it to
+- an LLM provider other than `Demo` receives job text, verified facts and resume text (see `docs/llm-provider.md`)
+- connecting a Google account contacts Google
+
+Those are the backend's only outbound clients. The web page itself loads its fonts and icons from Google Fonts on every load.
+
+`DRY_RUN` and `LIVE` should be enabled intentionally and only when the related setup is understood.
 
 Related documents:
 
@@ -118,9 +125,17 @@ With the API running, this script validates a representative end-to-end path inc
 - audit coverage
 - logout flow
 
+The script signs up, or signs in as, a fixed test account and adds a job on every run. Point the API at a throw-away data directory first (`$env:Storage__DataDirectory`); against a data directory that already has a different account, the sign-in fails.
+
 ---
 
-## 8. Secret and Configuration Management
+## 8. Continuous Integration
+
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`: `npm ci`, the Vitest suite, the Angular build, `dotnet build`, the .NET tests (with Chromium installed so the Worker's browser tests run), a NuGet vulnerability check and `npm audit`. Run the same commands locally before opening a pull request.
+
+---
+
+## 9. Secret and Configuration Management
 
 Use either:
 
@@ -138,7 +153,7 @@ Do not commit real secrets to source control.
 
 ---
 
-## 9. Recommended Local Development Sequence
+## 10. Recommended Local Development Sequence
 
 1. build the solution
 2. run tests
@@ -150,8 +165,9 @@ Do not commit real secrets to source control.
 
 ---
 
-## 10. Related Documentation
+## 11. Related Documentation
 
+- `docs/IMPLEMENTATION_STATUS.md`
 - `docs/STARTUP_GUIDE.md`
 - `docs/architecture.md`
 - `docs/json-storage.md`
@@ -160,6 +176,6 @@ Do not commit real secrets to source control.
 
 ---
 
-## 11. Summary
+## 12. Summary
 
 The standard local development workflow is centered around a .NET 10 API, an Angular frontend, optional worker execution, and JSON-based local persistence. Developers should keep local secrets out of source control and use Demo mode by default unless a scenario explicitly requires more advanced runtime behavior.

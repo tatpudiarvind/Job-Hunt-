@@ -1,5 +1,7 @@
 # Job Hunter – UI/UX Redesign
 
+> Historical working notes. This redesign was merged into `main` as pull request #11 (commit `317d723`).
+
 Branch: `Arvind/ui-ux-redesign`
 
 ## Problems found (from review and screenshots)

@@ -12,12 +12,13 @@ Use this guide as the main source of truth for local OAuth setup and troubleshoo
 
 ArvindJobHunter uses Google OAuth to connect a Google account so the application can:
 
-- read Gmail messages
 - create Gmail drafts
 - send emails after approval
 - identify the connected Google account
 
-The application supports entering the OAuth settings directly in the Settings UI. Those values are then persisted into the API configuration through the backend settings endpoint.
+The connection also requests permission to read Gmail messages (`gmail.readonly`). Read endpoints exist in the API, but no screen uses them yet; see [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md), risk R9.
+
+The application supports entering the OAuth settings directly in the Settings UI. Those values are saved in the local data directory through the backend settings endpoint; the client secret is stored encrypted.
 
 ---
 
@@ -65,11 +66,14 @@ The frontend uses these backend settings endpoints:
 - `GET /api/settings/google-oauth`
 - `PUT /api/settings/google-oauth`
 
-The backend writes the saved values into:
+The backend saves the values in the data directory (`src/ArvindJobHunter.Api/data` when the API is started with `dotnet run`):
 
-- `src/ArvindJobHunter.Api/appsettings.json`
+- `google-oauth.json`: Client ID and Redirect URI
+- `secrets.json`: the Client Secret, encrypted with ASP.NET Core Data Protection
 
-Configuration keys:
+`appsettings.json` is not modified, and the Client Secret is never returned to the browser. Saved values take effect immediately.
+
+The configuration keys below (in `appsettings.json`, user secrets or environment variables) are read at startup and used only until values are saved in the UI:
 
 - `Google:ClientId`
 - `Google:ClientSecret`
@@ -172,7 +176,7 @@ Before attempting the connection flow, verify all of the following:
 The runtime flow is:
 
 1. the user saves Google OAuth settings from the UI
-2. the backend persists the values into configuration
+2. the backend saves the values in the local data directory
 3. the user selects **Connect Google**
 4. the backend generates the Google authorization URL
 5. the user signs in and approves permissions
@@ -254,10 +258,10 @@ The Settings page now includes fields for:
 - Google Client Secret
 - Redirect URI
 
-Saving those values updates the API `appsettings.json` file through the backend.
+Saving those values stores them in the local data directory: the Client ID and Redirect URI in `google-oauth.json`, and the Client Secret encrypted in `secrets.json`. `appsettings.json` is not changed.
 
 ### Q8. Do I still need to restart the backend after changing Google settings?
-In most cases, restarting remains the safest operational step after changing OAuth settings, especially when validating that the running process is using the latest configuration behavior.
+Not when you save them in the Settings page: saved values take effect immediately. Restart the backend only when the values come from `appsettings.json`, user secrets or environment variables, which are read at startup.
 
 ---
 

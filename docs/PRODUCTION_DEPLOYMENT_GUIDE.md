@@ -1,5 +1,7 @@
 # Production Deployment Guide - Google OAuth Integration
 
+> Status note, November 2026: nothing in this guide is exercised by a test or by CI, and the repository contains no deployment files (no Dockerfile, no publish profile). The application is a single-user, local-first tool: one local account, JSON files on disk, and a Worker that accepts loopback connections only. Before exposing the API beyond localhost, read the open security items in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md) (R4 and R12).
+
 ## Overview
 
 This guide explains how to deploy the OAuth-enabled ArvindJobHunter application to production with proper Google OAuth configuration.
