@@ -24,6 +24,18 @@ export const HELP_ARTICLES: HelpArticle[] = [
     ]
   },
   {
+    id: 'account-recovery',
+    category: 'Getting Started',
+    title: 'What if I forget my password?',
+    summary: 'Use the recovery code that was shown when the account was created. It is shown once and it works once.',
+    keywords: ['password', 'forgot', 'reset', 'recovery code', 'account', 'locked out', 'sign in'],
+    answer: 'When the account is created the app shows a recovery code once. Keep it somewhere safe, away from this computer. On the sign-in page choose “Forgot password?”, then enter the new password together with either your current password or the recovery code. A recovery code works once: after it has been used the app shows the next one, and the old one stops working. While signed in you can replace the code under Settings, which asks for your password. Only a hash of the code is stored, so the app cannot show a lost code again. An account created by an earlier version has no code until you create one under Settings or change the password.',
+    references: [
+      { title: 'User Guide', path: 'docs/USER_GUIDE.md' },
+      { title: 'Local Development', path: 'docs/local-development.md' }
+    ]
+  },
+  {
     id: 'google-oauth-config',
     category: 'Google OAuth',
     title: 'How do I configure Google OAuth in the application?',
@@ -123,12 +135,24 @@ export const HELP_ARTICLES: HelpArticle[] = [
     id: 'runtime-modes',
     category: 'Runtime & AI',
     title: 'What are the Demo, Dry Run, and Live modes?',
-    summary: 'Execution mode controls whether the app stays offline, simulates actions, or performs real approved work.',
-    keywords: ['demo', 'dry run', 'live', 'mode', 'runtime'],
-    answer: 'Demo mode is intended for safe offline exploration. Dry Run exercises the workflow without real external effects. Live mode enables real work such as file updates and Gmail operations, but still requires user approval before execution. The selected mode affects how far the system is allowed to go during automation.',
+    summary: 'The execution mode decides what executing an approved action does. It does not decide who analyses your jobs and your resume.',
+    keywords: ['demo', 'dry run', 'live', 'mode', 'runtime', 'offline'],
+    answer: 'The execution mode decides what happens when you execute an action you approved. In Demo and Dry Run modes the result is only recorded on this computer: no email is sent, Gmail is not contacted and no document is written. Live mode writes the document or uses Gmail, and only for an action you approved and then executed. The mode does not choose who analyses jobs and writes the proposals. That is the AI provider, which is selected separately in Settings, so a provider other than Demo receives job and resume text in every mode, Demo included. Job discovery, importing a posting from its address, the browser assistant and a connected Google account also use the internet when you use them, whatever the mode.',
     references: [
       { title: 'LLM Provider', path: 'docs/llm-provider.md' },
       { title: 'Approval Engine', path: 'docs/approval-engine.md' }
+    ]
+  },
+  {
+    id: 'ai-provider-data',
+    category: 'Runtime & AI',
+    title: 'What is sent to the AI provider?',
+    summary: 'With the Demo provider nothing is sent. Another provider receives the job posting, your verified facts and your resume text for the action you start.',
+    keywords: ['ai provider', 'llm', 'privacy', 'data', 'sent', 'openai', 'gemini', 'resume text', 'cloud', 'offline'],
+    answer: 'The Demo provider works on this computer and sends nothing. With an OpenAI-compatible provider or Gemini, each action sends what it needs to the address saved in Settings. Analysing a job sends the job posting and the names of your verified skills. Preparing an application also sends your name, the text of your master resume and your verified facts. Drafting a recruiter email sends the job title, the company, your name and your verified facts. Finding facts in your resume sends up to 8,000 characters of the resume, unless you choose to read it on this computer with the built-in rules. Only verified facts are listed for the provider; the resume text is sent as it is written. This applies in Demo and Dry Run modes as well, because the execution mode does not choose the provider. A provider that runs on this computer, such as a local model server, keeps the text on this computer.',
+    references: [
+      { title: 'LLM Provider', path: 'docs/llm-provider.md' },
+      { title: 'User Guide', path: 'docs/USER_GUIDE.md' }
     ]
   },
   {
@@ -141,6 +165,18 @@ export const HELP_ARTICLES: HelpArticle[] = [
     references: [
       { title: 'JSON Storage', path: 'docs/json-storage.md' },
       { title: 'Architecture', path: 'docs/architecture.md' }
+    ]
+  },
+  {
+    id: 'backup-contents',
+    category: 'Data & Storage',
+    title: 'What does a backup contain, and what does it leave out?',
+    summary: 'The export holds your data files without any secret. Resume and cover-letter documents are not part of it.',
+    keywords: ['backup', 'export', 'import', 'restore', 'zip', 'secrets', 'move', 'new computer'],
+    answer: 'The export under Settings is a .zip of the data files: jobs, applications and their packages, approvals, receipts, resume versions, email drafts, browser applications, agent runs, the audit log, your profile and facts, the job-search preferences and the settings. It never contains the account file with the password and recovery-code hashes, the Google tokens, API keys or the encryption keys, so after restoring on another computer you create the account and enter the keys again. The resume and cover-letter documents in the resumes folder are not exported; copy that folder yourself and upload the master resume again. Importing replaces the current data files and keeps a backup copy of the previous ones in the data directory.',
+    references: [
+      { title: 'JSON Storage', path: 'docs/json-storage.md' },
+      { title: 'User Guide', path: 'docs/USER_GUIDE.md' }
     ]
   },
   {

@@ -30,8 +30,11 @@ export class ApiService {
   invalidateFact(id: string) { return this.post<CandidateFact>(`/candidate-profile/facts/${id}/invalidate`); }
   deleteFact(id: string) { return this.delete(`/candidate-profile/facts/${id}`); }
 
-  /** Reads the master resume and returns what it would add. Nothing is saved. */
-  previewResumeImport() { return this.post<ResumeImportPreview>('/candidate-profile/import/preview'); }
+  /**
+   * Reads the master resume and returns what it would add. Nothing is saved.
+   * With `builtInRulesOnly` the resume is read on this computer even when an AI provider is configured.
+   */
+  previewResumeImport(builtInRulesOnly = false) { return this.post<ResumeImportPreview>(`/candidate-profile/import/preview${builtInRulesOnly ? '?builtInRulesOnly=true' : ''}`); }
   /** Saves only what the request lists; every fact it stores is unverified. */
   confirmResumeImport(body: ConfirmResumeImportRequest) { return this.post<ResumeImportResult>('/candidate-profile/import/confirm', body); }
 

@@ -74,7 +74,7 @@ public static class ReadModelEndpoints
             if (OpenAiLlmProvider.Handles(provider))
             {
                 if (string.IsNullOrWhiteSpace(baseUrl)) errors["llmBaseUrl"] = ["Base URL is required for OpenAI-compatible providers."];
-                else if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out _)) errors["llmBaseUrl"] = ["Base URL must be an absolute URL."];
+                else if (LlmEndpoint.Problem(baseUrl) is { } problem) errors["llmBaseUrl"] = [problem];
                 if (string.IsNullOrWhiteSpace(apiKey)) errors["llmApiKey"] = ["API key is required for OpenAI-compatible providers."];
                 if (string.IsNullOrWhiteSpace(model)) errors["llmModel"] = ["Model is required for OpenAI-compatible providers."];
             }
@@ -331,7 +331,8 @@ public static class ReadModelEndpoints
             current.LlmModel, !string.IsNullOrWhiteSpace(openAi.ApiKey), current.MasterResumePath,
             !string.IsNullOrWhiteSpace(current.MasterResumePath) && File.Exists(current.MasterResumePath), dataDirectory,
             MasterResumeLayout.WarningFor(current.MasterResumePath),
-            current.CountryResumePaths.Count == 0 ? null : current.CountryResumePaths.ToDictionary(p => p.Key, p => p.Value));
+            current.CountryResumePaths.Count == 0 ? null : current.CountryResumePaths.ToDictionary(p => p.Key, p => p.Value),
+            OpenAiLlmProvider.Handles(current.LlmProvider) ? LlmEndpoint.Warning(current.LlmBaseUrl) : null);
 
     private static JobSearchPreferencesResponse ToJobSearchPreferencesResponse(JobSearchPreferences preferences) =>
         new(preferences.PreferredCountries, preferences.LinkedInProfileUrl, preferences.ResumeLinkedInProfileUrl,

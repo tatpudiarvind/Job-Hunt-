@@ -39,6 +39,14 @@ describe('ApiService', () => {
     expect((await pending).previewId).toBe('preview-1');
   });
 
+  it('previewResumeImport can ask for the resume to be read on this computer', async () => {
+    const pending = api.previewResumeImport(true);
+    const req = http.expectOne(`${environment.apiBaseUrl}/api/candidate-profile/import/preview?builtInRulesOnly=true`);
+    expect(req.request.method).toBe('POST');
+    req.flush({ previewId: 'preview-2', items: [] });
+    expect((await pending).previewId).toBe('preview-2');
+  });
+
   it('confirmResumeImport sends exactly the selection it was given', async () => {
     const selection = { previewId: 'preview-1', acceptedItemIds: ['i1'], replaceValueItemIds: [], acceptedProfileFields: ['NAME', 'CURRENT_ROLE'], acceptLinkedInUrl: false };
     const pending = api.confirmResumeImport(selection);

@@ -11,7 +11,9 @@ public static class DependencyInjection
     {
         services.AddSingleton(openAi);
         services.AddSingleton<ILlmProvider, DemoLlmProvider>();
-        services.AddHttpClient<OpenAiLlmProvider>();
+        // Job postings and resume text go to the address that was saved and nowhere else: a redirect is reported, not followed.
+        services.AddHttpClient<OpenAiLlmProvider>()
+            .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false });
         services.AddSingleton<ILlmProvider>(sp => sp.GetRequiredService<OpenAiLlmProvider>());
         services.AddSingleton<ILlmProviderResolver, LlmProviderResolver>();
 

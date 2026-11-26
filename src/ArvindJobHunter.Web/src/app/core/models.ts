@@ -150,7 +150,7 @@ export interface JobDiscoveryResult {
 /** `notes` says what was not produced or was left out, and why. */
 export interface JobPipelineResult { run: AgentRun; job: Job; resume: ResumeVersion | null; coverLetter: EmailDraft | null; resumeApproval: ApprovalRequest | null; notes?: string[]; }
 
-export interface Settings { mode: ExecutionMode; llmProvider: string; llmDisplayName: string; llmBaseUrl: string; llmConfigured: boolean; llmModel: string; openAiConfigured: boolean; masterResumePath: string; masterResumeExists: boolean; dataDirectory: string; masterResumeWarning?: string | null; countryResumePaths?: Record<string, string> | null; }
+export interface Settings { mode: ExecutionMode; llmProvider: string; llmDisplayName: string; llmBaseUrl: string; llmConfigured: boolean; llmModel: string; openAiConfigured: boolean; masterResumePath: string; masterResumeExists: boolean; dataDirectory: string; masterResumeWarning?: string | null; countryResumePaths?: Record<string, string> | null; llmWarning?: string | null; }
 export interface JobSearchPreferences {
   preferredCountries: string[];
   linkedInProfileUrl: string | null;

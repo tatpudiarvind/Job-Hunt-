@@ -57,7 +57,7 @@ public sealed record UpdateEmailDraftRequest(
     [property: Required] string Subject,
     [property: Required] string Body);
 
-public sealed record SettingsResponse(string Mode, string LlmProvider, string LlmDisplayName, string LlmBaseUrl, bool LlmConfigured, string LlmModel, bool OpenAiConfigured, string MasterResumePath, bool MasterResumeExists, string DataDirectory, string? MasterResumeWarning = null, IReadOnlyDictionary<string, string>? CountryResumePaths = null);
+public sealed record SettingsResponse(string Mode, string LlmProvider, string LlmDisplayName, string LlmBaseUrl, bool LlmConfigured, string LlmModel, bool OpenAiConfigured, string MasterResumePath, bool MasterResumeExists, string DataDirectory, string? MasterResumeWarning = null, IReadOnlyDictionary<string, string>? CountryResumePaths = null, string? LlmWarning = null);
 
 public sealed record SetJobCountryRequest(string? CountryCode);
 

@@ -76,6 +76,16 @@ describe('SettingsComponent', () => {
     expect(api['updateJobSearchPreferences']).toHaveBeenCalledWith(expect.objectContaining({ linkedInProfileUrl: null }));
   });
 
+  it('says under the execution modes who analyses jobs, so that Demo mode is not taken for offline', async () => {
+    const card = page.querySelector<HTMLElement>('[data-testid="llm-notice"]')!.closest('section')!;
+
+    expect(card.textContent).toContain('Execution mode & AI');
+    expect(card.querySelector('[data-testid="llm-notice"]')!.textContent).toContain('Nothing is sent to an AI provider.');
+    // The mode is described by what it does: it decides about approved actions, not about where text is analysed.
+    expect(card.textContent).toContain('Approved actions are only recorded: no email is sent and no document is written.');
+    expect(card.textContent).not.toContain('Nothing external');
+  });
+
   it('reports the facts a data import put back to unverified', async () => {
     api['importData'].mockResolvedValue({ importedFiles: ['candidate-facts.json'], skippedEntries: [], backupDirectory: 'C:\\data\\backups\\pre-import-1', factsResetForReview: 2 });
 

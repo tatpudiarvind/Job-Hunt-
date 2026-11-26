@@ -20,11 +20,12 @@ import { TextareaModule } from 'primeng/textarea';
 import { TooltipModule } from 'primeng/tooltip';
 import { ProgressBarModule } from 'primeng/progressbar';
 import { AccountRecoveryComponent } from './account-recovery.component';
+import { LlmNoticeComponent } from '../../shared/llm-notice.component';
 
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [ButtonModule, InputTextModule, TextareaModule, TooltipModule, ProgressBarModule, DecimalPipe, FormsModule, RouterLink, AccordionModule, SelectModule, MultiSelectModule, RadioButtonModule, PageHeaderComponent, StatusChipComponent, LoadingSkeletonComponent, AccountRecoveryComponent],
+  imports: [ButtonModule, InputTextModule, TextareaModule, TooltipModule, ProgressBarModule, DecimalPipe, FormsModule, RouterLink, AccordionModule, SelectModule, MultiSelectModule, RadioButtonModule, PageHeaderComponent, StatusChipComponent, LoadingSkeletonComponent, AccountRecoveryComponent, LlmNoticeComponent],
   template: `
     <div class="page">
       <app-page-header eyebrow="Configuration" title="Settings" icon="settings" subtitle="Control how far the assistant is allowed to go. Changes take effect immediately." />
@@ -73,7 +74,7 @@ import { AccountRecoveryComponent } from './account-recovery.component';
               <div class="modes" role="radiogroup" aria-label="Execution mode">
                 <label class="mode" [class.selected]="form.mode === 'DEMO'">
                   <p-radiobutton name="mode" value="DEMO" [(ngModel)]="form.mode" />
-                  <div><div class="row"><b>Demo</b><app-status-chip status="DEMO" /></div><span class="muted small">Nothing external, no files written. Safe for exploring.</span></div>
+                  <div><div class="row"><b>Demo</b><app-status-chip status="DEMO" /></div><span class="muted small">Approved actions are only recorded: no email is sent and no document is written. Safe for exploring.</span></div>
                 </label>
                 <label class="mode" [class.selected]="form.mode === 'DRY_RUN'">
                   <p-radiobutton name="mode" value="DRY_RUN" [(ngModel)]="form.mode" />
@@ -84,6 +85,7 @@ import { AccountRecoveryComponent } from './account-recovery.component';
                   <div><div class="row"><b>Live</b><app-status-chip status="LIVE" /></div><span class="muted small">Real resume files and Gmail — only after you approve and execute each action.</span></div>
                 </label>
               </div>
+              <app-llm-notice />
 
               @if (llmHelp()) {
                 <div class="alert info">
@@ -315,7 +317,7 @@ import { AccountRecoveryComponent } from './account-recovery.component';
 
             <section class="card">
               <div class="card-title"><span class="material-symbols-rounded">backup</span>Backup &amp; restore</div>
-              <p class="muted small">Exports jobs, applications, approvals, resumes, emails, receipts, audit log, profile and settings as a .zip. Secrets (login hash, Google tokens, encryption keys) are never exported.</p>
+              <p class="muted small">Exports jobs, applications, approvals, resume versions, emails, receipts, browser applications, the audit log, your profile and facts, your search preferences and the settings as a .zip. Secrets (the account file, API keys, Google tokens, encryption keys) are never exported. The resume documents themselves are not part of it: keep your own copy of them.</p>
               <div class="row mt">
                 <button pButton outlined [disabled]="busy()" (click)="exportData()"><span class="material-symbols-rounded">download</span>Download export</button>
               </div>

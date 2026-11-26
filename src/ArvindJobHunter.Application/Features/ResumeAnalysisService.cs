@@ -57,7 +57,15 @@ public sealed partial class ResumeAnalysisService(
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowReadingFromString };
 
     /// <summary>Reads the resume and reports what it would add or change. Nothing is saved.</summary>
-    public async Task<ResumeImportPreviewResponse> PreviewAsync(string resumePath, CancellationToken cancellationToken)
+    public Task<ResumeImportPreviewResponse> PreviewAsync(string resumePath, CancellationToken cancellationToken) =>
+        PreviewAsync(resumePath, builtInRulesOnly: false, cancellationToken);
+
+    /// <summary>
+    /// Reads the resume and reports what it would add or change. Nothing is saved.
+    /// With <paramref name="builtInRulesOnly"/> the resume is read on this computer even when a language model is
+    /// configured, so its text is sent nowhere.
+    /// </summary>
+    public async Task<ResumeImportPreviewResponse> PreviewAsync(string resumePath, bool builtInRulesOnly, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(resumePath) || !File.Exists(resumePath))
             throw new ResumeImportUnavailableException("No master resume is on file. Upload one in Settings first.");
@@ -80,7 +88,8 @@ public sealed partial class ResumeAnalysisService(
         var warnings = new List<string>();
         var unsupported = new List<ResumeImportUnsupportedItem>();
 
-        var extraction = await ExtractWithModelAsync(paragraphs.Select(p => p.Text), lines, warnings, unsupported, cancellationToken) ?? ExtractWithRules(lines);
+        var extraction = (builtInRulesOnly ? null : await ExtractWithModelAsync(paragraphs.Select(p => p.Text), lines, warnings, unsupported, cancellationToken))
+            ?? ExtractWithRules(lines);
         var tooLong = extraction.Items.Count(i => i.Text.Length > MaxItemLength);
         if (tooLong > 0)
         {
@@ -325,7 +334,7 @@ public sealed partial class ResumeAnalysisService(
         if (answeredNothing)
         {
             warnings.Add("The AI provider returned no facts for this resume, and nothing was filled in in its place. " +
-                         "To read the resume with the built-in rules instead, select the Demo provider in Settings and read it again.");
+                         "To read the resume with the built-in rules instead, choose to read it on this computer and read it again.");
         }
 
         // The evidence names who read the resume; when the provider does not say, its adapter's name stands in.

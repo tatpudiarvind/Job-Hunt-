@@ -88,6 +88,8 @@ describe('ResumeImportComponent', () => {
     expect(api.previewResumeImport).not.toHaveBeenCalled();
     expect(page.querySelector('[data-testid="reader-notice"]')!.textContent).toContain('Nothing is sent to an AI provider');
     expect(page.querySelector('[data-testid="import-start"]')!.textContent).toContain('master-Resume.docx');
+    // There is nothing to choose when no AI provider would read the resume.
+    expect(page.querySelector('[data-testid="on-this-computer"]')).toBeNull();
   });
 
   it('says which AI provider the resume text is sent to before it is sent', async () => {
@@ -96,6 +98,28 @@ describe('ResumeImportComponent', () => {
     const notice = page.querySelector('[data-testid="reader-notice"]')!.textContent!;
     expect(notice).toContain('is sent to Gateway (llama3.1:8b)');
     expect(api.previewResumeImport).not.toHaveBeenCalled();
+  });
+
+  it('lets the user keep the resume on this computer although an AI provider is configured', async () => {
+    await render({ ...settings, llmProvider: 'OpenAI', llmDisplayName: 'Gateway', llmModel: 'llama3.1:8b', llmConfigured: true });
+
+    await click('[data-testid="on-this-computer"]');
+
+    const notice = page.querySelector('[data-testid="reader-notice"]')!.textContent!;
+    expect(notice).toContain('The resume is read on this computer with built-in rules. Nothing is sent to Gateway.');
+    expect(notice).not.toContain('is sent to Gateway (');
+    await readResume();
+    expect(api.previewResumeImport).toHaveBeenCalledTimes(1);
+    expect(api.previewResumeImport).toHaveBeenCalledWith(true);
+  });
+
+  it('sends the resume to the AI provider unless the user chose otherwise', async () => {
+    await render({ ...settings, llmProvider: 'OpenAI', llmDisplayName: 'Gateway', llmModel: 'llama3.1:8b', llmConfigured: true });
+
+    await readResume();
+
+    expect(api.previewResumeImport).toHaveBeenCalledTimes(1);
+    expect(api.previewResumeImport).toHaveBeenCalledWith(false);
   });
 
   it('shows the preview with nothing ticked, so nothing can be saved by accident', async () => {

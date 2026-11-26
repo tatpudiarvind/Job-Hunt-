@@ -332,7 +332,8 @@ public sealed class ResumeAnalysisServiceTests : IDisposable
         Assert.All(preview.Profile, field => Assert.Null(field.Proposed));
         var warning = Assert.Single(preview.Warnings);
         Assert.StartsWith("The AI provider returned no facts for this resume, and nothing was filled in in its place.", warning);
-        Assert.Contains("Demo provider", warning);
+        // What to do about it is on the same page: no need to change the provider in Settings.
+        Assert.EndsWith("choose to read it on this computer and read it again.", warning);
     }
 
     [Fact]
@@ -432,6 +433,51 @@ public sealed class ResumeAnalysisServiceTests : IDisposable
         Assert.Empty(demo.Requests);
         Assert.Equal(FactProvenance.Heuristic, preview.Method);
         Assert.Empty(preview.Warnings);
+    }
+
+    [Fact]
+    public async Task Preview_OnThisComputerAtTheUsersChoice_SendsNothingToTheConfiguredModel()
+    {
+        // A model that would answer, and would answer more than the built-in rules find.
+        var llm = Model(new { name = "Jordan Avery", skills = new[] { "C#", "Azure", "Kubernetes" }, experience = new[] { "Worked remotely with UK clients on a relocation project." } });
+        var kit = Kit(llm);
+        kit.WriteResume(SampleResume);
+
+        var preview = await kit.Service.PreviewAsync(kit.ResumePath, builtInRulesOnly: true, CancellationToken.None);
+
+        Assert.Empty(llm.Requests);
+        Assert.Equal(FactProvenance.Heuristic, preview.Method);
+        Assert.Null(preview.LlmProvider);
+        Assert.Null(preview.LlmModel);
+        Assert.Empty(preview.Warnings);
+        // What the rules find is what they find without a model configured: the choice changes who reads, not the rules.
+        var withoutAModel = Kit();
+        withoutAModel.WriteResume(SampleResume);
+        var reference = await PreviewAsync(withoutAModel);
+        Assert.Equal(reference.Items.Select(i => (i.FactType, i.Name)), preview.Items.Select(i => (i.FactType, i.Name)));
+
+        // The same resume read without that choice does go to the model.
+        await PreviewAsync(kit);
+        Assert.Single(llm.Requests);
+    }
+
+    [Fact]
+    public async Task Confirm_OfAResumeReadOnThisComputer_RecordsThatNoModelReadIt()
+    {
+        var llm = Model(new { skills = new[] { "C#" } });
+        var kit = Kit(llm);
+        kit.WriteResume(SampleResume);
+        var preview = await kit.Service.PreviewAsync(kit.ResumePath, builtInRulesOnly: true, CancellationToken.None);
+
+        await ConfirmAsync(kit, preview, accept: [Item(preview, "SKILL", "Azure").Id]);
+
+        var fact = Assert.Single(await kit.AllFactsAsync());
+        Assert.False(fact.IsVerified);
+        var source = Assert.Single(fact.Provenance);
+        Assert.Equal(FactProvenance.Heuristic, source.Method);
+        Assert.Null(source.LlmProvider);
+        Assert.Null(source.LlmModel);
+        Assert.Empty(llm.Requests);
     }
 
     [Fact]

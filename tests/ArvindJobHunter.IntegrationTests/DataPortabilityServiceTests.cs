@@ -68,6 +68,33 @@ public sealed class DataPortabilityServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ExportAndImport_CarryTheSearchPreferencesAndTheBrowserApplications()
+    {
+        var preferences = Envelope("""{"preferredCountries":["Germany"],"preferredRoles":["Backend Engineer"],"linkedInProfileUrl":"https://www.linkedin.com/in/jordan-avery/"}""");
+        var submissions = Envelope("""[{"id":"7d3c2f6e-5b1a-4c0e-9d2f-1a2b3c4d5e6f","adapter":"Generic","status":"PREPARED"}]""");
+        await File.WriteAllTextAsync(Path.Combine(dir, "job-search-preferences.json"), preferences);
+        await File.WriteAllTextAsync(Path.Combine(dir, "submissions.json"), submissions);
+
+        var bytes = await new DataPortabilityService(dir).ExportAsync(CancellationToken.None);
+
+        using (var zip = new ZipArchive(new MemoryStream(bytes), ZipArchiveMode.Read))
+        {
+            var names = zip.Entries.Select(e => e.FullName).ToList();
+            Assert.Contains("job-search-preferences.json", names);
+            Assert.Contains("submissions.json", names);
+        }
+
+        // Into another, empty data directory: both files arrive as they were exported.
+        var target = Path.Combine(dir, "restored");
+        var result = await new DataPortabilityService(target).ImportAsync(new MemoryStream(bytes), CancellationToken.None);
+
+        Assert.Equal(["job-search-preferences.json", "submissions.json"], result.ImportedFiles);
+        Assert.DoesNotContain(result.SkippedEntries, entry => entry != "manifest.json");
+        Assert.Equal(preferences, await File.ReadAllTextAsync(Path.Combine(target, "job-search-preferences.json")));
+        Assert.Equal(submissions, await File.ReadAllTextAsync(Path.Combine(target, "submissions.json")));
+    }
+
+    [Fact]
     public async Task Export_RemovesTheLlmApiKey_ButKeepsTheOtherSettings()
     {
         await File.WriteAllTextAsync(Path.Combine(dir, "settings.json"), Envelope("""{"mode":"LIVE","llmProvider":"OpenAI","llmApiKey":"sk-live-1234567890","llmModel":"gpt-4o-mini"}"""));

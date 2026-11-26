@@ -29,6 +29,8 @@ public sealed class OpenAiLlmProvider(HttpClient httpClient, IRuntimeSettingsPro
         var current = await settings.GetAsync(cancellationToken);
         var resolved = Resolve(current);
         if (string.IsNullOrWhiteSpace(resolved.ApiKey)) throw new InvalidOperationException("The selected LLM is not configured. Set an API key in Settings.");
+        // The address can also come from configuration, which Settings never checked. Nothing is sent to one that is not a web address.
+        if (LlmEndpoint.Problem(resolved.BaseUrl) is { } problem) throw new InvalidOperationException($"The AI provider address cannot be used. {problem} Correct it in Settings.");
 
         var messages = new List<object> { new { role = "system", content = request.SystemPrompt } };
         messages.AddRange(request.Messages.Select(m => new { role = m.Role, content = m.Content }));
@@ -51,6 +53,25 @@ public sealed class OpenAiLlmProvider(HttpClient httpClient, IRuntimeSettingsPro
             endpoint, resolved.Model, schema, request.SystemPrompt.Length + request.Messages.Sum(m => m.Content.Length));
         var watch = Stopwatch.StartNew();
         using var response = await httpClient.SendAsync(message, cancellationToken);
+        if ((int)response.StatusCode is >= 300 and < 400)
+        {
+            // The client does not follow redirects, so the prompt went to the saved address only. Say where the
+            // provider pointed, without the query: the user decides whether that address is to be trusted.
+            var location = response.Headers.Location;
+            var target = "another address";
+            if (location is not null)
+            {
+                var absolute = location.IsAbsoluteUri ? location : new Uri(endpoint, location);
+                target = $"{absolute.Scheme}://{absolute.Authority}{absolute.AbsolutePath}";
+            }
+
+            logger.LogError("LLM call to {Endpoint} (model {Model}, schema {Schema}) was answered with a redirect ({StatusCode}) to {Target}; it was not followed",
+                endpoint, resolved.Model, schema, (int)response.StatusCode, target);
+            throw new HttpRequestException(
+                $"{resolved.DisplayName} answered with a redirect ({(int)response.StatusCode}) to {target}. Redirects are not followed, so nothing was sent there. If that is the provider's address, save it as the Base URL in Settings.",
+                null, response.StatusCode);
+        }
+
         if (!response.IsSuccessStatusCode)
         {
             var detail = ErrorDetail(await response.Content.ReadAsStringAsync(cancellationToken));

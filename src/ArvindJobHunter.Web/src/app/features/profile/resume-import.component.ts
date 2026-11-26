@@ -9,6 +9,7 @@ import { describeError } from '../../core/auth.interceptor';
 import { ResumeImportItem, ResumeImportItemStatus, ResumeImportPreview, ResumeImportResult, Settings } from '../../core/models';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { LoadingSkeletonComponent } from '../../shared/loading-skeleton.component';
+import { usesRemoteModel } from '../../shared/llm-notice.component';
 import { evidenceLocation, readBy } from './fact-evidence';
 
 const FIELD_LABELS: Record<string, string> = { NAME: 'Name', CURRENT_ROLE: 'Current role', CURRENT_COMPANY: 'Current company' };
@@ -223,15 +224,26 @@ const FIELD_LABELS: Record<string, string> = { NAME: 'Name', CURRENT_ROLE: 'Curr
             @if (s.masterResumeExists) {
               <p>The assistant reads <b class="mono">{{ fileName(s.masterResumePath) }}</b> and shows what it found. Your profile does not change at this step.</p>
               <div class="alert info mt" data-testid="reader-notice">
-                <span class="material-symbols-rounded">{{ usesModel(s) ? 'cloud_upload' : 'computer' }}</span>
-                @if (usesModel(s)) {
+                <span class="material-symbols-rounded">{{ sendsResume(s) ? 'cloud_upload' : 'computer' }}</span>
+                @if (sendsResume(s)) {
                   <span>The resume text (up to 8,000 characters) is sent to <b>{{ s.llmDisplayName }}</b> ({{ s.llmModel }}) to find the facts. Only text that is written in your resume is kept; anything else the AI returns is listed separately and cannot be added.</span>
+                } @else if (usesModel(s)) {
+                  <span>The resume is read on this computer with built-in rules. Nothing is sent to {{ s.llmDisplayName }}.</span>
                 } @else if (isDemo(s)) {
                   <span>The resume is read on this computer with built-in rules. Nothing is sent to an AI provider.</span>
                 } @else {
                   <span>{{ s.llmDisplayName }} has no API key, so the resume is read on this computer with built-in rules. Nothing is sent to an AI provider.</span>
                 }
               </div>
+              @if (usesModel(s)) {
+                <div class="choice mt">
+                  <input id="on-this-computer" type="checkbox" data-testid="on-this-computer" [checked]="onThisComputer()" [disabled]="busy()" (change)="onThisComputer.set(isChecked($event))" />
+                  <label class="main" for="on-this-computer">
+                    <b>Read it on this computer instead</b>
+                    <span class="muted small">The built-in rules read the resume without sending it anywhere. They recognise fewer skills and less detail than an AI provider, so check what they find.</span>
+                  </label>
+                </div>
+              }
               <div class="row end mt">
                 <button pButton type="button" data-testid="read-resume" [disabled]="busy()" (click)="readResume()"><span class="material-symbols-rounded">search</span>Find facts in this resume</button>
               </div>
@@ -264,6 +276,8 @@ export class ResumeImportComponent {
   readonly result = signal<ResumeImportResult | null>(null);
   readonly error = signal('');
   readonly busy = signal(false);
+  /** The user's choice to keep the resume text on this computer although an AI provider is configured. */
+  readonly onThisComputer = signal(false);
 
   /** New facts to add and existing facts to record this resume as a source for. Empty until the user ticks something. */
   readonly acceptedItems = signal<ReadonlySet<string>>(new Set());
@@ -311,7 +325,7 @@ export class ResumeImportComponent {
     try {
       this.clearSelection();
       this.result.set(null);
-      this.preview.set(await this.api.previewResumeImport());
+      this.preview.set(await this.api.previewResumeImport(this.onThisComputer()));
     }
     catch (e) { this.error.set(describeError(e)); }
     finally { this.busy.set(false); }
@@ -366,7 +380,9 @@ export class ResumeImportComponent {
   fieldLabels(fields: string[]): string { return fields.map(f => this.fieldLabel(f).toLowerCase()).join(', '); }
   fileName(path: string): string { return path.split(/[\\/]/).pop() ?? path; }
   isDemo(s: Settings): boolean { return s.llmProvider.toLowerCase() === 'demo'; }
-  usesModel(s: Settings): boolean { return !this.isDemo(s) && s.llmConfigured; }
+  /** An AI provider is configured and would read the resume unless the user keeps it on this computer. */
+  usesModel(s: Settings): boolean { return usesRemoteModel(s); }
+  sendsResume(s: Settings): boolean { return this.usesModel(s) && !this.onThisComputer(); }
   where(p: ResumeImportPreview, section: string | null, paragraph: number | null): string { return evidenceLocation(p.documentName, section, paragraph); }
   reader(p: ResumeImportPreview): string { return readBy(p.method, p.llmProvider, p.llmModel); }
 

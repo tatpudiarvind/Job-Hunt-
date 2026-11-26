@@ -11,6 +11,7 @@ import { describePrepared } from './prepared-result';
 import { describeError } from '../../core/auth.interceptor';
 import { StatusChipComponent } from '../../shared/status-chip.component';
 import { LoadingSkeletonComponent } from '../../shared/loading-skeleton.component';
+import { LlmNoticeComponent } from '../../shared/llm-notice.component';
 import { NotifyService } from '../../shared/notify.service';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
@@ -20,7 +21,7 @@ import { ProgressBarModule } from 'primeng/progressbar';
 @Component({
   selector: 'app-job-detail',
   standalone: true,
-  imports: [ButtonModule, InputTextModule, TooltipModule, ProgressBarModule, FormsModule, RouterLink, DatePipe, TabsModule, AccordionModule, SelectModule, StatusChipComponent, LoadingSkeletonComponent],
+  imports: [ButtonModule, InputTextModule, TooltipModule, ProgressBarModule, FormsModule, RouterLink, DatePipe, TabsModule, AccordionModule, SelectModule, StatusChipComponent, LoadingSkeletonComponent, LlmNoticeComponent],
   template: `
     <div class="page">
       <a pButton text routerLink="/jobs" class="back"><span class="material-symbols-rounded">arrow_back</span>Jobs</a>
@@ -53,6 +54,7 @@ import { ProgressBarModule } from 'primeng/progressbar';
             </div>
             <button pButton outlined [disabled]="busy() || !recipient" (click)="draftRecruiter()"><span class="material-symbols-rounded">edit_note</span>Draft email</button>
           </div>
+          <app-llm-notice />
           <div class="row actions">
             @if (j.recruiter; as c) {
               <span class="small">Recorded contact: <strong>{{ c.status }}</strong>@if (c.email) { · {{ c.email }} } @if (c.source) { · from {{ c.source }} }</span>
@@ -86,6 +88,11 @@ import { ProgressBarModule } from 'primeng/progressbar';
             </div>
             <ul class="list mt">@for (n of c.notes; track n) { <li class="small">{{ n }}</li> }</ul>
           </section>
+        }
+
+        <!-- Above the tabs, so that it is seen whichever tab is open when "Prepare application" finishes. -->
+        @if (prepareNotes().length) {
+          <div class="alert info" data-testid="prepare-notes" role="status"><span class="material-symbols-rounded">info</span><div>@for (n of prepareNotes(); track n) { <p class="small">{{ n }}</p> }</div></div>
         }
 
         <p-tabs value="analysis">
@@ -129,9 +136,6 @@ import { ProgressBarModule } from 'primeng/progressbar';
 
           <p-tabpanel value="resume">
             <div class="stack">
-              @if (prepareNotes().length) {
-                <div class="alert info" data-testid="prepare-notes"><span class="material-symbols-rounded">info</span><div>@for (n of prepareNotes(); track n) { <p class="small">{{ n }}</p> }</div></div>
-              }
               @for (r of resumes(); track r.id) {
                 <section class="card">
                   <div class="card-title"><span class="material-symbols-rounded">description</span>Proposed resume changes<span class="grow"></span><button pButton outlined type="button" [disabled]="busy()" (click)="previewResume(r)"><span class="material-symbols-rounded">preview</span>Preview resume</button><app-status-chip [status]="r.status" /></div>
