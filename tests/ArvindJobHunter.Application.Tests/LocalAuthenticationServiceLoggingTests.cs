@@ -29,7 +29,7 @@ public sealed class LocalAuthenticationServiceLoggingTests
     {
         var log = new CapturingLogger<LocalAuthenticationService>();
         var service = new LocalAuthenticationService(new InMemoryJsonStore<LocalAccountRecord>(), log);
-        Assert.True(await service.SignupAsync("jordan", Password, CancellationToken.None));
+        Assert.True((await service.SignupAsync("jordan", Password, CancellationToken.None)).Succeeded);
         return (service, log);
     }
 
@@ -62,8 +62,9 @@ public sealed class LocalAuthenticationServiceLoggingTests
     {
         var (service, log) = await CreateAsync();
 
-        Assert.False(await service.ResetPasswordAsync("s3cret-typed-here", "current-password", "another-long-password", CancellationToken.None));
+        Assert.False((await service.ResetPasswordAsync("s3cret-typed-here", "current-password", null, "another-long-password", CancellationToken.None)).Succeeded);
 
         Assert.DoesNotContain(log.Messages, m => m.Contains("s3cret-typed-here", StringComparison.Ordinal));
+        Assert.Contains("Password reset rejected: the username does not match the local account", log.Messages);
     }
 }

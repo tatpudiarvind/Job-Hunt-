@@ -11,11 +11,14 @@ using ArvindJobHunter.Worker.Browser;
 
 // Local document-automation worker.
 // - Binds to loopback only (never reachable from the network).
+// - Answers only requests that name this computer (localhost, 127.0.0.1, [::1]), so a web page cannot reach it
+//   through a domain re-pointed at 127.0.0.1.
 // - Every request must carry the shared secret (X-Worker-Secret).
 // - The master resume is opened read-only; outputs are always copies.
 // - /resume/apply is idempotent per idempotencyKey.
 
 var builder = WebApplication.CreateBuilder(args);
+if (string.IsNullOrWhiteSpace(builder.Configuration["AllowedHosts"])) builder.Configuration["AllowedHosts"] = "localhost;127.0.0.1;[::1]";
 builder.Logging.AddMarkdownFile(options =>
 {
     options.Directory = Path.Combine(builder.Environment.ContentRootPath, "logs");

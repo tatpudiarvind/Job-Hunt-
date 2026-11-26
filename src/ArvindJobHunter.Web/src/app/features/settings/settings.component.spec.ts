@@ -2,6 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { providePrimeNG } from 'primeng/config';
 import { ApiService } from '../../core/api.service';
+import { AuthService } from '../../core/auth.service';
 import { JobSearchPreferences, Settings } from '../../core/models';
 import { NotifyService } from '../../shared/notify.service';
 import { SettingsComponent } from './settings.component';
@@ -18,6 +19,7 @@ const preferences: JobSearchPreferences = {
 
 describe('SettingsComponent', () => {
   let api: Record<string, ReturnType<typeof vi.fn>>;
+  let auth: { status: ReturnType<typeof vi.fn>; newRecoveryCode: ReturnType<typeof vi.fn> };
   let notify: { success: ReturnType<typeof vi.fn>; info: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn>; confirm: ReturnType<typeof vi.fn> };
   let fixture: ComponentFixture<SettingsComponent>;
   let page: HTMLElement;
@@ -41,9 +43,11 @@ describe('SettingsComponent', () => {
       updateJobSearchPreferences: vi.fn().mockResolvedValue(preferences)
     };
     notify = { success: vi.fn(), info: vi.fn(), error: vi.fn(), confirm: vi.fn().mockResolvedValue(true) };
+    // An account created before recovery codes existed: the API says that it has none.
+    auth = { status: vi.fn().mockResolvedValue({ configured: true, authenticated: true, recoveryCodeSet: false }), newRecoveryCode: vi.fn() };
     TestBed.configureTestingModule({
       imports: [SettingsComponent],
-      providers: [provideRouter([]), providePrimeNG(), { provide: ApiService, useValue: api }, { provide: NotifyService, useValue: notify }]
+      providers: [provideRouter([]), providePrimeNG(), { provide: ApiService, useValue: api }, { provide: AuthService, useValue: auth }, { provide: NotifyService, useValue: notify }]
     });
     fixture = TestBed.createComponent(SettingsComponent);
     page = fixture.nativeElement as HTMLElement;
@@ -79,5 +83,35 @@ describe('SettingsComponent', () => {
     await fixture.componentInstance.importData();
 
     expect(notify.info).toHaveBeenCalledWith(expect.stringContaining('2 resume fact(s) in the import had been marked verified without your review'));
+  });
+
+  it('gives the signed-in owner a new recovery code for the password, shows it once, and keeps no copy', async () => {
+    auth.newRecoveryCode.mockResolvedValue({ recoveryCode: 'K7QXM-2RWHD-9TBNC-P4VGA' });
+    const card = page.querySelector<HTMLElement>('[data-testid="account-recovery"]')!;
+    expect(card.querySelector('[data-testid="no-recovery-code"]')!.textContent).toContain('This account has no recovery code yet.');
+    expect(card.querySelector('[data-testid="recovery-code"]')).toBeNull();
+
+    const password = card.querySelector<HTMLInputElement>('#f-recovery-password')!;
+    password.value = 'correct-horse-battery-staple';
+    password.dispatchEvent(new Event('input'));
+    card.querySelector('form')!.dispatchEvent(new Event('submit'));
+    await settle();
+
+    expect(auth.newRecoveryCode).toHaveBeenCalledWith('correct-horse-battery-staple');
+    expect(card.querySelector('[data-testid="recovery-code-value"]')!.textContent).toBe('K7QXM-2RWHD-9TBNC-P4VGA');
+    // Going on is possible only after confirming that the code is saved; then it is gone from the page.
+    const done = Array.from(card.querySelectorAll<HTMLButtonElement>('button')).find(b => b.textContent!.includes('Done'))!;
+    expect(done.disabled).toBe(true);
+    const saved = card.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+    saved.click();
+    await settle();
+    expect(done.disabled).toBe(false);
+    done.click();
+    await settle();
+
+    expect(card.querySelector('[data-testid="recovery-code"]')).toBeNull();
+    expect(card.textContent).not.toContain('K7QXM');
+    expect(card.querySelector('[data-testid="no-recovery-code"]')).toBeNull();
+    expect(sessionStorage.length + localStorage.length).toBe(0);
   });
 });

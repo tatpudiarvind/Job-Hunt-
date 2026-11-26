@@ -4,9 +4,19 @@ namespace ArvindJobHunter.Contracts.Api;
 
 public sealed record AuthRequest([property: Required] string Username, [property: Required] string Password);
 
-public sealed record ResetPasswordRequest([property: Required] string Username, [property: Required] string CurrentPassword, [property: Required] string NewPassword);
+/// <summary>The owner proves who they are with the current password or, when it is forgotten, with the recovery code.</summary>
+public sealed record ResetPasswordRequest([property: Required] string Username, string? CurrentPassword, [property: Required] string NewPassword, string? RecoveryCode = null);
 
-public sealed record AuthStatusResponse(bool Configured, bool Authenticated);
+/// <summary><c>RecoveryCodeSet</c> is told to the signed-in owner only.</summary>
+public sealed record AuthStatusResponse(bool Configured, bool Authenticated, bool? RecoveryCodeSet = null);
+
+/// <summary>
+/// A recovery code issued by the request, or null when none was. It is shown this once: only a hash of it is kept,
+/// so it cannot be read again.
+/// </summary>
+public sealed record RecoveryCodeResponse(string? RecoveryCode);
+
+public sealed record IssueRecoveryCodeRequest([property: Required] string Password);
 
 public sealed record SessionResponse(string Token, DateTimeOffset ExpiresAt, Guid UserId);
 

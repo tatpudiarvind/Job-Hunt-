@@ -19,11 +19,12 @@ import { InputTextModule } from 'primeng/inputtext';
 import { TextareaModule } from 'primeng/textarea';
 import { TooltipModule } from 'primeng/tooltip';
 import { ProgressBarModule } from 'primeng/progressbar';
+import { AccountRecoveryComponent } from './account-recovery.component';
 
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [ButtonModule, InputTextModule, TextareaModule, TooltipModule, ProgressBarModule, DecimalPipe, FormsModule, RouterLink, AccordionModule, SelectModule, MultiSelectModule, RadioButtonModule, PageHeaderComponent, StatusChipComponent, LoadingSkeletonComponent],
+  imports: [ButtonModule, InputTextModule, TextareaModule, TooltipModule, ProgressBarModule, DecimalPipe, FormsModule, RouterLink, AccordionModule, SelectModule, MultiSelectModule, RadioButtonModule, PageHeaderComponent, StatusChipComponent, LoadingSkeletonComponent, AccountRecoveryComponent],
   template: `
     <div class="page">
       <app-page-header eyebrow="Configuration" title="Settings" icon="settings" subtitle="Control how far the assistant is allowed to go. Changes take effect immediately." />
@@ -324,6 +325,8 @@ import { ProgressBarModule } from 'primeng/progressbar';
                 <button pButton severity="danger" [disabled]="busy() || !importFile" (click)="importData()">Import &amp; replace</button>
               </div>
             </section>
+
+            <app-account-recovery />
           </div>
         </div>
       } @else if (!error()) { <app-loading-skeleton variant="form" [rows]="5" label="Loading settings" /> }

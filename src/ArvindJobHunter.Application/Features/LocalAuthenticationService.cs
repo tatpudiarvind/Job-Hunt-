@@ -6,10 +6,20 @@ using Microsoft.Extensions.Logging;
 
 namespace ArvindJobHunter.Application.Features;
 
+/// <summary>
+/// The one local account: its password, its sessions and its recovery code. Passwords and recovery codes are stored
+/// only as salted hashes, and neither they nor anything typed into the username box is ever logged.
+/// </summary>
 public sealed class LocalAuthenticationService(IJsonStore<LocalAccountRecord> store, ILogger<LocalAuthenticationService> logger) : ILocalAuthenticationService
 {
     private const int Iterations = 210_000;
     private const int MinimumPasswordLength = 12;
+
+    // Letters and digits that are not mistaken for one another when a code is copied by hand: no I, L, O, U, 0 or 1.
+    private const string RecoveryAlphabet = "ABCDEFGHJKMNPQRSTVWXYZ23456789";
+    private const int RecoveryCodeGroups = 4;
+    private const int RecoveryCodeGroupLength = 5;
+
     private static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(8);
     private readonly ConcurrentDictionary<string, LocalSession> sessions = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -18,41 +28,47 @@ public sealed class LocalAuthenticationService(IJsonStore<LocalAccountRecord> st
     public async Task<bool> IsConfiguredAsync(CancellationToken cancellationToken) =>
         (await AccountAsync(cancellationToken)).Username.Length > 0;
 
-    public Task<bool> SetupAsync(string username, string password, CancellationToken cancellationToken) =>
+    public async Task<bool> HasRecoveryCodeAsync(CancellationToken cancellationToken) =>
+        (await AccountAsync(cancellationToken)).RecoveryCodeHash.Length > 0;
+
+    public Task<AccountChangeResult> SetupAsync(string username, string password, CancellationToken cancellationToken) =>
         SignupAsync(username, password, cancellationToken);
 
-    public async Task<bool> SignupAsync(string username, string password, CancellationToken cancellationToken)
+    public async Task<AccountChangeResult> SignupAsync(string username, string password, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(username) || !IsAcceptablePassword(password))
         {
-            logger.LogWarning("Sign-up rejected: a username and a password of at least {MinimumLength} characters are required", MinimumPasswordLength);
-            return false;
+            return Refuse("Sign-up", $"a username and a password of at least {MinimumPasswordLength} characters are required");
         }
 
         await gate.WaitAsync(cancellationToken);
         try
         {
             account ??= await store.LoadAsync(cancellationToken);
-            if (account.Username.Length > 0)
-            {
-                logger.LogWarning("Sign-up rejected: the local account already exists");
-                return false;
-            }
+            if (account.Username.Length > 0) return Refuse("Sign-up", "the local account already exists");
 
-            account = CreateAccount(username, password);
-            await store.SaveAsync(account, cancellationToken);
-            logger.LogInformation("Local account {Username} created", account.Username);
-            return true;
+            var recoveryCode = NewRecoveryCode();
+            var created = WithRecoveryCode(WithPassword(new LocalAccountRecord { Username = username.Trim() }, password), recoveryCode);
+            await store.SaveAsync(created, cancellationToken);
+            account = created;
+            logger.LogInformation("Local account {Username} created; a recovery code was issued", created.Username);
+            return new AccountChangeResult(true, RecoveryCode: recoveryCode);
         }
         finally { gate.Release(); }
     }
 
-    public async Task<bool> ResetPasswordAsync(string username, string currentPassword, string newPassword, CancellationToken cancellationToken)
+    public async Task<AccountChangeResult> ResetPasswordAsync(string username, string? currentPassword, string? recoveryCode, string newPassword, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(currentPassword) || !IsAcceptablePassword(newPassword))
+        // The current password decides when both are given; the recovery code is for when it is forgotten.
+        var byRecoveryCode = string.IsNullOrEmpty(currentPassword) && !string.IsNullOrWhiteSpace(recoveryCode);
+        if (string.IsNullOrWhiteSpace(username) || (string.IsNullOrEmpty(currentPassword) && !byRecoveryCode))
         {
-            logger.LogWarning("Password reset rejected: a username, the current password, and a new password of at least {MinimumLength} characters are required", MinimumPasswordLength);
-            return false;
+            return Refuse("Password reset", "a username and either the current password or the recovery code are required");
+        }
+
+        if (!IsAcceptablePassword(newPassword))
+        {
+            return Refuse("Password reset", $"the new password must have at least {MinimumPasswordLength} characters");
         }
 
         await gate.WaitAsync(cancellationToken);
@@ -62,22 +78,56 @@ public sealed class LocalAuthenticationService(IJsonStore<LocalAccountRecord> st
             if (account.Username.Length == 0 || !string.Equals(account.Username, username.Trim(), StringComparison.OrdinalIgnoreCase))
             {
                 // The typed name is not logged: people sometimes type a password into the username box.
-                logger.LogWarning("Password reset rejected: the username does not match the local account");
-                return false;
+                return Refuse("Password reset", "the username does not match the local account");
             }
 
-            if (!CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(account.PasswordHash), Hash(currentPassword, Convert.FromBase64String(account.Salt))))
+            if (byRecoveryCode)
             {
-                logger.LogWarning("Password reset rejected for {Username}: wrong current password", account.Username);
-                return false;
+                if (account.RecoveryCodeHash.Length == 0) return Refuse("Password reset", "no recovery code is set for this account", account.Username);
+                if (!Matches(NormalizeRecoveryCode(recoveryCode!), account.RecoveryCodeSalt, account.RecoveryCodeHash))
+                {
+                    return Refuse("Password reset", "wrong recovery code", account.Username);
+                }
+            }
+            else if (!Matches(currentPassword!, account.Salt, account.PasswordHash))
+            {
+                return Refuse("Password reset", "wrong current password", account.Username);
             }
 
-            account = CreateAccount(account.Username, newPassword);
+            // A recovery code works once, so using it issues the next one. An account that never had one gets its first.
+            var nextRecoveryCode = byRecoveryCode || account.RecoveryCodeHash.Length == 0 ? NewRecoveryCode() : null;
+            var updated = WithPassword(account, newPassword);
+            if (nextRecoveryCode is not null) updated = WithRecoveryCode(updated, nextRecoveryCode);
+
+            // Stored first: if the file cannot be written, the old password and the old sessions stay as they are.
+            await store.SaveAsync(updated, cancellationToken);
+            account = updated;
             var revoked = sessions.Count;
             sessions.Clear();
-            await store.SaveAsync(account, cancellationToken);
-            logger.LogWarning("Password reset for {Username}; {RevokedSessions} active session(s) revoked", account.Username, revoked);
-            return true;
+            logger.LogWarning("Password reset for {Username} with the {Proof}; {RevokedSessions} active session(s) revoked{NewCodeNote}",
+                updated.Username, byRecoveryCode ? "recovery code" : "current password", revoked, nextRecoveryCode is null ? "" : "; a new recovery code was issued");
+            return new AccountChangeResult(true, RecoveryCode: nextRecoveryCode, ByRecoveryCode: byRecoveryCode, RevokedSessions: revoked);
+        }
+        finally { gate.Release(); }
+    }
+
+    public async Task<AccountChangeResult> IssueRecoveryCodeAsync(string password, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(password)) return Refuse("New recovery code", "the password is required");
+
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            account ??= await store.LoadAsync(cancellationToken);
+            if (account.Username.Length == 0) return Refuse("New recovery code", "no local account exists yet");
+            if (!Matches(password, account.Salt, account.PasswordHash)) return Refuse("New recovery code", "wrong password", account.Username);
+
+            var recoveryCode = NewRecoveryCode();
+            var updated = WithRecoveryCode(account, recoveryCode);
+            await store.SaveAsync(updated, cancellationToken);
+            account = updated;
+            logger.LogWarning("A new recovery code was issued for {Username}; an earlier one no longer works", updated.Username);
+            return new AccountChangeResult(true, RecoveryCode: recoveryCode);
         }
         finally { gate.Release(); }
     }
@@ -88,7 +138,7 @@ public sealed class LocalAuthenticationService(IJsonStore<LocalAccountRecord> st
         var failure = configured.Username.Length == 0 ? "no local account exists yet"
             : string.IsNullOrWhiteSpace(username) || string.IsNullOrEmpty(password) ? "username or password missing"
             : !string.Equals(configured.Username, username.Trim(), StringComparison.OrdinalIgnoreCase) ? "unknown username"
-            : !CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(configured.PasswordHash), Hash(password, Convert.FromBase64String(configured.Salt))) ? "wrong password"
+            : !Matches(password, configured.Salt, configured.PasswordHash) ? "wrong password"
             : null;
         if (failure is not null)
         {
@@ -129,6 +179,14 @@ public sealed class LocalAuthenticationService(IJsonStore<LocalAccountRecord> st
 
     private static bool IsAcceptablePassword(string? password) => password is { Length: >= MinimumPasswordLength };
 
+    /// <summary>Logs the refusal and hands the same reason to the caller. Only the account's own name is ever logged.</summary>
+    private AccountChangeResult Refuse(string operation, string reason, string? accountName = null)
+    {
+        if (accountName is null) logger.LogWarning("{Operation} rejected: {Reason}", operation, reason);
+        else logger.LogWarning("{Operation} rejected for {Username}: {Reason}", operation, accountName, reason);
+        return AccountChangeResult.Refused(reason);
+    }
+
     private void PruneExpired()
     {
         var now = DateTimeOffset.UtcNow;
@@ -138,16 +196,34 @@ public sealed class LocalAuthenticationService(IJsonStore<LocalAccountRecord> st
         }
     }
 
-    private static LocalAccountRecord CreateAccount(string username, string password)
+    private static LocalAccountRecord WithPassword(LocalAccountRecord record, string password)
     {
         var salt = RandomNumberGenerator.GetBytes(16);
-        return new LocalAccountRecord
+        return record with { Salt = Convert.ToBase64String(salt), PasswordHash = Convert.ToBase64String(Hash(password, salt)) };
+    }
+
+    private static LocalAccountRecord WithRecoveryCode(LocalAccountRecord record, string recoveryCode)
+    {
+        var salt = RandomNumberGenerator.GetBytes(16);
+        return record with
         {
-            Username = username.Trim(),
-            Salt = Convert.ToBase64String(salt),
-            PasswordHash = Convert.ToBase64String(Hash(password, salt))
+            RecoveryCodeSalt = Convert.ToBase64String(salt),
+            RecoveryCodeHash = Convert.ToBase64String(Hash(NormalizeRecoveryCode(recoveryCode), salt)),
+            RecoveryCodeIssuedAt = DateTimeOffset.UtcNow
         };
     }
+
+    /// <summary>Twenty characters in four groups, about 98 bits: "K7QXM-2RWHD-9TBNC-P4VGA".</summary>
+    private static string NewRecoveryCode() =>
+        string.Join('-', Enumerable.Range(0, RecoveryCodeGroups).Select(_ =>
+            string.Concat(Enumerable.Range(0, RecoveryCodeGroupLength).Select(_ => RecoveryAlphabet[RandomNumberGenerator.GetInt32(RecoveryAlphabet.Length)]))));
+
+    /// <summary>A code is the same code however it is typed: in lower case, with spaces, or without its dashes.</summary>
+    private static string NormalizeRecoveryCode(string code) =>
+        string.Concat(code.Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant));
+
+    private static bool Matches(string secret, string salt, string hash) =>
+        CryptographicOperations.FixedTimeEquals(Convert.FromBase64String(hash), Hash(secret, Convert.FromBase64String(salt)));
 
     private static byte[] Hash(string password, byte[] salt) =>
         Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, HashAlgorithmName.SHA512, 32);

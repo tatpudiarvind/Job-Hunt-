@@ -18,6 +18,13 @@ using Microsoft.AspNetCore.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// The API serves one person on this computer. A request that names any other host is refused before anything else
+// runs, which is what stops a web page from reaching the API through a domain re-pointed at 127.0.0.1 (DNS
+// rebinding). appsettings.json sets the same value; this keeps it when the setting is missing. To be reachable
+// under another name, list that name in AllowedHosts.
+const string LoopbackHosts = "localhost;127.0.0.1;[::1]";
+if (string.IsNullOrWhiteSpace(builder.Configuration["AllowedHosts"])) builder.Configuration["AllowedHosts"] = LoopbackHosts;
+
 var dataDirectory = Path.GetFullPath(builder.Configuration["Storage:DataDirectory"] ?? Path.Combine(AppContext.BaseDirectory, "data"));
 var webBaseUrl = builder.Configuration["Web:BaseUrl"] ?? "http://localhost:4200";
 var appSettingsPath = Path.Combine(builder.Environment.ContentRootPath, "appsettings.json");
@@ -167,6 +174,12 @@ static async Task LogStartupSummaryAsync(IServiceProvider services, string dataD
     if (settings.Mode == ExecutionMode.LIVE)
     {
         logger.LogWarning("LIVE mode is active: executing an approved action writes real resume files and uses Gmail");
+    }
+
+    var allowedHosts = services.GetRequiredService<IConfiguration>()["AllowedHosts"] ?? "";
+    if (allowedHosts.Split(';', StringSplitOptions.TrimEntries).Contains("*"))
+    {
+        logger.LogWarning("AllowedHosts is \"*\": the API answers requests that name any host, so a web page can reach it through a domain re-pointed at this computer. Use {LoopbackHosts} unless the API must be reachable under another name", LoopbackHosts);
     }
 }
 

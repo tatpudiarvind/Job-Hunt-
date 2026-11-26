@@ -1,6 +1,9 @@
 export type ExecutionMode = 'DEMO' | 'DRY_RUN' | 'LIVE';
 
-export interface AuthStatus { configured: boolean; authenticated: boolean; }
+/** `recoveryCodeSet` is told to the signed-in owner only; it is null for anyone else. */
+export interface AuthStatus { configured: boolean; authenticated: boolean; recoveryCodeSet?: boolean | null; }
+/** A recovery code a request issued, or null when it issued none. It is shown once and cannot be read again. */
+export interface RecoveryCodeResult { recoveryCode: string | null; }
 export interface Session { token: string; expiresAt: string; userId: string; }
 
 export interface Dashboard {
