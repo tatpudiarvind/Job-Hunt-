@@ -46,7 +46,7 @@ interface NavItem { path: string; label: string; icon: string; }
         </nav>
         <div class="sidenav-footer muted small">
           <span class="material-symbols-rounded">verified_user</span>
-          Nothing leaves this machine without your approval.
+          No email, application or document goes out without your approval.
         </div>
     </ng-template>
 

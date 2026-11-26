@@ -25,7 +25,22 @@ public sealed class LlmEndpointTests
     [InlineData("localhost:11434/v1/", "Base URL must start with https:// or http://.")]
     [InlineData("https://jordan:hunter2@llm.example.com/v1/", "Base URL must not contain a user name or a password. Enter the key in the API key field.")]
     [InlineData("https://sk-0123456789@llm.example.com/v1/", "Base URL must not contain a user name or a password. Enter the key in the API key field.")]
+    [InlineData("https://gateway.example.com/openai/v1?api-key=sk-0123456789", "Base URL must not contain a query (?) or a fragment (#): neither is sent to the provider. Enter the key in the API key field.")]
+    [InlineData("https://gateway.example.com/v1/#sk-0123456789", "Base URL must not contain a query (?) or a fragment (#): neither is sent to the provider. Enter the key in the API key field.")]
     public void AnythingElse_IsRefused_WithTheReason(string? address, string reason) => Assert.Equal(reason, LlmEndpoint.Problem(address));
+
+    [Theory]
+    [InlineData("https://llm.example.com/v1/", "https://llm.example.com/v1/")]
+    [InlineData("  http://localhost:11434/v1  ", "http://localhost:11434/v1")]
+    // What an earlier version saved, or what configuration holds, was never checked. Only the address itself is repeated.
+    [InlineData("https://jordan:hunter2@llm.example.com:8443/v1/", "https://llm.example.com:8443/v1/")]
+    [InlineData("https://gateway.example.com/openai/v1?api-key=sk-0123456789#frag", "https://gateway.example.com/openai/v1")]
+    [InlineData("ftp://jordan:hunter2@llm.example.com/v1/", "(not a web address)")]
+    [InlineData("hunter2", "(not a web address)")]
+    [InlineData("", "(not a web address)")]
+    [InlineData(null, "(not a web address)")]
+    public void WhatIsWrittenToTheAuditTrail_IsTheAddressWithoutAnythingThatCanHoldASecret(string? address, string shown) =>
+        Assert.Equal(shown, LlmEndpoint.ForDisplay(address));
 
     [Theory]
     [InlineData("http://llm.example.com/v1/", "llm.example.com")]
@@ -52,6 +67,7 @@ public sealed class LlmEndpointTests
     [InlineData("ftp://llm.example.com/v1/")]
     [InlineData("file:///C:/models/")]
     [InlineData("https://jordan:hunter2@llm.example.com/v1/")]
+    [InlineData("https://gateway.example.com/v1?api-key=hunter2")]
     public async Task TheProvider_SendsNothing_ToAnAddressThatIsNotAllowed(string address)
     {
         // Settings refuses such an address, but it can also come from configuration, which nothing checked.
@@ -62,13 +78,31 @@ public sealed class LlmEndpointTests
             new OpenAiOptions(),
             NullLogger<OpenAiLlmProvider>.Instance);
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+        // The exception says that the provider was not asked, which a caller needs in order to say what was sent.
+        var error = await Assert.ThrowsAsync<LlmNotAskedException>(() =>
             provider.CompleteAsync(new LlmRequest("system", [new LlmMessage("user", "the text of a resume")], "JobAnalysis"), CancellationToken.None));
 
         Assert.StartsWith("The AI provider address cannot be used.", error.Message);
         Assert.EndsWith("Correct it in Settings.", error.Message);
         // The reason is the rule that was broken; what stands in the address is not repeated.
         Assert.DoesNotContain("hunter2", error.Message);
+        Assert.Equal(0, handler.Requests);
+    }
+
+    [Fact]
+    public async Task TheProvider_SendsNothing_WithoutAnApiKey()
+    {
+        var handler = new RecordingHandler();
+        var provider = new OpenAiLlmProvider(
+            new HttpClient(handler),
+            new FixedSettings(new RuntimeSettings { LlmProvider = "OpenAI", LlmBaseUrl = "https://llm.example.com/v1/", LlmApiKey = "", LlmModel = "test-model" }),
+            new OpenAiOptions(),
+            NullLogger<OpenAiLlmProvider>.Instance);
+
+        var error = await Assert.ThrowsAsync<LlmNotAskedException>(() =>
+            provider.CompleteAsync(new LlmRequest("system", [new LlmMessage("user", "the text of a resume")], "JobAnalysis"), CancellationToken.None));
+
+        Assert.Equal("The selected LLM is not configured. Set an API key in Settings.", error.Message);
         Assert.Equal(0, handler.Requests);
     }
 

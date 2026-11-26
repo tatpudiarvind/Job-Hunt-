@@ -1,0 +1,34 @@
+import { HELP_ARTICLES, HELP_CATEGORIES } from './help-content';
+import { queryHelpArticles } from './help.utils';
+
+describe('Help content', () => {
+  it('gives every article an id of its own, a category the Help Center lists, and an answer', () => {
+    const ids = HELP_ARTICLES.map(a => a.id);
+    const categories = new Set(HELP_CATEGORIES.map(c => c.key));
+
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const article of HELP_ARTICLES) {
+      expect(categories.has(article.category), article.id).toBe(true);
+      expect(article.answer.trim().length, article.id).toBeGreaterThan(0);
+    }
+  });
+
+  it('answers what an AI provider receives, including the analysis that runs before a letter or an email', () => {
+    const [first] = queryHelpArticles(HELP_ARTICLES, 'What is sent to the AI provider?');
+
+    expect(first.id).toBe('ai-provider-data');
+    expect(first.answer).toContain('The Demo provider works on this computer and sends nothing.');
+    expect(first.answer).toContain('Analysing a job sends its title, company and description, and the names of your verified skills.');
+    expect(first.answer).toContain(
+      'A job that has not been analysed yet, or whose match is out of date because your verified skills changed, is analysed first when you prepare an application or draft an email, which sends its description as well.');
+    expect(first.answer).toContain('This applies in Demo and Dry Run modes as well');
+  });
+
+  it('says what executing an approved action does in each mode, and that the mode does not choose the provider', () => {
+    const modes = HELP_ARTICLES.find(a => a.id === 'runtime-modes')!;
+
+    expect(modes.answer).toContain('In Demo and Dry Run modes the result is only recorded on this computer');
+    expect(modes.answer).toContain('Live mode writes the document, uses Gmail or submits the application form in the browser');
+    expect(modes.answer).toContain('The mode does not choose who analyses jobs and writes the proposals.');
+  });
+});

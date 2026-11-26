@@ -19,6 +19,12 @@ public interface ILlmProviderResolver
     Task<ILlmProvider> ResolveAsync(CancellationToken cancellationToken);
 }
 
+/// <summary>
+/// The provider cannot be asked as it is set up: it has no API key, or its address is not one that may be used.
+/// It is thrown before anything is sent, so a caller can tell this apart from a request that went out and failed.
+/// </summary>
+public sealed class LlmNotAskedException(string message) : InvalidOperationException(message);
+
 public static class LlmProviders
 {
     /// <summary>The offline provider. It answers from fixed rules and never contacts a network; it is not a language model.</summary>

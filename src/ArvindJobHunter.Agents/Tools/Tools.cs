@@ -115,16 +115,17 @@ public sealed record CustomizeResumeInput(Job Job, JobMatch Match, ResumeDocumen
 
 /// <summary>
 /// The changes that may be shown to the user, and how many the model suggested that may not: those that name no
-/// verified fact as evidence, and those whose original text is not in the resume.
+/// verified fact as evidence, those whose original text is not in the resume, and those whose original text an
+/// earlier change in the same proposal already replaces.
 /// </summary>
-public sealed record ResumeChangeProposal(IReadOnlyList<ResumeChange> Changes, int WithoutEvidence = 0, int NotInResume = 0)
+public sealed record ResumeChangeProposal(IReadOnlyList<ResumeChange> Changes, int WithoutEvidence = 0, int NotInResume = 0, int ReplacedByEarlierChange = 0)
 {
-    public int LeftOut => WithoutEvidence + NotInResume;
+    public int LeftOut => WithoutEvidence + NotInResume + ReplacedByEarlierChange;
 }
 
 public sealed class CustomizeResumeTool : IAgentTool<CustomizeResumeInput, ResumeChangeProposal>
 {
-    private const string ReferencePrefix = "CandidateFact:";
+    private const string ReferencePrefix = ResumeChange.FactReferencePrefix;
 
     public string Name => "CustomizeResumeTool";
     public string Description => "Proposes evidence-backed resume changes. Does not modify any file.";
@@ -161,14 +162,17 @@ public sealed class CustomizeResumeTool : IAgentTool<CustomizeResumeInput, Resum
         foreach (var fact in input.VerifiedFacts) factNames.TryAdd(fact.Name.Trim(), fact.Name);
 
         var changes = new List<ResumeChange>();
-        var (withoutEvidence, notInResume) = (0, 0);
+        var (withoutEvidence, notInResume, replacedByEarlierChange) = (0, 0, 0);
+        // The resume text as the changes accepted so far leave it.
+        var current = paragraphs.Select(p => p.Text).ToList();
         foreach (var change in parsed.Changes ?? [])
         {
             if (string.IsNullOrWhiteSpace(change.NewText) || string.Equals(change.OldText, change.NewText, StringComparison.Ordinal)) continue;
 
             // The document writer replaces the original text where it finds it. A change that quotes something the
             // resume does not say could be approved and would then change nothing.
-            if (string.IsNullOrWhiteSpace(change.OldText) || !paragraphs.Any(p => p.Text.Contains(change.OldText, StringComparison.Ordinal)))
+            var oldText = change.OldText;
+            if (string.IsNullOrWhiteSpace(oldText) || !paragraphs.Any(p => p.Text.Contains(oldText, StringComparison.Ordinal)))
             {
                 notInResume++;
                 continue;
@@ -186,10 +190,22 @@ public sealed class CustomizeResumeTool : IAgentTool<CustomizeResumeInput, Resum
                 continue;
             }
 
-            changes.Add(new ResumeChange(string.IsNullOrWhiteSpace(change.Section) ? "GENERAL" : change.Section.Trim(), change.OldText, change.NewText, evidence));
+            // The writer applies the changes one after another, each to the text the earlier ones left, in the first
+            // paragraph that has the original text. The same is done here: a change whose original text an earlier
+            // change already replaced would be approved and then skipped.
+            var target = current.FindIndex(text => text.Contains(oldText, StringComparison.Ordinal));
+            if (target < 0)
+            {
+                replacedByEarlierChange++;
+                continue;
+            }
+
+            var at = current[target].IndexOf(oldText, StringComparison.Ordinal);
+            current[target] = current[target][..at] + change.NewText + current[target][(at + oldText.Length)..];
+            changes.Add(new ResumeChange(string.IsNullOrWhiteSpace(change.Section) ? "GENERAL" : change.Section.Trim(), oldText, change.NewText, evidence));
         }
 
-        var proposal = new ResumeChangeProposal(changes, withoutEvidence, notInResume);
+        var proposal = new ResumeChangeProposal(changes, withoutEvidence, notInResume, replacedByEarlierChange);
         return ToolResult<ResumeChangeProposal>.Ok(proposal, Summarize(proposal));
     }
 
@@ -211,6 +227,7 @@ public sealed class CustomizeResumeTool : IAgentTool<CustomizeResumeInput, Resum
         var reasons = new List<string>();
         if (proposal.WithoutEvidence > 0) reasons.Add($"{proposal.WithoutEvidence} named no verified fact as evidence");
         if (proposal.NotInResume > 0) reasons.Add($"{proposal.NotInResume} did not quote the resume");
+        if (proposal.ReplacedByEarlierChange > 0) reasons.Add($"{proposal.ReplacedByEarlierChange} quoted text that an earlier change replaces");
         return $"{summary} {proposal.LeftOut} suggested change(s) left out: {string.Join(", ", reasons)}.";
     }
 

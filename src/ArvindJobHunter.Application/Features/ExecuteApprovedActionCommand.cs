@@ -23,6 +23,7 @@ public sealed class ExecuteApprovedActionCommand(
     ApplicationService applications,
     AuditService audit,
     ILogger<ExecuteApprovedActionCommand> logger,
+    ResumeEvidenceCheck evidence,
     IRepository<ApplicationPackage>? packages = null,
     IDocumentExporter? exporter = null,
     ICoverLetterDocumentWriter? coverLetters = null,
@@ -104,6 +105,8 @@ public sealed class ExecuteApprovedActionCommand(
         var version = await resumes.GetAsync(approval.TargetId, cancellationToken)
             ?? throw new KeyNotFoundException("Resume version not found.");
         guard.EnsureAllowed(approval, ApprovalActionType.APPLY_RESUME_CHANGES, ApprovalRequest.ComputeHash(version.PayloadForApproval()), current.Mode);
+        // The last gate before the resume: a fact can have lost its verification since the changes were approved.
+        if (await evidence.ProblemAsync(version, cancellationToken) is { } problem) throw new ApprovalViolationException(problem);
 
         var websiteUrl = await GetJobUrlAsync(version.JobId, cancellationToken);
         if (current.Mode != ExecutionMode.LIVE)

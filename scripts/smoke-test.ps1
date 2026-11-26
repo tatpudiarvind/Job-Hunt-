@@ -4,6 +4,16 @@ function J($o) { $o | ConvertTo-Json -Depth 10 -Compress }
 # The items of a list in an answer, also when there are none or the property is missing. Windows PowerShell hands a
 # JSON array back as one object, so wrapping a call in @() would count an empty answer as one item.
 function Items($value) { ,@($value | Where-Object { $null -ne $_ }) }
+# The status a request is refused with, or 200 when it is not refused.
+function StatusOf([scriptblock]$request) {
+  try { & $request | Out-Null; return 200 }
+  catch { $response = $_.Exception.Response; if ($null -eq $response) { throw }; return [int]$response.StatusCode }
+}
+# A check that does not hold stops the script, so a run that reaches the end has proved every one of them.
+function Expect([string]$what, $actual, $expected) {
+  if ($actual -ne $expected) { throw "FAIL: $what -> $actual, expected $expected" }
+  Write-Host "$what ->" $actual
+}
 # Idempotency keys are global: a fixed key would replay the receipt of an earlier run instead of executing.
 $key = "smoke-$([guid]::NewGuid().ToString('N'))"
 
@@ -15,7 +25,7 @@ $session = Invoke-RestMethod -Method Post "$base/api/auth/login" -ContentType 'a
 $h = @{ Authorization = "Bearer $($session.token)" }
 Write-Host "logged in, expires" $session.expiresAt
 
-try { Invoke-RestMethod "$base/api/jobs" | Out-Null; Write-Host "FAIL: unauthenticated jobs call succeeded" } catch { Write-Host "unauth jobs ->" $_.Exception.Response.StatusCode.value__ }
+Expect 'jobs without a session' (StatusOf { Invoke-RestMethod "$base/api/jobs" }) 401
 
 # A fresh install has no candidate profile: the API answers 404 until the user creates one.
 try { Write-Host "profile:" (Invoke-RestMethod "$base/api/candidate-profile" -Headers $h).name }
@@ -45,7 +55,7 @@ Write-Host "job created:" $job.id $job.status
 
 $analyzed = Invoke-RestMethod -Method Post "$base/api/jobs/$($job.id)/analyze" -Headers $h
 Write-Host "analyzed status:" $analyzed.job.status "score:" $analyzed.job.match.score "matched:" ($analyzed.job.match.matchedSkills -join ',') "missing:" ($analyzed.job.match.missingSkills -join ',')
-Write-Host "tool calls:" ($analyzed.run.toolCalls | ForEach-Object { $_.toolName }) -join ','
+Write-Host "tool calls:" (($analyzed.run.toolCalls | ForEach-Object { $_.toolName }) -join ',')
 
 $prepared = Invoke-RestMethod -Method Post "$base/api/jobs/$($job.id)/prepare" -Headers $h
 Write-Host "resume changes:" (Items $prepared.resume.changes).Count "approval:" $prepared.resumeApproval.id $prepared.resumeApproval.status
@@ -55,25 +65,29 @@ if (-not $prepared.resumeApproval) {
   throw "No resume change was proposed, so there is no approval to test. A change needs a master resume and verified facts: see the notes above."
 }
 Write-Host "evidence:" ((Items ($prepared.resume.changes | ForEach-Object { $_.evidence })) -join ',')
+foreach ($change in (Items $prepared.resume.changes)) {
+  if ((Items $change.evidence).Count -eq 0) { throw "FAIL: a resume change was proposed without evidence: $($change.newText)" }
+}
 
 $apps = Items (Invoke-RestMethod "$base/api/applications" -Headers $h)
 Write-Host "application status:" ($apps | Where-Object { $_.jobId -eq $job.id }).status
 
-# Execute before approval -> should be blocked (409)
-try { Invoke-RestMethod -Method Post "$base/api/approvals/$($prepared.resumeApproval.id)/execute" -Headers $h -ContentType 'application/json' -Body (J @{idempotencyKey=$key}) | Out-Null; Write-Host "FAIL: executed without approval" }
-catch { Write-Host "execute before approve ->" $_.Exception.Response.StatusCode.value__ }
+# Nothing runs before it is approved: the request is refused with 409.
+Expect 'execute before approval' (StatusOf { Invoke-RestMethod -Method Post "$base/api/approvals/$($prepared.resumeApproval.id)/execute" -Headers $h -ContentType 'application/json' -Body (J @{idempotencyKey=$key}) }) 409
 
 $approved = Invoke-RestMethod -Method Post "$base/api/approvals/$($prepared.resumeApproval.id)/approve" -Headers $h -ContentType 'application/json' -Body (J @{note='ok'})
-Write-Host "approval now:" $approved.status
+Expect 'approval after approving' $approved.status 'APPROVED'
 
 $receipt = Invoke-RestMethod -Method Post "$base/api/approvals/$($prepared.resumeApproval.id)/execute" -Headers $h -ContentType 'application/json' -Body (J @{idempotencyKey=$key})
 Write-Host "receipt:" $receipt.result $receipt.mode "-" $receipt.message
+Expect 'execution result' $receipt.result 'SUCCESS'
 $receipt2 = Invoke-RestMethod -Method Post "$base/api/approvals/$($prepared.resumeApproval.id)/execute" -Headers $h -ContentType 'application/json' -Body (J @{idempotencyKey=$key})
-Write-Host "idempotent same receipt:" ($receipt.id -eq $receipt2.id)
+Expect 'same receipt when executed again with the same key' ($receipt.id -eq $receipt2.id) $true
 
 $dash = Invoke-RestMethod "$base/api/dashboard" -Headers $h
 Write-Host "dashboard:" (J $dash)
 $audit = Invoke-RestMethod "$base/api/audit-logs" -Headers $h
 Write-Host "audit events:" $audit.Count ":" (($audit | ForEach-Object { $_.action } | Select-Object -Unique) -join ',')
 Invoke-RestMethod -Method Post "$base/api/auth/logout" -Headers $h | Out-Null
-try { Invoke-RestMethod "$base/api/jobs" -Headers $h | Out-Null; Write-Host "FAIL: token still valid after logout" } catch { Write-Host "after logout ->" $_.Exception.Response.StatusCode.value__ }
+Expect 'jobs after logout' (StatusOf { Invoke-RestMethod "$base/api/jobs" -Headers $h }) 401
+Write-Host "smoke test passed"

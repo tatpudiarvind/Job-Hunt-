@@ -323,9 +323,20 @@ export class ResumeImportComponent {
   async readResume(): Promise<void> {
     this.busy.set(true); this.error.set('');
     try {
+      // The page said where the resume is read. That must still hold when it is read: the provider can have been
+      // changed in another window since this page was opened.
+      const shown = this.settings();
+      const current = await this.api.settings();
+      this.settings.set(current);
+      if (shown && this.whereRead(shown) !== this.whereRead(current)) {
+        this.error.set('The AI provider settings changed after this page was opened. Check below where the resume is read now, then choose “Find facts in this resume” again.');
+        return;
+      }
+
       this.clearSelection();
       this.result.set(null);
-      this.preview.set(await this.api.previewResumeImport(this.onThisComputer()));
+      // Whenever the page says that nothing is sent, the request says so too.
+      this.preview.set(await this.api.previewResumeImport(!this.sendsResume(current)));
     }
     catch (e) { this.error.set(describeError(e)); }
     finally { this.busy.set(false); }
@@ -383,6 +394,10 @@ export class ResumeImportComponent {
   /** An AI provider is configured and would read the resume unless the user keeps it on this computer. */
   usesModel(s: Settings): boolean { return usesRemoteModel(s); }
   sendsResume(s: Settings): boolean { return this.usesModel(s) && !this.onThisComputer(); }
+  /** Where the notice on this page says the resume is read: on this computer, or by which provider, model and address. */
+  private whereRead(s: Settings): string {
+    return this.sendsResume(s) ? [s.llmProvider, s.llmDisplayName, s.llmModel, s.llmBaseUrl].join('\n') : 'this computer';
+  }
   where(p: ResumeImportPreview, section: string | null, paragraph: number | null): string { return evidenceLocation(p.documentName, section, paragraph); }
   reader(p: ResumeImportPreview): string { return readBy(p.method, p.llmProvider, p.llmModel); }
 

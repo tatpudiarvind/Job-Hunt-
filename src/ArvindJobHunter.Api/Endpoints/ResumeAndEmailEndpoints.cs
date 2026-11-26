@@ -29,7 +29,10 @@ public static class ResumeAndEmailEndpoints
         });
 
         group.MapPost("/{id:guid}/request-approval", async Task<IResult> (Guid id, ClaimsPrincipal user, ResumeService service, CancellationToken ct) =>
-            await service.RequestApprovalAsync(id, user.UserId(), ct) is { } approval ? Results.Ok(approval) : Results.NotFound());
+        {
+            try { return await service.RequestApprovalAsync(id, user.UserId(), ct) is { } approval ? Results.Ok(approval) : Results.NotFound(); }
+            catch (ApprovalViolationException ex) { return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, title: "Approval not requested"); }
+        });
 
         group.MapPut("/{id:guid}/template", async Task<IResult> (Guid id, SetResumeTemplateRequest request, ClaimsPrincipal user, ResumeService service, CancellationToken ct) =>
         {

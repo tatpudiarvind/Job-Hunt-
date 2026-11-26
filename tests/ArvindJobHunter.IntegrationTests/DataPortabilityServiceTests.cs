@@ -128,6 +128,64 @@ public sealed class DataPortabilityServiceTests : IDisposable
         Assert.Contains("DRY_RUN", imported);
     }
 
+    [Fact]
+    public async Task Import_KeepsTheApplicationsSubmittedToday_SoRestoringABackupDoesNotGiveTheDaysSubmissionsBack()
+    {
+        // The daily cap of a site counts the applications submitted on the current UTC day.
+        var clock = new FixedClock(new DateTimeOffset(2026, 11, 25, 15, 0, 0, TimeSpan.Zero));
+        // On this computer two applications were submitted today and one yesterday, one is still being prepared, and
+        // one was submitted at half past midnight in a time zone where that was still yesterday in UTC.
+        await File.WriteAllTextAsync(Path.Combine(dir, "submissions.json"), Envelope("""
+            [
+              {"id":"00000000-0000-0000-0000-000000000001","adapter":"company","status":"SUBMITTED","updatedAt":"2026-11-25T09:00:00+00:00"},
+              {"id":"00000000-0000-0000-0000-000000000002","adapter":"company","status":"SUBMITTED","updatedAt":"2026-11-25T14:59:00+00:00"},
+              {"id":"00000000-0000-0000-0000-000000000003","adapter":"company","status":"SUBMITTED","updatedAt":"2026-11-24T23:59:00+00:00"},
+              {"id":"00000000-0000-0000-0000-000000000004","adapter":"company","status":"PREPARED","updatedAt":"2026-11-25T10:00:00+00:00"},
+              {"id":"00000000-0000-0000-0000-000000000005","adapter":"company","status":"SUBMITTED","updatedAt":"2026-11-25T00:30:00+02:00"}
+            ]
+            """));
+        // The backup was made this morning: it knows the first one as waiting for approval, and the others not at all.
+        var ms = new MemoryStream();
+        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true))
+        {
+            Write(zip, "submissions.json", Envelope("""
+                [
+                  {"id":"00000000-0000-0000-0000-000000000001","adapter":"company","status":"AWAITING_APPROVAL","updatedAt":"2026-11-25T08:00:00+00:00"},
+                  {"id":"00000000-0000-0000-0000-000000000009","adapter":"company","status":"PREPARED","updatedAt":"2026-11-24T12:00:00+00:00"}
+                ]
+                """));
+        }
+        ms.Position = 0;
+
+        await new DataPortabilityService(dir, clock: clock).ImportAsync(ms, CancellationToken.None);
+
+        using var restored = System.Text.Json.JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(dir, "submissions.json")));
+        var statusById = restored.RootElement.GetProperty("data").EnumerateArray()
+            .ToDictionary(package => package.GetProperty("id").GetString()![^1], package => package.GetProperty("status").GetString());
+        // The backup is restored, today's submissions stay submitted, and nothing else is carried over.
+        Assert.Equal(new Dictionary<char, string?> { ['1'] = "SUBMITTED", ['2'] = "SUBMITTED", ['9'] = "PREPARED" }, statusById);
+    }
+
+    [Fact]
+    public async Task Import_OfABackupWithoutBrowserApplications_LeavesThoseOnThisComputerAsTheyAre()
+    {
+        var submissions = Envelope("""[{"id":"00000000-0000-0000-0000-000000000001","adapter":"company","status":"SUBMITTED","updatedAt":"2026-11-25T09:00:00+00:00"}]""");
+        await File.WriteAllTextAsync(Path.Combine(dir, "submissions.json"), submissions);
+        var ms = new MemoryStream();
+        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true)) Write(zip, "jobs.json", Envelope("[]"));
+        ms.Position = 0;
+
+        var result = await new DataPortabilityService(dir).ImportAsync(ms, CancellationToken.None);
+
+        Assert.Equal(["jobs.json"], result.ImportedFiles);
+        Assert.Equal(submissions, await File.ReadAllTextAsync(Path.Combine(dir, "submissions.json")));
+    }
+
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
     private static void Write(ZipArchive zip, string name, string content)
     {
         using var s = zip.CreateEntry(name).Open();

@@ -23,12 +23,12 @@ internal static partial class LogRedactor
     [GeneratedRegex(@"\bsk-[A-Za-z0-9_\-]{8,}")]
     private static partial Regex OpenAiKey();
 
-    [GeneratedRegex("(\"(?:password|newPassword|apiKey|api_key|llmApiKey|clientSecret|client_secret|sharedSecret|secret|token|access_token|refresh_token|id_token|protectedRefreshToken|passwordHash|salt)\"\\s*:\\s*\")[^\"]*(\")", RegexOptions.IgnoreCase)]
+    [GeneratedRegex("(\"(?:password|newPassword|currentPassword|recoveryCode|recoveryCodeHash|recoveryCodeSalt|apiKey|api_key|llmApiKey|clientSecret|client_secret|sharedSecret|secret|token|access_token|refresh_token|id_token|protectedRefreshToken|passwordHash|salt)\"\\s*:\\s*\")[^\"]*(\")", RegexOptions.IgnoreCase)]
     private static partial Regex JsonSecret();
 
     [GeneratedRegex(@"([?&](?:code|state|token|access_token|refresh_token|id_token|client_secret|api_key|apikey|key|password)=)[^&\s#""']+", RegexOptions.IgnoreCase)]
     private static partial Regex QuerySecret();
 
-    [GeneratedRegex(@"\b((?:(?:llm[_-]?)?api[_-]?key|(?:new[_-]?)?password|client[_-]?secret|shared[_-]?secret|refresh[_-]?token|access[_-]?token|x-worker-secret)\s*[=:]\s*)[^\s;,&""']+", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b((?:(?:llm[_-]?)?api[_-]?key|(?:(?:new|current)[_-]?)?password|recovery[_-]?code|client[_-]?secret|shared[_-]?secret|refresh[_-]?token|access[_-]?token|x-worker-secret)\s*[=:]\s*)[^\s;,&""']+", RegexOptions.IgnoreCase)]
     private static partial Regex KeyValueSecret();
 }

@@ -150,7 +150,22 @@ public sealed class LocalAuthenticationService(IJsonStore<LocalAccountRecord> st
 
         PruneExpired();
         var session = new LocalSession(LocalUser.Id, Convert.ToHexString(RandomNumberGenerator.GetBytes(32)), DateTimeOffset.UtcNow.Add(SessionLifetime));
-        sessions[session.Token] = session;
+        // A password reset signs every session out. Checking the password takes a moment, and a reset can finish in
+        // that moment. The session is therefore opened under the same lock as a reset, and only when the password
+        // it was checked against is still the account's password.
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (account is null || account.PasswordHash != configured.PasswordHash || account.Salt != configured.Salt)
+            {
+                logger.LogWarning("Login failed for {Username}: the password was changed while it was being checked", configured.Username);
+                return null;
+            }
+
+            sessions[session.Token] = session;
+        }
+        finally { gate.Release(); }
+
         logger.LogInformation("Login succeeded for {Username}; session valid until {ExpiresAt:u}", configured.Username, session.ExpiresAt);
         return session;
     }

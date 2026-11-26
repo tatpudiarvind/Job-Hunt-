@@ -90,20 +90,30 @@ public sealed class AgentOrchestrator(
             var countryCode = job.ResolveCountryCode();
             var masterPath = session.Settings.MasterResumeFor(countryCode);
             var resumeDoc = await InvokeAsync<ReadResumeInput, ResumeDocument>(session, "ReadResumeTool", new ReadResumeInput(masterPath), cancellationToken);
-            var changes = await InvokeAsync<CustomizeResumeInput, ResumeChangeProposal>(session, "CustomizeResumeTool",
-                new CustomizeResumeInput(job, job.Match!, resumeDoc.Value ?? new ResumeDocument([]), verified), cancellationToken);
-            // A resume version and its approval exist only for changes that passed the checks. When none did, there
-            // is nothing to approve, and the user is told why instead.
-            if (changes.Succeeded && changes.Value is { Changes.Count: > 0 } proposal)
+            if (!resumeDoc.Succeeded || resumeDoc.Value is null)
             {
-                resume = await resumes.ProposeAsync(job.Id, proposal.Changes, userId, cancellationToken, countryCode);
-                approval = await resumes.RequestApprovalAsync(resume.Id, userId, cancellationToken);
-                if (proposal.LeftOut > 0) notes.Add(changes.Summary);
+                // The file is there and could not be read: it is damaged, protected, or open in another program.
+                // Carrying on with an empty document would tell the user that no master resume is set.
+                notes.Add($"No resume change was proposed. The master resume could not be read: {resumeDoc.Error}");
+                logger.LogWarning("Agent run {RunId}: the master resume for job {JobId} could not be read ({Reason})", session.Run.Id, job.Id, resumeDoc.Error);
             }
             else
             {
-                notes.Add(changes.Succeeded ? changes.Summary : $"No resume change was proposed. {changes.Error}");
-                logger.LogInformation("Agent run {RunId}: no resume changes proposed for job {JobId} ({Reason})", session.Run.Id, job.Id, changes.Error ?? changes.Summary);
+                var changes = await InvokeAsync<CustomizeResumeInput, ResumeChangeProposal>(session, "CustomizeResumeTool",
+                    new CustomizeResumeInput(job, job.Match!, resumeDoc.Value, verified), cancellationToken);
+                // A resume version and its approval exist only for changes that passed the checks. When none did,
+                // there is nothing to approve, and the user is told why instead.
+                if (changes.Succeeded && changes.Value is { Changes.Count: > 0 } proposal)
+                {
+                    resume = await resumes.ProposeAsync(job.Id, proposal.Changes, userId, cancellationToken, countryCode);
+                    approval = await resumes.RequestApprovalAsync(resume.Id, userId, cancellationToken);
+                    if (proposal.LeftOut > 0) notes.Add(changes.Summary);
+                }
+                else
+                {
+                    notes.Add(changes.Succeeded ? changes.Summary : $"No resume change was proposed. {changes.Error}");
+                    logger.LogInformation("Agent run {RunId}: no resume changes proposed for job {JobId} ({Reason})", session.Run.Id, job.Id, changes.Error ?? changes.Summary);
+                }
             }
 
             var email = await InvokeAsync<GenerateEmailInput, GeneratedEmail>(session, "GenerateCoverLetterTool",
@@ -121,7 +131,13 @@ public sealed class AgentOrchestrator(
             if (resume is not null) application = application.WithResume(resume.Id);
             if (letter is not null) application = application.WithCoverLetter(letter.Id);
             await applications.SaveAsync(application, cancellationToken);
-            application = await applications.TryAdvanceAsync(application, ApplicationStatus.SHORTLISTED, "Application preparation started.", userId, cancellationToken);
+            // Preparing again starts over only when it has something new to show. When nothing was proposed this
+            // time, an application that already has a resume stays where it is instead of stepping back.
+            if (resume is not null || application.Status == ApplicationStatus.MATCHED)
+            {
+                application = await applications.TryAdvanceAsync(application, ApplicationStatus.SHORTLISTED, "Application preparation started.", userId, cancellationToken);
+            }
+
             // The history says that resume changes were proposed only when they were.
             if (resume is not null)
             {
@@ -215,18 +231,20 @@ public sealed class AgentOrchestrator(
     }
 
     /// <summary>
-    /// A stored match names the skills that were verified when the job was matched. Once one of them is no longer
-    /// verified (the user withdrew it, or it was set back for review), the match is out of date: used as it stands,
-    /// it would carry that claim into a resume change, a cover letter or an email.
+    /// A stored match is a snapshot of the skills that were verified when the job was matched. It is out of date
+    /// <list type="bullet">
+    /// <item>once a skill it names is no longer verified (the user withdrew it, or it was set back for review):
+    /// used as it stands, it would carry that claim into a resume change, a cover letter or an email;</item>
+    /// <item>once a skill was verified after the job was matched: used as it stands, it would leave that skill out,
+    /// and a user who verified facts because "Prepare application" asked for it would get nothing for it.</item>
+    /// </list>
     /// </summary>
     private async Task<bool> MatchIsOutOfDateAsync(Job job, CancellationToken cancellationToken)
     {
-        if (job.Match is null) return true;
-        var verifiedSkills = (await facts.ListVerifiedAsync(cancellationToken))
-            .Where(f => f.FactType == "SKILL")
-            .Select(f => f.Name)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return job.Match.MatchedSkills.Any(skill => !verifiedSkills.Contains(skill));
+        if (job.Match is not { } match) return true;
+        var verifiedSkills = (await facts.ListVerifiedAsync(cancellationToken)).Where(f => f.FactType == "SKILL").ToList();
+        var names = verifiedSkills.Select(f => f.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return match.MatchedSkills.Any(skill => !names.Contains(skill)) || verifiedSkills.Any(f => f.VerifiedAt > match.MatchedAt);
     }
 
     private async Task<Job> AnalyzeAndMatchCoreAsync(Job job, AgentSession session, Guid userId, CancellationToken cancellationToken)

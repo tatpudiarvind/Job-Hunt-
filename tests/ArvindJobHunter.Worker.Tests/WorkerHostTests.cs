@@ -73,22 +73,42 @@ public sealed class WorkerHostTests : IClassFixture<WorkerHostTests.WorkerFactor
         Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/browser/downloads")).StatusCode);
     }
 
+    [Theory]
+    [InlineData(" ")]
+    [InlineData(";")]
+    public async Task WithoutAnyAllowedHost_OnlyThisComputerIsAnswered(string allowedHosts)
+    {
+        // The setting is there but names no host. The framework would answer every host then.
+        using var worker = new WorkerFactory(allowedHosts);
+        var named = worker.CreateClient();
+        named.DefaultRequestHeaders.Host = "localhost:5310";
+        var other = worker.CreateClient();
+        other.DefaultRequestHeaders.Host = "evil.example";
+
+        Assert.Equal(HttpStatusCode.OK, (await named.GetAsync("/health")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await other.GetAsync("/health")).StatusCode);
+    }
+
     public sealed class WorkerFactory : WebApplicationFactory<Program>
     {
         public const string Secret = "0123456789abcdef0123456789abcdef";
-        private static readonly string[] Variables = ["Worker__SharedSecret", "Worker__OutputDirectory", "Worker__BrowserDirectory", "Logging__MarkdownFile__Enabled"];
+        private static readonly string[] Variables = ["Worker__SharedSecret", "Worker__OutputDirectory", "Worker__BrowserDirectory", "Logging__MarkdownFile__Enabled", "AllowedHosts"];
         private readonly string directory = Path.Combine(Path.GetTempPath(), $"ajh-worker-host-tests-{Guid.NewGuid():N}");
 
         /// <summary>The address the caller connects from. The test server has no network connection to take it from.</summary>
         public IPAddress CallerAddress { get; set; } = IPAddress.Loopback;
 
-        public WorkerFactory()
+        public WorkerFactory() : this(null) { }
+
+        /// <param name="allowedHosts">Replaces the AllowedHosts value of appsettings.json; null leaves it as it is.</param>
+        internal WorkerFactory(string? allowedHosts)
         {
             // The Worker reads its settings before the host is built, so they are given as environment variables.
             Environment.SetEnvironmentVariable("Worker__SharedSecret", Secret);
             Environment.SetEnvironmentVariable("Worker__OutputDirectory", Path.Combine(directory, "output"));
             Environment.SetEnvironmentVariable("Worker__BrowserDirectory", Path.Combine(directory, "browser"));
             Environment.SetEnvironmentVariable("Logging__MarkdownFile__Enabled", "false");
+            Environment.SetEnvironmentVariable("AllowedHosts", allowedHosts);
             _ = Server;
         }
 

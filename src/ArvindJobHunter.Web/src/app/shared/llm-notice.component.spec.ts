@@ -29,10 +29,26 @@ describe('LlmNoticeComponent', () => {
     const text = show(cloud);
 
     expect(text).toContain('Gateway (llama3.1:8b at llm.example.com:8443) analyses jobs and writes the proposals.');
-    expect(text).toContain('Analysing a job sends it the job posting and the names of your verified skills.');
-    expect(text).toContain('Preparing an application (“Apply” in the job list) also sends your name, the text of your master resume and your verified facts.');
-    expect(text).toContain('Drafting a recruiter email sends the job title, the company, your name and your verified facts.');
+    expect(text).toContain("Analysing a job sends it the job's title, company and description, and the names of your verified skills.");
+    expect(text).toContain('Preparing an application (“Apply” in the job list) also sends your name, the names of your verified facts and the text of the master resume used for the job, contact details included.');
+    expect(text).toContain('Drafting a recruiter email sends the job title, the company, your name and the names of your verified facts.');
+    // A letter or an email can start an analysis, and an analysis sends the description.
+    expect(text).toContain('A job that was not analysed yet, or whose match is out of date, is analysed first, which sends its description as well.');
     expect(text).toContain('it applies in DEMO and DRY_RUN as well');
+  });
+
+  it('does not repeat what it knew before when the saved provider cannot be read', async () => {
+    // The settings in memory say Demo, but they may have been changed in another window since.
+    state.refresh.mockRejectedValueOnce(new Error('The API cannot be reached.'));
+
+    show(demo);
+    await new Promise(resolve => setTimeout(resolve));
+    fixture.detectChanges();
+
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('[data-testid="llm-notice"]')).toBeNull();
+    expect(page.textContent).not.toContain('Nothing is sent to an AI provider');
+    expect(page.querySelector('[data-testid="llm-unknown"]')!.textContent).toContain('The saved AI provider could not be read');
   });
 
   it('says that nothing is sent when the offline provider does the work', () => {

@@ -54,8 +54,43 @@ public sealed class DataHandlingApiTests
             .Select(entry => entry.GetProperty("details").GetString()!)
             .ToList();
         Assert.Equal(2, previews.Count);
-        Assert.Single(previews, details => details.Contains("read by built-in rules at the user's choice; nothing saved"));
+        // The page asks for the built-in rules whenever it says that nothing is sent, so the entry states the fact and not a motive.
+        Assert.Single(previews, details => details.Contains("read by built-in rules on this computer, without asking an AI provider; nothing saved"));
         Assert.Single(previews, details => details.Contains("read by OpenAI test-model; nothing saved"));
+    }
+
+    [Fact]
+    public async Task AResumeSentToAModelThatGaveNoUsableAnswer_IsNotRecordedAsReadOnThisComputerOnly()
+    {
+        var model = new ScriptedModel("", new HttpRequestException("Gateway returned 503 Service Unavailable: overloaded"));
+        using var factory = new DataApiFactory(model);
+        var (client, _) = await SignedInClientAsync(factory);
+        await UploadResumeAsync(client);
+        (await SaveProviderAsync(client, "https://llm.example.com/v1/")).EnsureSuccessStatusCode();
+
+        var response = await client.PostAsync("/api/candidate-profile/import/preview", null);
+
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        var preview = await response.Content.ReadFromJsonAsync<JsonElement>();
+        // The built-in rules read the resume in the end, but its text had gone to the model first.
+        Assert.Single(model.Requests);
+        Assert.Equal("HEURISTIC", preview.GetProperty("method").GetString());
+        Assert.Equal(JsonValueKind.Null, preview.GetProperty("llmProvider").ValueKind);
+        Assert.True(preview.GetProperty("llmAskedWithoutResult").GetBoolean());
+        var warning = Assert.Single(preview.GetProperty("warnings").EnumerateArray()).GetString()!;
+        Assert.Contains("The resume text had already been sent to it, or an attempt had been made.", warning);
+        Assert.Contains("503 Service Unavailable", warning);
+
+        var details = (await client.GetFromJsonAsync<JsonElement>("/api/audit-logs")).EnumerateArray()
+            .Single(entry => entry.GetProperty("action").GetString() == "RESUME_IMPORT_PREVIEWED")
+            .GetProperty("details").GetString()!;
+        Assert.EndsWith("read by built-in rules, after Gateway gave no usable answer (the resume text was sent to it, or an attempt was made); nothing saved", details);
+
+        // Read again on this computer, nothing more goes out, and the entry says so.
+        var again = await client.PostAsync("/api/candidate-profile/import/preview?builtInRulesOnly=true", null);
+        Assert.True(again.IsSuccessStatusCode, await again.Content.ReadAsStringAsync());
+        Assert.False((await again.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("llmAskedWithoutResult").GetBoolean());
+        Assert.Single(model.Requests);
     }
 
     [Fact]
@@ -69,7 +104,8 @@ public sealed class DataHandlingApiTests
             ("file:///C:/models/", "Base URL must start with https:// or http://."),
             ("localhost:11434/v1/", "Base URL must start with https:// or http://."),
             ("llm.example.com/v1/", "Base URL must be an absolute URL."),
-            ("https://jordan:hunter2@llm.example.com/v1/", "Base URL must not contain a user name or a password. Enter the key in the API key field.")
+            ("https://jordan:hunter2@llm.example.com/v1/", "Base URL must not contain a user name or a password. Enter the key in the API key field."),
+            ("https://gateway.example.com/v1?api-key=hunter2", "Base URL must not contain a query (?) or a fragment (#): neither is sent to the provider. Enter the key in the API key field.")
         ];
 
         foreach (var (address, reason) in refused)
@@ -88,6 +124,47 @@ public sealed class DataHandlingApiTests
         var audit = await client.GetStringAsync("/api/audit-logs");
         Assert.DoesNotContain("SETTINGS_UPDATED", audit);
         Assert.DoesNotContain("hunter2", audit);
+
+        // The Settings form still holds what was typed when Demo is chosen next, and it hides the address then.
+        // Saving that form succeeds, and the refused address is not saved by it either.
+        foreach (var (address, _) in refused)
+        {
+            var offline = await client.PutAsJsonAsync("/api/settings", new { mode = "DEMO", llmProvider = "Demo", llmDisplayName = "Demo", llmBaseUrl = address, llmApiKey = "", llmModel = "gpt-4o-mini" });
+
+            Assert.True(offline.IsSuccessStatusCode, await offline.Content.ReadAsStringAsync());
+            Assert.Equal("https://api.openai.com/v1/", (await offline.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("llmBaseUrl").GetString());
+        }
+
+        Assert.DoesNotContain("hunter2", await File.ReadAllTextAsync(Path.Combine(factory.DataDirectory, "settings.json")));
+        audit = await client.GetStringAsync("/api/audit-logs");
+        Assert.Contains("SETTINGS_UPDATED", audit);
+        Assert.DoesNotContain("hunter2", audit);
+    }
+
+    [Fact]
+    public async Task AnAddressThatWasNeverChecked_IsWrittenToTheAuditTrailWithoutItsPassword()
+    {
+        // Configuration, or the settings file of an earlier version, can hold an address that Settings would refuse now.
+        Environment.SetEnvironmentVariable("Runtime__LlmBaseUrl", "https://jordan:hunter2@legacy.example.com:8443/v1/?key=hunter2");
+        try
+        {
+            using var factory = new DataApiFactory();
+            var (client, _) = await SignedInClientAsync(factory);
+
+            // Saving something else keeps that address as it is: nothing new is stored.
+            var saved = await client.PutAsJsonAsync("/api/settings", new { mode = "DRY_RUN" });
+
+            Assert.True(saved.IsSuccessStatusCode, await saved.Content.ReadAsStringAsync());
+            var details = (await client.GetFromJsonAsync<JsonElement>("/api/audit-logs")).EnumerateArray()
+                .Single(entry => entry.GetProperty("action").GetString() == "SETTINGS_UPDATED")
+                .GetProperty("details").GetString()!;
+            Assert.Contains("BaseUrl=https://legacy.example.com:8443/v1/;", details);
+            Assert.DoesNotContain("hunter2", details);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable("Runtime__LlmBaseUrl", null);
+        }
     }
 
     [Fact]
@@ -199,8 +276,12 @@ public sealed class DataHandlingApiTests
             Assert.Equal("OpenAI", settings.RootElement.GetProperty("data").GetProperty("llmProvider").GetString());
         }
 
-        // Change what was saved, then restore the backup.
+        // Change what was saved, then restore the backup. A second browser application is prepared in between: the
+        // backup does not hold it, so it is gone afterwards, which a file that was left alone would not show.
         (await client.PutAsJsonAsync("/api/settings/job-search-preferences", new { preferredCountries = new[] { "Singapore" }, preferredRoles = Array.Empty<string>() })).EnsureSuccessStatusCode();
+        var later = await client.PostAsJsonAsync($"/api/submissions/jobs/{jobId}/prepare", new { adapter = (string?)null });
+        Assert.True(later.IsSuccessStatusCode, await later.Content.ReadAsStringAsync());
+        Assert.Equal(2, (await client.GetFromJsonAsync<JsonElement>("/api/submissions")).GetArrayLength());
         using var form = new MultipartFormDataContent();
         var file = new ByteArrayContent(archive);
         file.Headers.ContentType = new MediaTypeHeaderValue("application/zip");
@@ -349,8 +430,11 @@ public sealed class DataHandlingApiTests
         public Task<PageLinks?> LinksAsync(CancellationToken cancellationToken) => Task.FromResult<PageLinks?>(null);
     }
 
-    /// <summary>A configured language model that always gives the same answer and records what it was sent.</summary>
-    private sealed class ScriptedModel(string answer) : ILlmProvider, ILlmProviderResolver
+    /// <summary>
+    /// A configured language model that records what it was sent. It always gives the same answer, or always fails
+    /// after it was asked, as a provider does that is overloaded or answers with something that is not JSON.
+    /// </summary>
+    private sealed class ScriptedModel(string answer, Exception? failure = null) : ILlmProvider, ILlmProviderResolver
     {
         public List<LlmRequest> Requests { get; } = [];
         public string Name => "OpenAI";
@@ -359,7 +443,7 @@ public sealed class DataHandlingApiTests
         public Task<LlmResponse> CompleteAsync(LlmRequest request, CancellationToken cancellationToken)
         {
             Requests.Add(request);
-            return Task.FromResult(new LlmResponse(answer, "OpenAI", "test-model"));
+            return failure is null ? Task.FromResult(new LlmResponse(answer, "OpenAI", "test-model")) : Task.FromException<LlmResponse>(failure);
         }
 
         public Task<ILlmProvider> ResolveAsync(CancellationToken cancellationToken) => Task.FromResult<ILlmProvider>(this);

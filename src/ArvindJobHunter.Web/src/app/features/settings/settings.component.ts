@@ -82,7 +82,7 @@ import { LlmNoticeComponent } from '../../shared/llm-notice.component';
                 </label>
                 <label class="mode" [class.selected]="form.mode === 'LIVE'">
                   <p-radiobutton name="mode" value="LIVE" [(ngModel)]="form.mode" />
-                  <div><div class="row"><b>Live</b><app-status-chip status="LIVE" /></div><span class="muted small">Real resume files and Gmail — only after you approve and execute each action.</span></div>
+                  <div><div class="row"><b>Live</b><app-status-chip status="LIVE" /></div><span class="muted small">Executing an approved action writes the resume or cover-letter document, uses Gmail, or submits the application form on the job site. Nothing runs before you approve and execute it.</span></div>
                 </label>
               </div>
               <app-llm-notice />
@@ -454,7 +454,7 @@ export class SettingsComponent {
   }
 
   async save(): Promise<void> {
-    if (this.form.mode === 'LIVE' && !await this.notify.confirm({ title: 'Switch to LIVE mode?', message: 'LIVE mode allows approved actions to write resume files and use Gmail. Every action still requires your approval and explicit execution.', confirmLabel: 'Enable LIVE', danger: true })) return;
+    if (this.form.mode === 'LIVE' && !await this.notify.confirm({ title: 'Switch to LIVE mode?', message: 'In LIVE mode, executing an approved action writes resume and cover-letter documents, uses Gmail, and submits application forms on job sites. Every action still requires your approval and explicit execution.', confirmLabel: 'Enable LIVE', danger: true })) return;
     await this.run(async () => {
       await this.api.updateSettings(this.form);
       this.notify.success('Settings saved locally.');

@@ -8,6 +8,8 @@ using ArvindJobHunter.Logging;
 using ArvindJobHunter.ResumeAutomation.Word;
 using ArvindJobHunter.Contracts.Api;
 using ArvindJobHunter.Worker.Browser;
+using Microsoft.AspNetCore.HostFiltering;
+using Microsoft.Extensions.Options;
 
 // Local document-automation worker.
 // - Binds to loopback only (never reachable from the network).
@@ -18,7 +20,13 @@ using ArvindJobHunter.Worker.Browser;
 // - /resume/apply is idempotent per idempotencyKey.
 
 var builder = WebApplication.CreateBuilder(args);
-if (string.IsNullOrWhiteSpace(builder.Configuration["AllowedHosts"])) builder.Configuration["AllowedHosts"] = "localhost;127.0.0.1;[::1]";
+// The Worker answers only requests that name this computer. This keeps that list when the setting is missing or
+// names no host, at the start and when appsettings.json is edited while the Worker runs.
+const string LoopbackHosts = "localhost;127.0.0.1;[::1]";
+builder.Services.PostConfigure<HostFilteringOptions>(options =>
+{
+    if (HostNames(builder.Configuration["AllowedHosts"]).Length == 0) options.AllowedHosts = HostNames(LoopbackHosts);
+});
 builder.Logging.AddMarkdownFile(options =>
 {
     options.Directory = Path.Combine(builder.Environment.ContentRootPath, "logs");
@@ -64,6 +72,11 @@ if (generatedSecret)
 {
     log.LogWarning("Worker:SharedSecret is not configured; a one-time secret was generated and printed to the console only. Configure the same Worker:SharedSecret for the worker and the API");
 }
+
+// Said at every start, and again when the setting is changed while the Worker runs.
+var hostFiltering = app.Services.GetRequiredService<IOptionsMonitor<HostFilteringOptions>>();
+WarnWhenEveryHostIsAnswered(hostFiltering.CurrentValue);
+hostFiltering.OnChange(WarnWhenEveryHostIsAnswered);
 
 app.UseMarkdownRequestLogging();
 app.Use(async (ctx, next) =>
@@ -206,6 +219,20 @@ app.MapPost("/browser/links", async (BrowserSessionManager browser) =>
     await browser.LinksActiveAsync() is { } links ? Results.Ok(links) : Results.NotFound(new { error = "No web page is open in the browser." }));
 
 app.Run();
+
+// The entries of an AllowedHosts value: names separated by semicolons.
+static string[] HostNames(string? value) => (value ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+// Each of these three entries stands for every host, so one of them switches the check off. The Worker still
+// refuses a caller on another computer and a caller without the secret.
+void WarnWhenEveryHostIsAnswered(HostFilteringOptions options)
+{
+    if (options.AllowedHosts is { } hosts && hosts.Any(host => host.Trim() is "*" or "0.0.0.0" or "[::]"))
+    {
+        log.LogWarning("AllowedHosts is \"{AllowedHosts}\", which stands for every host: the Worker answers requests that name any host, so a web page can reach it through a domain re-pointed at this computer. Use {LoopbackHosts} unless the Worker must be reachable under another name",
+            string.Join(';', hosts), LoopbackHosts);
+    }
+}
 
 public sealed record PageLinkResult(string Text, string Url);
 

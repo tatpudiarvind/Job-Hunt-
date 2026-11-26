@@ -63,11 +63,29 @@ describe('describeError', () => {
     expect(describeError(new HttpErrorResponse({ status: 0 }))).toContain('API is unavailable');
   });
 
-  it('prefers error, then detail, then title, then validation errors', () => {
+  it('prefers error, then detail, then validation errors, then title', () => {
     expect(describeError(new HttpErrorResponse({ status: 400, error: { error: 'boom' } }))).toBe('boom');
     expect(describeError(new HttpErrorResponse({ status: 400, error: { detail: 'd' } }))).toBe('d');
     expect(describeError(new HttpErrorResponse({ status: 400, error: { title: 't' } }))).toBe('t');
     expect(describeError(new HttpErrorResponse({ status: 400, error: { errors: { a: ['x'], b: ['y'] } } }))).toBe('x y');
+  });
+
+  it('gives the reasons of a validation answer rather than its general title', () => {
+    const refused = new HttpErrorResponse({
+      status: 400,
+      error: {
+        title: 'One or more validation errors occurred.',
+        status: 400,
+        errors: { llmBaseUrl: ['Base URL must not contain a user name or a password. Enter the key in the API key field.'] }
+      }
+    });
+
+    expect(describeError(refused)).toBe('Base URL must not contain a user name or a password. Enter the key in the API key field.');
+  });
+
+  it('falls back to the title when a validation answer names no reason', () => {
+    expect(describeError(new HttpErrorResponse({ status: 400, error: { title: 't', errors: {} } }))).toBe('t');
+    expect(describeError(new HttpErrorResponse({ status: 400, error: { title: 't', errors: { a: [], b: [' '] } } }))).toBe('t');
   });
 
   it('falls back to status text and a generic message', () => {

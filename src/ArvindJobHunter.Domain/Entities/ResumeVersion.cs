@@ -46,8 +46,15 @@ public sealed record ResumeVersion(
 /// <summary>Keep the user's own master layout, or use the master uploaded for the job's country.</summary>
 public enum ResumeTemplateChoice { KeepMasterTemplate, CountryTemplate }
 
+/// <summary>
+/// One replacement in the resume. <see cref="Evidence"/> names the candidate facts the new text rests on, each as
+/// <see cref="FactReferencePrefix"/> followed by the fact's name.
+/// </summary>
 public sealed record ResumeChange(
     string Section,
     string OldText,
     string NewText,
-    IReadOnlyList<string> Evidence);
+    IReadOnlyList<string> Evidence)
+{
+    public const string FactReferencePrefix = "CandidateFact:";
+}

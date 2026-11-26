@@ -16,28 +16,30 @@ public sealed class CandidateFactEditApiTests
         var id = await AddVerifiedSkillAsync(client, "C#");
         Assert.Equal(["C#"], await MatchedSkillsOfANewJobAsync(client));
 
-        var edited = await client.PutAsJsonAsync($"/api/candidate-profile/facts/{id}", new { name = " C# and F# ", value = "C# and F#" });
+        // Only the value changes. The name stays "C#", so the skill would still match the job if the fact were still trusted.
+        var edited = await client.PutAsJsonAsync($"/api/candidate-profile/facts/{id}", new { name = " C# ", value = "C#, in production since 2015" });
 
         Assert.True(edited.IsSuccessStatusCode, await edited.Content.ReadAsStringAsync());
         var fact = await edited.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("C# and F#", fact.GetProperty("name").GetString());
+        Assert.Equal(("C#", "C#, in production since 2015"), (fact.GetProperty("name").GetString(), fact.GetProperty("value").GetString()));
         Assert.False(fact.GetProperty("isVerified").GetBoolean());
         Assert.Equal(JsonValueKind.Null, fact.GetProperty("verifiedAt").ValueKind);
         Assert.Equal(id, fact.GetProperty("id").GetGuid());
 
         var stored = Assert.Single((await client.GetFromJsonAsync<JsonElement>("/api/candidate-profile/facts")).EnumerateArray());
-        Assert.Equal("C# and F#", stored.GetProperty("name").GetString());
+        Assert.Equal("C#, in production since 2015", stored.GetProperty("value").GetString());
         Assert.False(stored.GetProperty("isVerified").GetBoolean());
         Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>("/api/dashboard")).GetProperty("verifiedFacts").GetInt32());
         Assert.Empty(await MatchedSkillsOfANewJobAsync(client));
 
         var audit = (await client.GetFromJsonAsync<JsonElement>("/api/audit-logs")).EnumerateArray().Single(e => e.GetProperty("action").GetString() == "FACT_EDITED");
         Assert.Equal(id.ToString(), audit.GetProperty("targetId").GetString());
-        Assert.Equal("SKILL:C# -> C# and F#; verification withdrawn", audit.GetProperty("details").GetString());
+        Assert.Equal("SKILL:C# -> C#; verification withdrawn", audit.GetProperty("details").GetString());
 
-        // Verifying is still a separate step, and it applies to the new wording.
+        // Verifying is still a separate step. It applies to the new wording, and the skill is matched again.
         (await client.PostAsync($"/api/candidate-profile/facts/{id}/verify", null)).EnsureSuccessStatusCode();
         Assert.Equal(1, (await client.GetFromJsonAsync<JsonElement>("/api/dashboard")).GetProperty("verifiedFacts").GetInt32());
+        Assert.Equal(["C#"], await MatchedSkillsOfANewJobAsync(client));
     }
 
     [Fact]

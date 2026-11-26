@@ -85,6 +85,40 @@ public sealed class EvidenceGuardTests
     }
 
     [Fact]
+    public async Task ASecondChangeToTextAnEarlierOneReplaces_IsLeftOut_BecauseItWouldBeApprovedAndThenSkipped()
+    {
+        // The document writer applies the changes in order. After the first, the summary no longer reads as the
+        // second quotes it, so the second would be skipped when the resume is written.
+        var llm = new ScriptedLlm(Changes(
+            Change(Summary, "Backend engineer with nine years of C# experience.", "CandidateFact:C#"),
+            Change(Summary, "Backend engineer who builds payment services on Azure.", "CandidateFact:Azure"),
+            Change("C#, Azure", "C#, Azure (in production since 2019)", "CandidateFact:Azure")));
+
+        var result = await CustomizeAsync(llm, MatchedJob(matchedSkills: ["C#", "Azure"]), Resume(Summary, "Skills", "C#, Azure"), Verified("SKILL", "C#"), Verified("SKILL", "Azure"));
+
+        Assert.Equal(
+            ["Backend engineer with nine years of C# experience.", "C#, Azure (in production since 2019)"],
+            result.Value!.Changes.Select(c => c.NewText));
+        Assert.Equal((0, 0, 1), (result.Value.WithoutEvidence, result.Value.NotInResume, result.Value.ReplacedByEarlierChange));
+        Assert.Equal("2 change(s) proposed. 1 suggested change(s) left out: 1 quoted text that an earlier change replaces.", result.Summary);
+    }
+
+    [Fact]
+    public async Task TwoChangesToDifferentPartsOfOneParagraph_AreBothKept_AndOneThatQuotesAnEarlierChangeIsNot()
+    {
+        var llm = new ScriptedLlm(Changes(
+            Change("nine years of experience", "nine years of C# experience", "CandidateFact:C#"),
+            Change("for European banks", "for European banks on Azure", "CandidateFact:Azure"),
+            // This one quotes what the first change wrote, which the resume itself does not say.
+            Change("nine years of C# experience", "ten years of C# experience", "CandidateFact:C#")));
+
+        var result = await CustomizeAsync(llm, MatchedJob(matchedSkills: ["C#", "Azure"]), Resume(Summary), Verified("SKILL", "C#"), Verified("SKILL", "Azure"));
+
+        Assert.Equal(["nine years of C# experience", "for European banks on Azure"], result.Value!.Changes.Select(c => c.NewText));
+        Assert.Equal((0, 1, 0), (result.Value.WithoutEvidence, result.Value.NotInResume, result.Value.ReplacedByEarlierChange));
+    }
+
+    [Fact]
     public async Task Evidence_IsReadAsANameOrAsItIsListed_AndStoredInOneForm()
     {
         var llm = new ScriptedLlm(Changes(Change(Summary, "Backend engineer using C# on Azure.", "c#", "SKILL: Azure", "CandidateFact:C#", "- Docker")));

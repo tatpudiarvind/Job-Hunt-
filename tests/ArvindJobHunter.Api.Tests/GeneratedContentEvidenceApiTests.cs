@@ -174,6 +174,155 @@ public sealed class GeneratedContentEvidenceApiTests
         Assert.Contains(application.GetProperty("history").EnumerateArray(), step => step.GetProperty("reason").GetString() == "Resume changes proposed.");
     }
 
+    [Fact]
+    public async Task AChangeWhoseEvidenceWasWithdrawn_CanNeitherBeApprovedNorApplied_UntilTheFactIsVerifiedAgain()
+    {
+        using var factory = new EvidenceApiFactory();
+        var client = await SignedInClientAsync(factory);
+        await UploadResumeAsync(client);
+        var factId = await AddVerifiedSkillAsync(client, "C#");
+        var jobId = await CreateJobAsync(client);
+        var prepared = await PrepareAsync(client, jobId);
+        var resumeId = prepared.GetProperty("resume").GetProperty("id").GetGuid();
+        var approvalId = prepared.GetProperty("resumeApproval").GetProperty("id").GetGuid();
+        Assert.Equal(["CandidateFact:C#"], Assert.Single(prepared.GetProperty("resume").GetProperty("changes").EnumerateArray()).GetProperty("evidence").EnumerateArray().Select(e => e.GetString()!));
+        const string reason = "These resume changes cannot go ahead: the evidence “C#” is not a verified fact now.";
+
+        // The user withdraws the fact the change rests on. The change is still on file, with an open approval.
+        (await client.PostAsync($"/api/candidate-profile/facts/{factId}/invalidate", null)).EnsureSuccessStatusCode();
+
+        var approve = await client.PostAsJsonAsync($"/api/approvals/{approvalId}/approve", new { note = "ok" });
+        Assert.Equal(HttpStatusCode.Conflict, approve.StatusCode);
+        Assert.StartsWith(reason, await ProblemDetailAsync(approve));
+        Assert.Equal("PENDING", (await client.GetFromJsonAsync<JsonElement>($"/api/approvals/{approvalId}")).GetProperty("status").GetString());
+        // Asking for a new approval of the same changes is refused for the same reason.
+        var requested = await client.PostAsync($"/api/resumes/{resumeId}/request-approval", null);
+        Assert.Equal(HttpStatusCode.Conflict, requested.StatusCode);
+        Assert.StartsWith(reason, await ProblemDetailAsync(requested));
+        Assert.Single(await ListAsync(client, "/api/approvals"));
+        var blocked = Assert.Single(await ListAsync(client, "/api/audit-logs"), entry => entry.GetProperty("action").GetString() == "APPROVAL_BLOCKED");
+        Assert.Equal((approvalId.ToString(), "BLOCKED"), (blocked.GetProperty("targetId").GetString(), blocked.GetProperty("outcome").GetString()));
+        // Saying no stays possible, and so does verifying the fact again, which is what the message asks for.
+        (await client.PostAsync($"/api/candidate-profile/facts/{factId}/verify", null)).EnsureSuccessStatusCode();
+        var approved = await client.PostAsJsonAsync($"/api/approvals/{approvalId}/approve", new { note = "ok" });
+        Assert.True(approved.IsSuccessStatusCode, await approved.Content.ReadAsStringAsync());
+        Assert.Equal("APPROVED", (await approved.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+
+        // Withdrawn again after the approval: the approved change is not applied.
+        (await client.PostAsync($"/api/candidate-profile/facts/{factId}/invalidate", null)).EnsureSuccessStatusCode();
+        var executed = await client.PostAsJsonAsync($"/api/approvals/{approvalId}/execute", new { idempotencyKey = "evidence-1" });
+        Assert.Equal(HttpStatusCode.Conflict, executed.StatusCode);
+        var problem = await executed.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Execution blocked", problem.GetProperty("title").GetString());
+        Assert.StartsWith(reason, problem.GetProperty("detail").GetString());
+        Assert.Empty(await ListAsync(client, "/api/approvals/receipts"));
+        Assert.Equal("PROPOSED", (await client.GetFromJsonAsync<JsonElement>($"/api/resumes/{resumeId}")).GetProperty("status").GetString());
+        Assert.Contains(await ListAsync(client, "/api/audit-logs"), entry => entry.GetProperty("action").GetString() == "EXECUTION_BLOCKED");
+
+        // With the fact verified once more the same approval runs.
+        (await client.PostAsync($"/api/candidate-profile/facts/{factId}/verify", null)).EnsureSuccessStatusCode();
+        var done = await client.PostAsJsonAsync($"/api/approvals/{approvalId}/execute", new { idempotencyKey = "evidence-2" });
+        Assert.True(done.IsSuccessStatusCode, await done.Content.ReadAsStringAsync());
+        Assert.Equal("SUCCESS", (await done.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("result").GetString());
+    }
+
+    [Fact]
+    public async Task ARejection_IsRecorded_AlsoWhenTheEvidenceWasWithdrawn()
+    {
+        using var factory = new EvidenceApiFactory();
+        var client = await SignedInClientAsync(factory);
+        await UploadResumeAsync(client);
+        var factId = await AddVerifiedSkillAsync(client, "C#");
+        var prepared = await PrepareAsync(client, await CreateJobAsync(client));
+        var approvalId = prepared.GetProperty("resumeApproval").GetProperty("id").GetGuid();
+        (await client.PostAsync($"/api/candidate-profile/facts/{factId}/invalidate", null)).EnsureSuccessStatusCode();
+
+        var rejected = await client.PostAsJsonAsync($"/api/approvals/{approvalId}/reject", new { note = "no longer true" });
+
+        Assert.True(rejected.IsSuccessStatusCode, await rejected.Content.ReadAsStringAsync());
+        Assert.Equal("REJECTED", (await rejected.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task AJobMatchedBeforeASkillWasVerified_IsMatchedAgain_SoThatVerifyingAsAskedLeadsSomewhere()
+    {
+        using var factory = new EvidenceApiFactory();
+        var client = await SignedInClientAsync(factory);
+        await UploadResumeAsync(client);
+        var jobId = await CreateJobAsync(client);
+        // Analysed while nothing is verified: the stored match names no skill.
+        var analyzed = await client.PostAsync($"/api/jobs/{jobId}/analyze", null);
+        Assert.True(analyzed.IsSuccessStatusCode, await analyzed.Content.ReadAsStringAsync());
+        Assert.Empty((await analyzed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("job").GetProperty("match").GetProperty("matchedSkills").EnumerateArray());
+        var first = await PrepareAsync(client, jobId);
+        Assert.Contains("no fact about you is verified yet", first.GetProperty("notes").EnumerateArray().First().GetString());
+
+        // The user does what the note asks for, and prepares again.
+        await AddVerifiedSkillAsync(client, "C#");
+        var second = await PrepareAsync(client, jobId);
+
+        // The job was matched again, so the skill that is verified now is used.
+        Assert.Equal(["AnalyzeJobTool", "MatchJobTool", "ReadResumeTool", "CustomizeResumeTool", "GenerateCoverLetterTool"], ToolsCalled(second));
+        Assert.Equal(["C#"], second.GetProperty("job").GetProperty("match").GetProperty("matchedSkills").EnumerateArray().Select(s => s.GetString()!));
+        Assert.Equal(["CandidateFact:C#"], Assert.Single(second.GetProperty("resume").GetProperty("changes").EnumerateArray()).GetProperty("evidence").EnumerateArray().Select(e => e.GetString()!));
+        Assert.Contains("My verified experience includes C#,", second.GetProperty("coverLetter").GetProperty("body").GetString());
+        Assert.Empty(second.GetProperty("notes").EnumerateArray());
+
+        // Nothing was verified or withdrawn since, so preparing once more does not analyse the job a third time.
+        var third = await PrepareAsync(client, jobId);
+        Assert.Equal(["ReadResumeTool", "CustomizeResumeTool", "GenerateCoverLetterTool"], ToolsCalled(third));
+    }
+
+    [Fact]
+    public async Task PreparingAgainWithNothingToPropose_LeavesAnApplicationThatHasAResumeWhereItIs()
+    {
+        using var factory = new EvidenceApiFactory();
+        var client = await SignedInClientAsync(factory);
+        await UploadResumeAsync(client);
+        var factId = await AddVerifiedSkillAsync(client, "C#");
+        var jobId = await CreateJobAsync(client);
+        var first = await PrepareAsync(client, jobId);
+        var resumeId = first.GetProperty("resume").GetProperty("id").GetGuid();
+        var applicationId = Assert.Single(await ListAsync(client, "/api/applications")).GetProperty("id").GetGuid();
+        // The user takes the application back from "awaiting approval" to look at the resume again.
+        (await client.PostAsJsonAsync($"/api/applications/{applicationId}/transition", new { status = "RESUME_PREPARED", reason = "Looking at it again" })).EnsureSuccessStatusCode();
+        (await client.PostAsync($"/api/candidate-profile/facts/{factId}/invalidate", null)).EnsureSuccessStatusCode();
+
+        var second = await PrepareAsync(client, jobId);
+
+        // Nothing can be proposed now. The earlier resume is still on the application, which does not step back.
+        Assert.Equal(JsonValueKind.Null, second.GetProperty("resume").ValueKind);
+        var application = Assert.Single(await ListAsync(client, "/api/applications"));
+        Assert.Equal("RESUME_PREPARED", application.GetProperty("status").GetString());
+        Assert.Equal(resumeId, application.GetProperty("resumeVersionId").GetGuid());
+        Assert.DoesNotContain(application.GetProperty("history").EnumerateArray().Skip(1),
+            step => step.GetProperty("to").GetString() == "SHORTLISTED" && step.GetProperty("from").GetString() == "RESUME_PREPARED");
+    }
+
+    [Fact]
+    public async Task AMasterResumeThatCannotBeRead_IsReportedAsThat_AndNotAsMissing()
+    {
+        using var factory = new EvidenceApiFactory();
+        var client = await SignedInClientAsync(factory);
+        await UploadResumeAsync(client);
+        await AddVerifiedSkillAsync(client, "C#");
+        var jobId = await CreateJobAsync(client);
+        // The file is where the settings say it is, but it is no longer a document that can be opened.
+        var path = (await client.GetFromJsonAsync<JsonElement>("/api/settings")).GetProperty("masterResumePath").GetString()!;
+        await File.WriteAllTextAsync(path, "this is not a Word document");
+
+        var prepared = await PrepareAsync(client, jobId);
+
+        Assert.Equal(JsonValueKind.Null, prepared.GetProperty("resume").ValueKind);
+        var note = prepared.GetProperty("notes").EnumerateArray().First().GetString()!;
+        Assert.StartsWith("No resume change was proposed. The master resume could not be read: ", note);
+        Assert.DoesNotContain("no master resume is set", note);
+        // No model was asked to change a resume nobody could read; the letter does not depend on the file.
+        Assert.Equal(["AnalyzeJobTool", "MatchJobTool", "ReadResumeTool", "GenerateCoverLetterTool"], ToolsCalled(prepared));
+        Assert.NotEqual(JsonValueKind.Null, prepared.GetProperty("coverLetter").ValueKind);
+        Assert.Empty(await ListAsync(client, "/api/approvals"));
+    }
+
     private static async Task<HttpClient> SignedInClientAsync(WebApplicationFactory<Program> factory)
     {
         var client = factory.CreateClient();
@@ -196,13 +345,27 @@ public sealed class GeneratedContentEvidenceApiTests
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
     }
 
-    private static async Task AddVerifiedSkillAsync(HttpClient client, string name)
+    private static async Task<Guid> AddVerifiedSkillAsync(HttpClient client, string name)
     {
         var created = await client.PostAsJsonAsync("/api/candidate-profile/facts", new { factType = "SKILL", name, value = name, sourceReference = "Test setup" });
         created.EnsureSuccessStatusCode();
         var id = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         (await client.PostAsync($"/api/candidate-profile/facts/{id}/verify", null)).EnsureSuccessStatusCode();
+        return id;
     }
+
+    private static async Task<JsonElement> PrepareAsync(HttpClient client, Guid jobId)
+    {
+        var prepared = await client.PostAsync($"/api/jobs/{jobId}/prepare", null);
+        Assert.True(prepared.IsSuccessStatusCode, await prepared.Content.ReadAsStringAsync());
+        return await prepared.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    private static List<string> ToolsCalled(JsonElement result) =>
+        result.GetProperty("run").GetProperty("toolCalls").EnumerateArray().Select(call => call.GetProperty("toolName").GetString()!).ToList();
+
+    private static async Task<string> ProblemDetailAsync(HttpResponseMessage response) =>
+        (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString()!;
 
     private static async Task<Guid> CreateJobAsync(HttpClient client)
     {

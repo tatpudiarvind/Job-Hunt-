@@ -87,8 +87,9 @@ public sealed partial class ResumeAnalysisService(
         var lines = ResumeTextExtractor.ReadLines(paragraphs);
         var warnings = new List<string>();
         var unsupported = new List<ResumeImportUnsupportedItem>();
+        var model = new ModelUse();
 
-        var extraction = (builtInRulesOnly ? null : await ExtractWithModelAsync(paragraphs.Select(p => p.Text), lines, warnings, unsupported, cancellationToken))
+        var extraction = (builtInRulesOnly ? null : await ExtractWithModelAsync(paragraphs.Select(p => p.Text), lines, warnings, unsupported, model, cancellationToken))
             ?? ExtractWithRules(lines);
         var tooLong = extraction.Items.Count(i => i.Text.Length > MaxItemLength);
         if (tooLong > 0)
@@ -147,7 +148,7 @@ public sealed partial class ResumeAnalysisService(
                 DescribeField(CurrentCompanyField, profile?.CurrentCompany, extraction.CurrentCompany)
             ],
             DescribeLinkedIn(linkedIn, searchPreferences),
-            items, unsupported, importedEarlier, warnings);
+            items, unsupported, importedEarlier, warnings, model.AskedWithoutResult);
     }
 
     /// <summary>
@@ -273,7 +274,14 @@ public sealed partial class ResumeAnalysisService(
             skipped);
     }
 
-    private async Task<Extraction?> ExtractWithModelAsync(IEnumerable<string> paragraphs, IReadOnlyList<ResumeLine> lines, List<string> warnings, List<ResumeImportUnsupportedItem> unsupported, CancellationToken cancellationToken)
+    /// <summary>What became of asking a model, for the caller to pass on when the built-in rules read the resume in its place.</summary>
+    private sealed class ModelUse
+    {
+        /// <summary>The resume text was sent to the model, or an attempt was made, and no usable answer came back.</summary>
+        public bool AskedWithoutResult { get; set; }
+    }
+
+    private async Task<Extraction?> ExtractWithModelAsync(IEnumerable<string> paragraphs, IReadOnlyList<ResumeLine> lines, List<string> warnings, List<ResumeImportUnsupportedItem> unsupported, ModelUse model, CancellationToken cancellationToken)
     {
         var llm = await llmResolver.ResolveAsync(cancellationToken);
         // The offline Demo provider is not a model: it answers with the same built-in rules, so they are used directly.
@@ -306,8 +314,14 @@ public sealed partial class ResumeAnalysisService(
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or HttpRequestException
                                    || (ex is OperationCanceledException && !cancellationToken.IsCancellationRequested))
         {
-            logger.LogWarning(ex, "Resume import used the built-in rules because extraction with {Provider} failed", llm.Name);
-            warnings.Add($"The AI provider could not be used, so the resume was read with the built-in rules on this computer instead. Reason: {ex.Message}");
+            // A provider that could not be asked received nothing. Any other failure comes after the request was
+            // made, and the user is told that the resume text went out, although the built-in rules read it in the end.
+            model.AskedWithoutResult = ex is not LlmNotAskedException;
+            logger.LogWarning(ex, "Resume import used the built-in rules because extraction with {Provider} failed ({Sent})", llm.Name,
+                model.AskedWithoutResult ? "the resume text was sent, or an attempt was made" : "nothing was sent");
+            warnings.Add("The AI provider could not be used, so the resume was read with the built-in rules on this computer instead. " +
+                         (model.AskedWithoutResult ? "The resume text had already been sent to it, or an attempt had been made. " : "Nothing was sent to it. ") +
+                         $"Reason: {ex.Message}");
             return null;
         }
 

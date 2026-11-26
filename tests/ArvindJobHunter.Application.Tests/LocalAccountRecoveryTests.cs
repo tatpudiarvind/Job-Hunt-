@@ -245,13 +245,55 @@ public sealed partial class LocalAccountRecoveryTests
         var reset = await ResetWithCodeAsync(code);
 
         var logged = string.Join("\n", log.Messages);
-        foreach (var typed in new[] { "typed-", "TYPED-", code, reset.RecoveryCode!, NewPassword, Password })
+        // Also without the dashes: that is the spelling the service compares, so it is the one most easily logged by mistake.
+        foreach (var typed in new[] { "typed-", "TYPED-", "TYPEDWRONGCODE000000", code, code.Replace("-", ""), reset.RecoveryCode!, reset.RecoveryCode!.Replace("-", ""), NewPassword, Password })
         {
-            Assert.DoesNotContain(typed, logged);
+            Assert.DoesNotContain(typed, logged, StringComparison.OrdinalIgnoreCase);
         }
 
         Assert.Contains("Password reset rejected for jordan: wrong recovery code", log.Messages);
         Assert.Contains("Password reset for jordan with the recovery code; 0 active session(s) revoked; a new recovery code was issued", log.Messages);
+    }
+
+    [Fact]
+    public async Task ALoginCheckedAgainstTheOldPassword_WhileAResetIsBeingSaved_OpensNoSession()
+    {
+        await SignedUpAsync();
+        // The owner replaces the password because someone else knows it. The reset is held while it writes the account.
+        store.HoldSaves = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var reset = service.ResetPasswordAsync("jordan", Password, null, NewPassword, CancellationToken.None);
+        Assert.False(reset.IsCompleted);
+
+        // Meanwhile that other person signs in with the old password. It is still the stored one, so it is accepted
+        // as correct, and the login waits for the reset before it opens a session.
+        var login = service.LoginAsync("jordan", Password, CancellationToken.None);
+        Assert.False(login.IsCompleted);
+
+        store.HoldSaves.SetResult();
+        Assert.True((await reset).Succeeded);
+
+        // "Changing the password signs every session out" holds for this login too.
+        Assert.Null(await login);
+        Assert.Contains("Login failed for jordan: the password was changed while it was being checked", log.Messages);
+        Assert.False(await CanSignInAsync(Password));
+        Assert.True(await CanSignInAsync(NewPassword));
+    }
+
+    [Fact]
+    public async Task ALoginThatOverlapsANewRecoveryCode_StillOpensItsSession_BecauseThePasswordIsTheSame()
+    {
+        await SignedUpAsync();
+        store.HoldSaves = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var issue = service.IssueRecoveryCodeAsync(Password, CancellationToken.None);
+        var login = service.LoginAsync("jordan", Password, CancellationToken.None);
+        Assert.False(login.IsCompleted);
+
+        store.HoldSaves.SetResult();
+        Assert.True((await issue).Succeeded);
+
+        var session = await login;
+        Assert.NotNull(session);
+        Assert.True(service.TryGetUser(session.Token, out _));
     }
 
     [Fact]
@@ -307,13 +349,16 @@ public sealed partial class LocalAccountRecoveryTests
         public LocalAccountRecord? Saved { get; set; }
         public bool FailWrites { get; set; }
 
+        /// <summary>When set, a save waits here, as a write to a slow disk does, until the test completes it.</summary>
+        public TaskCompletionSource? HoldSaves { get; set; }
+
         public Task<LocalAccountRecord> LoadAsync(CancellationToken cancellationToken) => Task.FromResult(Saved ?? new LocalAccountRecord());
 
-        public Task SaveAsync(LocalAccountRecord item, CancellationToken cancellationToken)
+        public async Task SaveAsync(LocalAccountRecord item, CancellationToken cancellationToken)
         {
             if (FailWrites) throw new IOException("The disk is full.");
+            if (HoldSaves is { } hold) await hold.Task;
             Saved = item;
-            return Task.CompletedTask;
         }
 
         public Task<bool> ExistsAsync(CancellationToken cancellationToken) => Task.FromResult(Saved is not null);

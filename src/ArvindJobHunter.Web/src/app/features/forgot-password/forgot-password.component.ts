@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
@@ -18,7 +18,7 @@ import { RecoveryCodeComponent } from '../../shared/recovery-code.component';
         @if (busy()) { <p-progressbar mode="indeterminate" styleClass="busy-bar" /> }
         <header class="card-header">
           <h2 class="card-heading">{{ newRecoveryCode() ? 'Password updated' : 'Forgot password' }}</h2>
-          <p class="muted">{{ newRecoveryCode() ? 'Your recovery code was used up, so here is the next one.' : 'Set a new password for the single local account on this machine.' }}</p>
+          <p class="muted" data-testid="reset-intro">{{ intro() }}</p>
         </header>
         <div class="card-body">
           @if (newRecoveryCode(); as code) {
@@ -115,8 +115,16 @@ export class ForgotPasswordComponent {
   readonly message = signal('');
   /** How the user proves that the account is theirs: with the current password, or with the recovery code. */
   readonly useRecoveryCode = signal(false);
-  /** The code issued in place of the one this reset used up. Held here only, until the page is left. */
+  /**
+   * The code this reset issued: the next one when the reset used the code up, the first one when the account had
+   * none. Held here only, until the page is left.
+   */
   readonly newRecoveryCode = signal<string | null>(null);
+  /** Says why a code is shown. Only a reset made with the code used one up. */
+  readonly intro = computed(() =>
+    !this.newRecoveryCode() ? 'Set a new password for the single local account on this machine.'
+      : this.useRecoveryCode() ? 'Your recovery code was used up, so here is the next one.'
+      : 'This account had no recovery code yet, so here is its first one.');
   username = '';
   currentPassword = '';
   recoveryCode = '';

@@ -13,10 +13,12 @@
   demo should use. Every sample fact names the sample resume ("master-sample-resume.docx") as its source and
   every sample job has the source SAMPLE, so sample data can always be told apart.
 
-  The script refuses to run unless the workspace is empty (no profile, no facts, no master resume) and the app is
-  in DEMO mode, so sample facts cannot mix with yours or reach a real application. Give the sample workspace a
-  data directory of its own (set Storage__DataDirectory before starting the API) and delete that directory to
-  remove it.
+  The script refuses to run unless the workspace is empty and the app is in DEMO mode, so sample data cannot mix
+  with yours or reach a real application. Empty means that nothing has been entered yet: no profile, fact, resume,
+  job or job search preference. Give the sample workspace a data directory of its own (set Storage__DataDirectory
+  before starting the API) and delete that directory to remove it.
+
+  The sample resume is read on this computer by the built-in rules, also when an AI provider is configured.
 
 .EXAMPLE
   ./scripts/load-sample-workspace.ps1
@@ -45,15 +47,23 @@ if (-not $Token) {
 }
 $h = @{ Authorization = "Bearer $Token" }
 
-# Sample facts must never mix with real ones or reach a real application.
+# Sample data must never mix with real data or reach a real application. A job counts as well: a real posting in
+# the same workspace would be matched and tailored from sample facts once they are verified.
 $settings = Invoke-RestMethod "$BaseUrl/api/settings" -Headers $h
-$facts = Items (Invoke-RestMethod "$BaseUrl/api/candidate-profile/facts" -Headers $h)
-$hasProfile = $true
-try { Invoke-RestMethod "$BaseUrl/api/candidate-profile" -Headers $h | Out-Null }
-catch { if ($_.Exception.Response.StatusCode.value__ -ne 404) { throw }; $hasProfile = $false }
 if ($settings.mode -ne 'DEMO') { throw "The app is in $($settings.mode) mode. The sample workspace is loaded in DEMO mode only." }
-if ($hasProfile -or $facts.Count -gt 0 -or $settings.masterResumePath) {
-  throw "This workspace already has a profile, facts or a master resume. The sample workspace is loaded into an empty workspace only, so that sample facts never mix with yours."
+$found = @()
+try { Invoke-RestMethod "$BaseUrl/api/candidate-profile" -Headers $h | Out-Null; $found += 'a profile' }
+catch { if ($_.Exception.Response.StatusCode.value__ -ne 404) { throw } }
+if ((Items (Invoke-RestMethod "$BaseUrl/api/candidate-profile/facts" -Headers $h)).Count -gt 0) { $found += 'facts' }
+if ($settings.masterResumePath) { $found += 'a master resume' }
+if ($settings.countryResumePaths -and @($settings.countryResumePaths.PSObject.Properties).Count -gt 0) { $found += 'a country resume' }
+if ((Items (Invoke-RestMethod "$BaseUrl/api/browser/resume-library" -Headers $h)).Count -gt 0) { $found += 'a resume library' }
+if ((Items (Invoke-RestMethod "$BaseUrl/api/jobs?all=true" -Headers $h)).Count -gt 0) { $found += 'jobs' }
+$preferences = Invoke-RestMethod "$BaseUrl/api/settings/job-search-preferences" -Headers $h
+if ((Items $preferences.preferredCountries).Count -gt 0 -or (Items $preferences.preferredRoles).Count -gt 0 -or $preferences.effectiveLinkedInProfileUrl -or
+    $preferences.workMode -or $preferences.salaryExpectation -or $preferences.workAuthorization) { $found += 'job search preferences' }
+if ($found.Count -gt 0) {
+  throw "This workspace already has $($found -join ', '). The sample workspace is loaded into an empty workspace only, so that sample data never mixes with yours."
 }
 
 # The resume of a fictional person, as the smallest valid .docx.
@@ -88,22 +98,34 @@ try {
 finally { $http.Dispose() }
 Write-Host "sample resume uploaded; facts after upload:" (Items (Invoke-RestMethod "$BaseUrl/api/candidate-profile/facts" -Headers $h)).Count
 
-# The same two steps as "Add facts from resume" in the app: read, then accept. Accepting never verifies.
-$preview = Invoke-RestMethod -Method Post "$BaseUrl/api/candidate-profile/import/preview" -Headers $h
-Write-Host "import preview:" (Items $preview.items).Count "item(s), read by" $preview.method "; facts after preview:" (Items (Invoke-RestMethod "$BaseUrl/api/candidate-profile/facts" -Headers $h)).Count
-$fields = @(Items $preview.profile | Where-Object { $_.status -eq 'NEW' } | ForEach-Object { $_.field })
-$imported = Invoke-RestMethod -Method Post "$BaseUrl/api/candidate-profile/import/confirm" -Headers $h -ContentType 'application/json' -Body (J @{
-  previewId = $preview.previewId; acceptedItemIds = @(Items $preview.items | ForEach-Object { $_.id }); acceptedProfileFields = $fields })
-Write-Host "imported:" (Items $imported.created).Count "fact(s), of which verified:" (Items ($imported.created | Where-Object { $_.isVerified })).Count
+try {
+  # The same two steps as "Add facts from resume" in the app: read, then accept. Accepting never verifies.
+  # The built-in rules read the sample resume, so it is sent nowhere and reads the same on every computer.
+  $preview = Invoke-RestMethod -Method Post "$BaseUrl/api/candidate-profile/import/preview?builtInRulesOnly=true" -Headers $h
+  Write-Host "import preview:" (Items $preview.items).Count "item(s), read by" $preview.method "; facts after preview:" (Items (Invoke-RestMethod "$BaseUrl/api/candidate-profile/facts" -Headers $h)).Count
+  $itemIds = @($preview.items | Where-Object { $null -ne $_ } | ForEach-Object { $_.id })
+  $fields = @($preview.profile | Where-Object { $null -ne $_ -and $_.status -eq 'NEW' } | ForEach-Object { $_.field })
+  $imported = Invoke-RestMethod -Method Post "$BaseUrl/api/candidate-profile/import/confirm" -Headers $h -ContentType 'application/json' -Body (J @{
+    previewId = $preview.previewId; acceptedItemIds = $itemIds; acceptedProfileFields = $fields })
+  $verified = (Items ($imported.created | Where-Object { $_.isVerified })).Count
+  Write-Host "imported:" (Items $imported.created).Count "fact(s), of which verified:" $verified
+  if ($verified -gt 0) { throw "$verified sample fact(s) came back verified. An import must never verify a fact." }
 
-$jobs = @(
-  @{ title = 'Senior Software Engineer'; company = 'Sample Software GmbH'; location = 'Berlin, Germany'; source = 'SAMPLE'
-     description = 'Sample posting. We are looking for a senior engineer with C#, .NET and Azure. Kubernetes is nice to have. Visa sponsorship is available.' },
-  @{ title = 'Backend Developer'; company = 'Sample Bank plc'; location = 'London, United Kingdom'; source = 'SAMPLE'
-     description = 'Sample posting. You will build payment services in C# and SQL Server on Azure. Docker and Kafka are a plus. We can sponsor a Skilled Worker visa.' }
-)
-foreach ($job in $jobs) { Invoke-RestMethod -Method Post "$BaseUrl/api/jobs" -Headers $h -ContentType 'application/json' -Body (J $job) | Out-Null }
-Write-Host "sample jobs added:" $jobs.Count
+  $jobs = @(
+    @{ title = 'Senior Software Engineer'; company = 'Sample Software GmbH'; location = 'Berlin, Germany'; source = 'SAMPLE'
+       description = 'Sample posting. We are looking for a senior engineer with C#, .NET and Azure. Kubernetes is nice to have. Visa sponsorship is available.' },
+    @{ title = 'Backend Developer'; company = 'Sample Bank plc'; location = 'London, United Kingdom'; source = 'SAMPLE'
+       description = 'Sample posting. You will build payment services in C# and SQL Server on Azure. Docker and Kafka are a plus. We can sponsor a Skilled Worker visa.' }
+  )
+  foreach ($job in $jobs) { Invoke-RestMethod -Method Post "$BaseUrl/api/jobs" -Headers $h -ContentType 'application/json' -Body (J $job) | Out-Null }
+  Write-Host "sample jobs added:" $jobs.Count
+}
+catch {
+  Write-Host ""
+  Write-Host "The sample workspace is only partly loaded: the sample resume is already the master resume, and this script"
+  Write-Host "will not run on this workspace again. Stop the app, delete this data directory and start again."
+  throw
+}
 
 Write-Host ""
 Write-Host "The sample workspace is loaded. Nothing in it is verified:"

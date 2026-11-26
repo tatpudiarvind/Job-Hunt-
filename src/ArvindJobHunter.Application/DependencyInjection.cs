@@ -12,6 +12,7 @@ public static class DependencyInjection
         services.AddScoped<AuditService>();
         services.AddScoped<CandidateFactService>();
         services.AddScoped<ApprovalService>();
+        services.AddScoped<ResumeEvidenceCheck>();
         services.AddScoped<JobService>();
         services.AddScoped<JobDiscoveryService>();
         services.AddSingleton<InterviewPrepService>();

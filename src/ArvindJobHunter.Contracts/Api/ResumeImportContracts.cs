@@ -29,7 +29,11 @@ public sealed record CandidateFactResponse(
     bool NeedsReview,
     IReadOnlyList<FactProvenanceResponse> Provenance);
 
-/// <summary>What a resume would add to the profile. Nothing in it has been saved.</summary>
+/// <summary>
+/// What a resume would add to the profile. Nothing in it has been saved.
+/// <c>LlmAskedWithoutResult</c> is true when the built-in rules read the resume because the AI provider gave no
+/// usable answer: the resume text was then sent to that provider, or an attempt was made, before the rules took over.
+/// </summary>
 public sealed record ResumeImportPreviewResponse(
     Guid PreviewId,
     string DocumentName,
@@ -44,7 +48,8 @@ public sealed record ResumeImportPreviewResponse(
     IReadOnlyList<ResumeImportItem> Items,
     IReadOnlyList<ResumeImportUnsupportedItem> Unsupported,
     IReadOnlyList<CandidateFactResponse> ImportedEarlierNotInDocument,
-    IReadOnlyList<string> Warnings);
+    IReadOnlyList<string> Warnings,
+    bool LlmAskedWithoutResult = false);
 
 /// <summary>
 /// One proposed fact, always in the resume's own words. Status is NEW (not on the profile), DUPLICATE (already there

@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 
 namespace ArvindJobHunter.Application.Features;
 
-public sealed class ApprovalService(IRepository<ApprovalRequest> repository, IRuntimeSettingsProvider settings, AuditService audit, ILogger<ApprovalService> logger)
+public sealed class ApprovalService(IRepository<ApprovalRequest> repository, IRuntimeSettingsProvider settings, AuditService audit, ILogger<ApprovalService> logger, ResumeEvidenceCheck evidence)
 {
     public async Task<IReadOnlyList<ApprovalRequest>> ListAsync(CancellationToken cancellationToken)
     {
@@ -51,6 +51,15 @@ public sealed class ApprovalService(IRepository<ApprovalRequest> repository, IRu
     {
         var approval = await repository.GetAsync(id, cancellationToken);
         if (approval is null) return null;
+        // An approval says "yes" to the changes as they were shown, evidence included. When that evidence is no longer
+        // verified, the approval is not recorded. Rejecting stays possible.
+        if (approved && await evidence.ProblemAsync(approval, cancellationToken) is { } problem)
+        {
+            logger.LogWarning("Approval {ApprovalId} ({Action}) was not recorded: {Reason}", id, approval.ActionType, problem);
+            await audit.RecordAsync(userId, "APPROVAL_BLOCKED", "ApprovalRequest", id.ToString(), "BLOCKED", problem, cancellationToken);
+            throw new ApprovalViolationException(problem);
+        }
+
         var decided = approval.Decide(approved, userId, note, DateTimeOffset.UtcNow);
         await repository.UpsertAsync(decided, cancellationToken);
         await audit.RecordAsync(userId, $"APPROVAL_{decided.Status}", "ApprovalRequest", id.ToString(), decided.Status.ToString(), note, cancellationToken);

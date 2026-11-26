@@ -14,16 +14,22 @@ using ArvindJobHunter.Infrastructure.Resume;
 using ArvindJobHunter.Logging;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.HostFiltering;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
 // The API serves one person on this computer. A request that names any other host is refused before anything else
 // runs, which is what stops a web page from reaching the API through a domain re-pointed at 127.0.0.1 (DNS
-// rebinding). appsettings.json sets the same value; this keeps it when the setting is missing. To be reachable
-// under another name, list that name in AllowedHosts.
+// rebinding). appsettings.json sets the same list. This keeps it when the setting is missing or names no host, at
+// the start and when the file is edited while the API runs; without it the framework would then answer every host.
+// To be reachable under another name, list that name in AllowedHosts.
 const string LoopbackHosts = "localhost;127.0.0.1;[::1]";
-if (string.IsNullOrWhiteSpace(builder.Configuration["AllowedHosts"])) builder.Configuration["AllowedHosts"] = LoopbackHosts;
+builder.Services.PostConfigure<HostFilteringOptions>(options =>
+{
+    if (HostNames(builder.Configuration["AllowedHosts"]).Length == 0) options.AllowedHosts = HostNames(LoopbackHosts);
+});
 
 var dataDirectory = Path.GetFullPath(builder.Configuration["Storage:DataDirectory"] ?? Path.Combine(AppContext.BaseDirectory, "data"));
 var webBaseUrl = builder.Configuration["Web:BaseUrl"] ?? "http://localhost:4200";
@@ -109,11 +115,18 @@ builder.Services.AddCors(options => options.AddDefaultPolicy(policy => policy
 var app = builder.Build();
 app.LogUnhandledExceptions("ArvindJobHunter.Api");
 
+// Said at every start, and again when the setting is changed while the API runs.
+var hostFiltering = app.Services.GetRequiredService<IOptionsMonitor<HostFilteringOptions>>();
+WarnWhenEveryHostIsAnswered(hostFiltering.CurrentValue);
+hostFiltering.OnChange(WarnWhenEveryHostIsAnswered);
+
 // First, so every request (including ones turned into 500s by the exception handler) gets one log line and a correlation id.
 app.UseMarkdownRequestLogging();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 app.UseCors();
+// Before the rate limiter, so that a request from a page on another site is not counted against the owner.
+app.UseOwnWebAppOnly(webBaseUrl);
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
@@ -175,11 +188,19 @@ static async Task LogStartupSummaryAsync(IServiceProvider services, string dataD
     {
         logger.LogWarning("LIVE mode is active: executing an approved action writes real resume files and uses Gmail");
     }
+}
 
-    var allowedHosts = services.GetRequiredService<IConfiguration>()["AllowedHosts"] ?? "";
-    if (allowedHosts.Split(';', StringSplitOptions.TrimEntries).Contains("*"))
+// The entries of an AllowedHosts value: names separated by semicolons.
+static string[] HostNames(string? value) => (value ?? "").Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+// Each of these three entries stands for every host, so one of them switches the check off.
+void WarnWhenEveryHostIsAnswered(HostFilteringOptions options)
+{
+    if (options.AllowedHosts is { } hosts && hosts.Any(host => host.Trim() is "*" or "0.0.0.0" or "[::]"))
     {
-        logger.LogWarning("AllowedHosts is \"*\": the API answers requests that name any host, so a web page can reach it through a domain re-pointed at this computer. Use {LoopbackHosts} unless the API must be reachable under another name", LoopbackHosts);
+        app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("ArvindJobHunter.Api.Startup")
+            .LogWarning("AllowedHosts is \"{AllowedHosts}\", which stands for every host: the API answers requests that name any host, so a web page can reach it through a domain re-pointed at this computer. Use {LoopbackHosts} unless the API must be reachable under another name",
+                string.Join(';', hosts), LoopbackHosts);
     }
 }
 

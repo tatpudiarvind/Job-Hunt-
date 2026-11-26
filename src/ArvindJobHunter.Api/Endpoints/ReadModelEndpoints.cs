@@ -78,6 +78,9 @@ public static class ReadModelEndpoints
                 if (string.IsNullOrWhiteSpace(apiKey)) errors["llmApiKey"] = ["API key is required for OpenAI-compatible providers."];
                 if (string.IsNullOrWhiteSpace(model)) errors["llmModel"] = ["Model is required for OpenAI-compatible providers."];
             }
+            // The offline provider has no address, and its form shows none. What the request still carries is kept
+            // only when it could be used, so an address that was refused a moment ago is not saved by choosing Demo.
+            else if (LlmEndpoint.Problem(baseUrl) is not null) baseUrl = current.LlmBaseUrl;
 
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
@@ -92,7 +95,7 @@ public static class ReadModelEndpoints
                 MasterResumePath = request.MasterResumePath ?? current.MasterResumePath
             };
             await settings.SaveAsync(updated, ct);
-            await audit.RecordAsync(user.UserId(), "SETTINGS_UPDATED", "RuntimeSettings", "local", "SUCCESS", $"Mode={updated.Mode}; Llm={updated.LlmProvider}; DisplayName={updated.LlmDisplayName}; BaseUrl={updated.LlmBaseUrl}; Model={updated.LlmModel}", ct);
+            await audit.RecordAsync(user.UserId(), "SETTINGS_UPDATED", "RuntimeSettings", "local", "SUCCESS", $"Mode={updated.Mode}; Llm={updated.LlmProvider}; DisplayName={updated.LlmDisplayName}; BaseUrl={LlmEndpoint.ForDisplay(updated.LlmBaseUrl)}; Model={updated.LlmModel}", ct);
             // Same shape as GET: the API key is write-only and never echoed back to the browser.
             return Results.Ok(ToSettingsResponse(updated, openAi, dataDirectory));
         }).WithTags("Settings");

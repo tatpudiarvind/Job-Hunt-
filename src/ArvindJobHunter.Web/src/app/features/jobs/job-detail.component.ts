@@ -18,6 +18,9 @@ import { InputTextModule } from 'primeng/inputtext';
 import { TooltipModule } from 'primeng/tooltip';
 import { ProgressBarModule } from 'primeng/progressbar';
 
+/** How a resume change names a candidate fact as its evidence: this prefix, then the fact's name. */
+const FACT_REFERENCE = 'CandidateFact:';
+
 @Component({
   selector: 'app-job-detail',
   standalone: true,
@@ -148,6 +151,9 @@ import { ProgressBarModule } from 'primeng/progressbar';
                     </div>
                   }
                   @if (r.approvalId) { <div class="alert info"><span class="material-symbols-rounded">fact_check</span><span>Approval pending — review and execute it under <a routerLink="/approvals">Approvals</a>. The .docx is written only after execution.</span></div> }
+                  @if (r.status === 'PROPOSED' && evidenceWithdrawn(r)) {
+                    <div class="alert warn" data-testid="evidence-withdrawn"><span class="material-symbols-rounded">warning</span><span>Some of the evidence for these changes is not a verified fact now, so they cannot be approved or applied. Verify the fact again on the <a routerLink="/profile">Profile</a> page, or choose “Prepare application” again.</span></div>
+                  }
                   <p-accordion class="mt">
                     @for (c of r.changes; track $index) {
                       <p-accordion-panel [value]="$index">
@@ -156,7 +162,7 @@ import { ProgressBarModule } from 'primeng/progressbar';
                           <div class="before"><span class="label">Before</span><p class="pre">{{ c.oldText || '—' }}</p></div>
                           <div class="after"><span class="label">After</span><p class="pre">{{ c.newText }}</p></div>
                         </div>
-                        <div class="chips mt"><span class="muted small">Evidence:</span>@for (e of c.evidence; track e) { <span class="chip success">{{ e }}</span> }</div>
+                        <div class="chips mt"><span class="muted small">Evidence:</span>@for (e of c.evidence; track e) { <span class="chip" data-testid="evidence" [class.success]="isVerifiedNow(e) !== false" [class.danger]="isVerifiedNow(e) === false">{{ e }}@if (isVerifiedNow(e) === false) { · not verified now }</span> } @empty { <span class="chip danger" data-testid="evidence">none</span> }</div>
                       </p-accordion-content></p-accordion-panel>
                     }
                   </p-accordion>
@@ -226,6 +232,8 @@ export class JobDetailComponent {
   readonly emails = signal<EmailDraft[]>([]);
   /** Why the last "Prepare application" left something out; shown until the page is left. */
   readonly prepareNotes = signal<string[]>([]);
+  /** The names of the facts that are verified now, in lower case; null while they are not known. */
+  readonly verifiedFacts = signal<ReadonlySet<string> | null>(null);
   readonly country = signal<CountryProfile | null>(null);
   readonly countryOptions = [
     { code: 'US', name: 'United States' }, { code: 'CA', name: 'Canada' }, { code: 'GB', name: 'United Kingdom' }, { code: 'IE', name: 'Ireland' },
@@ -249,7 +257,24 @@ export class JobDetailComponent {
       this.resumes.set(resumes.filter(r => r.jobId === this.jobId));
       this.emails.set(emails.filter(e => e.jobId === this.jobId));
       this.country.set(await this.api.countryProfile(this.jobId));
+      // Evidence is shown against the facts as they are now. When they cannot be read, it is shown without a verdict.
+      const facts = await this.api.facts().catch(() => null);
+      this.verifiedFacts.set(facts && new Set(facts.filter(f => f.isVerified).map(f => f.name.trim().toLowerCase())));
     } catch (e) { this.error.set(describeError(e)); }
+  }
+
+  /**
+   * Whether the fact a change names as evidence is verified now; null while the facts are not known. A fact can be
+   * withdrawn or reworded after the change was proposed, and the API then refuses to approve or apply the change.
+   */
+  isVerifiedNow(evidence: string): boolean | null {
+    const verified = this.verifiedFacts();
+    if (!verified) return null;
+    return evidence.startsWith(FACT_REFERENCE) && verified.has(evidence.slice(FACT_REFERENCE.length).trim().toLowerCase());
+  }
+
+  evidenceWithdrawn(resume: ResumeVersion): boolean {
+    return this.verifiedFacts() !== null && resume.changes.some(c => c.evidence.length === 0 || c.evidence.some(e => this.isVerifiedNow(e) === false));
   }
 
   analyze(): Promise<void> { return this.run(async () => { await this.api.analyzeJob(this.jobId); this.notify.success('Analysis and match complete.'); }); }

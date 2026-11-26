@@ -62,7 +62,7 @@ describe('ForgotPasswordComponent', () => {
 
     expect(auth.resetPassword).toHaveBeenCalledWith('jordan', { recoveryCode: 'K7QXM-2RWHD-9TBNC-P4VGA' }, newPassword);
     expect(page.querySelector('[data-testid="recovery-code-value"]')!.textContent).toBe('M3NPQ-RSTVW-XYZ23-45678');
-    expect(page.textContent).toContain('Your recovery code was used up');
+    expect(page.querySelector('[data-testid="reset-intro"]')!.textContent).toBe('Your recovery code was used up, so here is the next one.');
     // What was typed is cleared, and the page waits for the user.
     expect([component.recoveryCode, component.password, component.confirmPassword]).toEqual(['', '', '']);
     expect(router.navigateByUrl).not.toHaveBeenCalled();
@@ -88,6 +88,24 @@ describe('ForgotPasswordComponent', () => {
     expect(auth.resetPassword).toHaveBeenCalledWith('jordan', { currentPassword: 'correct-horse-battery-staple' }, newPassword);
     expect(page.querySelector('[data-testid="recovery-code"]')).toBeNull();
     expect(page.querySelector('.alert.success')!.textContent).toContain('Password updated. Sign in with your new password.');
+  });
+
+  it('shows the first recovery code of an account that had none, and does not say that one was used up', async () => {
+    // An account from an earlier version: the reset with the current password issues its first code.
+    auth.resetPassword.mockResolvedValue({ recoveryCode: 'M3NPQ-RSTVW-XYZ23-45678' });
+    const component = fixture.componentInstance;
+    component.username = 'jordan';
+    component.currentPassword = 'correct-horse-battery-staple';
+    component.password = newPassword;
+    component.confirmPassword = newPassword;
+
+    await component.submit();
+    await settle();
+
+    expect(page.querySelector('[data-testid="recovery-code-value"]')!.textContent).toBe('M3NPQ-RSTVW-XYZ23-45678');
+    expect(page.querySelector('[data-testid="reset-intro"]')!.textContent).toBe('This account had no recovery code yet, so here is its first one.');
+    expect(page.textContent).not.toContain('used up');
+    expect(router.navigateByUrl).not.toHaveBeenCalled();
   });
 
   it('says that the reset failed without saying which part was wrong', async () => {

@@ -12,6 +12,7 @@ public sealed class ResumeService(
     IRuntimeSettingsProvider settings,
     IResumeDocumentService documents,
     AuditService audit,
+    ResumeEvidenceCheck evidence,
     ILogger<ResumeService> logger,
     ITemplateFidelityChecker? fidelity = null)
 {
@@ -37,6 +38,11 @@ public sealed class ResumeService(
         return version;
     }
 
+    /// <summary>
+    /// Puts the changes of a resume version up for approval. Refused, with the reason, when the evidence they name is
+    /// not verified now; that can happen when approval is asked for again some time after the changes were proposed.
+    /// </summary>
+    /// <exception cref="ApprovalViolationException">A change names evidence that is not a verified fact now.</exception>
     public async Task<ApprovalRequest?> RequestApprovalAsync(Guid versionId, Guid userId, CancellationToken cancellationToken)
     {
         var version = await repository.GetAsync(versionId, cancellationToken);
@@ -45,6 +51,13 @@ public sealed class ResumeService(
             logger.LogWarning("Resume approval requested for version {VersionId}, but the version was not found", versionId);
             return null;
         }
+
+        if (await evidence.ProblemAsync(version, cancellationToken) is { } problem)
+        {
+            logger.LogWarning("Resume approval for version {VersionId} was not requested: {Reason}", versionId, problem);
+            throw new ApprovalViolationException(problem);
+        }
+
         var summary = $"Apply {version.Changes.Count} resume change(s) for job {version.JobId}";
         if (MasterResumeLayout.WarningFor(version.MasterPath) is { } layoutWarning) summary += $"\n\nWarning: {layoutWarning}";
         else if (await CheckFidelityAsync(version, cancellationToken) is { TemplatePreserved: false } report)

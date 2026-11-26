@@ -24,10 +24,20 @@ export function describeError(error: unknown): string {
     if (body && typeof body === 'object') {
       if (typeof body['error'] === 'string') return body['error'];
       if (typeof body['detail'] === 'string') return body['detail'];
+      // A validation answer carries a general title and the reasons. The reasons are what the user can act on.
+      const reasons = validationReasons(body['errors']);
+      if (reasons) return reasons;
       if (typeof body['title'] === 'string') return body['title'];
-      if (body['errors'] && typeof body['errors'] === 'object') return Object.values(body['errors'] as Record<string, string[]>).flat().join(' ');
     }
     return `${error.status} ${error.statusText}`;
   }
   return 'Unexpected error.';
+}
+
+function validationReasons(errors: unknown): string {
+  if (!errors || typeof errors !== 'object') return '';
+  return Object.values(errors as Record<string, unknown>)
+    .flatMap(value => (Array.isArray(value) ? value : [value]))
+    .filter((reason): reason is string => typeof reason === 'string' && reason.trim().length > 0)
+    .join(' ');
 }

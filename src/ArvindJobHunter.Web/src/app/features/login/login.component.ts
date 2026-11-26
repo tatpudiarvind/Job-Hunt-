@@ -18,7 +18,7 @@ import { ProgressBarModule } from 'primeng/progressbar';
         <h1>Arvind AI Job Hunter</h1>
         <p>An approval-first assistant that analyzes jobs, tailors your resume, and drafts outreach — and never acts externally without your explicit go-ahead.</p>
         <ul>
-          <li><span class="material-symbols-rounded">lock</span> Runs locally. Single user. Your data stays on this machine.</li>
+          <li><span class="material-symbols-rounded">lock</span> Runs locally. Single user. Your data is stored on this machine; job and resume text goes to an AI provider only if you set one up.</li>
           <li><span class="material-symbols-rounded">fact_check</span> Every side effect is proposed, approved, then executed by you.</li>
           <li><span class="material-symbols-rounded">history</span> Complete audit trail of what the agent did and why.</li>
         </ul>

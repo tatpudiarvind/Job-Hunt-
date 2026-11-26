@@ -1,4 +1,4 @@
-import { Component, computed, inject } from '@angular/core';
+import { Component, computed, inject, signal } from '@angular/core';
 import { SettingsStateService } from '../core/settings-state.service';
 import { Settings } from '../core/models';
 
@@ -26,9 +26,10 @@ export function providerHost(baseUrl: string): string {
         @if (remote()) {
           <span>
             <b>{{ s.llmDisplayName }}</b> ({{ s.llmModel }} at {{ host() }}) analyses jobs and writes the proposals.
-            Analysing a job sends it the job posting and the names of your verified skills.
-            Preparing an application (“Apply” in the job list) also sends your name, the text of your master resume and your verified facts.
-            Drafting a recruiter email sends the job title, the company, your name and your verified facts.
+            Analysing a job sends it the job's title, company and description, and the names of your verified skills.
+            Preparing an application (“Apply” in the job list) also sends your name, the names of your verified facts and the text of the master resume used for the job, contact details included.
+            Drafting a recruiter email sends the job title, the company, your name and the names of your verified facts.
+            A job that was not analysed yet, or whose match is out of date, is analysed first, which sends its description as well.
             The execution mode does not change this: it applies in DEMO and DRY_RUN as well.
           </span>
         } @else if (s.llmProvider.toLowerCase() === 'demo') {
@@ -43,6 +44,11 @@ export function providerHost(baseUrl: string): string {
           <span>{{ s.llmWarning }}</span>
         </div>
       }
+    } @else if (unknown()) {
+      <div class="llm-notice warning small" data-testid="llm-unknown">
+        <span class="material-symbols-rounded">warning</span>
+        <span>The saved AI provider could not be read, so this page cannot say where a job is sent for analysis. Reload the page before you analyse a job or prepare an application.</span>
+      </div>
     }
   `,
   styles: [`
@@ -55,13 +61,15 @@ export function providerHost(baseUrl: string): string {
 })
 export class LlmNoticeComponent {
   private readonly state = inject(SettingsStateService);
-  readonly settings = this.state.settings;
+  /** True once the saved settings could not be read. What was known before may be out of date, so it is not shown as fact. */
+  readonly unknown = signal(false);
+  readonly settings = computed(() => this.unknown() ? null : this.state.settings());
   readonly remote = computed(() => { const s = this.settings(); return s !== null && usesRemoteModel(s); });
   readonly host = computed(() => providerHost(this.settings()?.llmBaseUrl ?? ''));
 
   constructor() {
     // Asked again each time a page shows the notice: what it says must match the provider that is saved now,
     // also when the settings were changed in another window.
-    void this.state.refresh().catch(() => undefined);
+    void this.state.refresh().catch(() => this.unknown.set(true));
   }
 }

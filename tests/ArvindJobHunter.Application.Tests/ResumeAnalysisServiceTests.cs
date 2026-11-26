@@ -406,6 +406,26 @@ public sealed class ResumeAnalysisServiceTests : IDisposable
         Assert.StartsWith("The AI provider could not be used", warning);
         Assert.Contains("built-in rules", warning);
         Assert.Contains("connection refused", warning);
+        // The request was made before it failed, so the preview does not pass for one that stayed on this computer.
+        Assert.True(preview.LlmAskedWithoutResult);
+        Assert.Contains("The resume text had already been sent to it, or an attempt had been made.", warning);
+    }
+
+    [Fact]
+    public async Task Preview_WhenTheModelCannotBeAsked_UsesTheBuiltInRules_AndSaysThatNothingWasSent()
+    {
+        // A provider without an API key, or with an address that may not be used, refuses before it sends anything.
+        var kit = Kit(new ResumeImportTestKit.ScriptedLlm("OpenAI", _ => throw new LlmNotAskedException("The selected LLM is not configured. Set an API key in Settings.")));
+        kit.WriteResume(SampleResume);
+
+        var preview = await PreviewAsync(kit);
+
+        Assert.Equal(FactProvenance.Heuristic, preview.Method);
+        Assert.False(preview.LlmAskedWithoutResult);
+        var warning = Assert.Single(preview.Warnings);
+        Assert.Contains("Nothing was sent to it.", warning);
+        Assert.DoesNotContain("had already been sent", warning);
+        Assert.Contains("Set an API key in Settings.", warning);
     }
 
     [Fact]

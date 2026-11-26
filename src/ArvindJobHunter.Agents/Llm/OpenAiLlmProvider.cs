@@ -28,9 +28,9 @@ public sealed class OpenAiLlmProvider(HttpClient httpClient, IRuntimeSettingsPro
     {
         var current = await settings.GetAsync(cancellationToken);
         var resolved = Resolve(current);
-        if (string.IsNullOrWhiteSpace(resolved.ApiKey)) throw new InvalidOperationException("The selected LLM is not configured. Set an API key in Settings.");
+        if (string.IsNullOrWhiteSpace(resolved.ApiKey)) throw new LlmNotAskedException("The selected LLM is not configured. Set an API key in Settings.");
         // The address can also come from configuration, which Settings never checked. Nothing is sent to one that is not a web address.
-        if (LlmEndpoint.Problem(resolved.BaseUrl) is { } problem) throw new InvalidOperationException($"The AI provider address cannot be used. {problem} Correct it in Settings.");
+        if (LlmEndpoint.Problem(resolved.BaseUrl) is { } problem) throw new LlmNotAskedException($"The AI provider address cannot be used. {problem} Correct it in Settings.");
 
         var messages = new List<object> { new { role = "system", content = request.SystemPrompt } };
         messages.AddRange(request.Messages.Select(m => new { role = m.Role, content = m.Content }));

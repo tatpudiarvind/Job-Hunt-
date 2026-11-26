@@ -20,8 +20,13 @@ public static class ResumeImportEndpoints
             try
             {
                 var preview = await analysis.PreviewAsync(current.MasterResumePath, builtInRulesOnly == true, ct);
+                // The audit trail says who read the resume and whether its text left this computer.
+                var readBy = preview.LlmProvider is not null ? $"{preview.LlmProvider} {preview.LlmModel}"
+                    : preview.LlmAskedWithoutResult ? $"built-in rules, after {current.LlmDisplayName} gave no usable answer (the resume text was sent to it, or an attempt was made)"
+                    : builtInRulesOnly == true ? "built-in rules on this computer, without asking an AI provider"
+                    : "built-in rules";
                 await audit.RecordAsync(user.UserId(), "RESUME_IMPORT_PREVIEWED", "ResumeImport", preview.PreviewId.ToString(), "SUCCESS",
-                    $"{preview.DocumentName}: {preview.Items.Count} item(s) proposed, read by {(preview.LlmProvider is null ? "built-in rules" : $"{preview.LlmProvider} {preview.LlmModel}")}{(builtInRulesOnly == true ? " at the user's choice" : "")}; nothing saved", ct);
+                    $"{preview.DocumentName}: {preview.Items.Count} item(s) proposed, read by {readBy}; nothing saved", ct);
                 return Results.Ok(preview);
             }
             catch (ResumeImportUnavailableException ex)

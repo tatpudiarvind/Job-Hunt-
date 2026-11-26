@@ -122,6 +122,47 @@ describe('ResumeImportComponent', () => {
     expect(api.previewResumeImport).toHaveBeenCalledWith(false);
   });
 
+  it('asks for the built-in rules whenever it said that nothing is sent, so the request cannot do otherwise', async () => {
+    await render();
+    await readResume();
+    expect(api.previewResumeImport).toHaveBeenLastCalledWith(true);
+
+    // A provider without a key reads nothing either, and the page says so.
+    await render({ ...settings, llmProvider: 'OpenAI', llmDisplayName: 'Gateway', llmConfigured: false });
+    expect(page.querySelector('[data-testid="reader-notice"]')!.textContent).toContain('Nothing is sent to an AI provider.');
+    await readResume();
+    expect(api.previewResumeImport).toHaveBeenLastCalledWith(true);
+  });
+
+  it('does not read the resume when the AI provider was changed after the page said where it is read', async () => {
+    const gateway: Settings = { ...settings, llmProvider: 'OpenAI', llmDisplayName: 'Gateway', llmModel: 'llama3.1:8b', llmConfigured: true };
+    await render();
+    expect(page.querySelector('[data-testid="reader-notice"]')!.textContent).toContain('Nothing is sent to an AI provider');
+    // In another window a provider is saved.
+    api.settings.mockResolvedValue(gateway);
+
+    await readResume();
+
+    expect(api.previewResumeImport).not.toHaveBeenCalled();
+    expect(page.querySelector('[role="alert"]')!.textContent).toContain('The AI provider settings changed after this page was opened.');
+    expect(page.querySelector('[data-testid="preview-summary"]')).toBeNull();
+    // The page now says where the resume would go, and the user decides again.
+    expect(page.querySelector('[data-testid="reader-notice"]')!.textContent).toContain('is sent to Gateway (llama3.1:8b)');
+    expect(page.querySelector('[data-testid="on-this-computer"]')).not.toBeNull();
+
+    await readResume();
+    expect(api.previewResumeImport).toHaveBeenCalledTimes(1);
+    expect(api.previewResumeImport).toHaveBeenCalledWith(false);
+
+    // The same holds between two providers: the page named one, and another is saved now.
+    await render(gateway);
+    api.settings.mockResolvedValue({ ...gateway, llmDisplayName: 'Other gateway', llmBaseUrl: 'https://other.example.net/v1/' });
+    api.previewResumeImport.mockClear();
+    await readResume();
+    expect(api.previewResumeImport).not.toHaveBeenCalled();
+    expect(page.querySelector('[data-testid="reader-notice"]')!.textContent).toContain('is sent to Other gateway (llama3.1:8b)');
+  });
+
   it('shows the preview with nothing ticked, so nothing can be saved by accident', async () => {
     await render();
     await readResume();

@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { providePrimeNG } from 'primeng/config';
 import { ApiService } from '../../core/api.service';
-import { CountryProfile, Job, JobApplication, JobPipelineResult, Settings } from '../../core/models';
+import { CountryProfile, Job, JobApplication, JobPipelineResult, ResumeVersion, Settings } from '../../core/models';
 import { NotifyService } from '../../shared/notify.service';
 import { JobDetailComponent } from './job-detail.component';
 
@@ -62,7 +62,8 @@ describe('JobDetailComponent', () => {
   beforeEach(() => {
     api = {
       settings: vi.fn(), job: vi.fn().mockResolvedValue(job), applications: vi.fn().mockResolvedValue([application]), resumes: vi.fn().mockResolvedValue([]),
-      emails: vi.fn().mockResolvedValue([]), countryProfile: vi.fn().mockResolvedValue(country), analyzeJob: vi.fn(), prepareJob: vi.fn(), recruiterEmail: vi.fn()
+      emails: vi.fn().mockResolvedValue([]), countryProfile: vi.fn().mockResolvedValue(country), facts: vi.fn().mockResolvedValue([]),
+      analyzeJob: vi.fn(), prepareJob: vi.fn(), recruiterEmail: vi.fn()
     };
     notify = { success: vi.fn(), info: vi.fn(), error: vi.fn() };
     TestBed.configureTestingModule({
@@ -77,7 +78,7 @@ describe('JobDetailComponent', () => {
     const notice = page.querySelector('[data-testid="llm-notice"]')!;
     expect(notice.textContent).toContain('Gateway');
     expect(notice.textContent).toContain('(llama3.1:8b at llm.example.com)');
-    expect(notice.textContent).toContain('also sends your name, the text of your master resume and your verified facts');
+    expect(notice.textContent).toContain('also sends your name, the names of your verified facts and the text of the master resume used for the job, contact details included');
     // It stands in the same card as the buttons it is about.
     expect(notice.closest('section')).toBe(button('Prepare application').closest('section'));
     expect(api['analyzeJob']).not.toHaveBeenCalled();
@@ -107,5 +108,41 @@ describe('JobDetailComponent', () => {
     expect(page.querySelector('[data-testid="prepare-notes"]')!.textContent).toContain(notes[0]);
     // Outside the tabs: it is seen whichever tab is open.
     expect(page.querySelector('[data-testid="prepare-notes"]')!.closest('p-tabpanel')).toBeNull();
+  });
+
+  it('shows evidence against the facts as they are now, and says when a proposed change has lost its evidence', async () => {
+    const change = { section: 'SUMMARY', oldText: 'Backend engineer.', newText: 'Backend engineer with C# and Kubernetes.', evidence: ['CandidateFact:C#', 'CandidateFact:Kubernetes'] };
+    const proposed: ResumeVersion = {
+      id: 'resume-1', jobId: 'job-1', masterPath: 'C:\\data\\resumes\\master-Resume.docx', outputPath: null, status: 'PROPOSED', changes: [change],
+      approvalId: 'approval-1', createdAt: '2026-11-23T09:10:00Z'
+    };
+    const fact = (name: string, isVerified: boolean) => ({ id: name, factType: 'SKILL', name, value: name, isVerified });
+    api['resumes'].mockResolvedValue([proposed]);
+    // Both facts were verified when the change was proposed. Kubernetes was withdrawn since.
+    api['facts'].mockResolvedValue([fact('C#', true), fact('Kubernetes', false)]);
+    await open(demo);
+    const component = fixture.componentInstance;
+
+    expect(component.isVerifiedNow('CandidateFact:C#')).toBe(true);
+    expect(component.isVerifiedNow('CandidateFact:c#')).toBe(true);
+    expect(component.isVerifiedNow('CandidateFact:Kubernetes')).toBe(false);
+    // Evidence that names no fact at all, as earlier versions stored it, is not evidence either.
+    expect(component.isVerifiedNow('Job asks for Kubernetes')).toBe(false);
+    expect(component.evidenceWithdrawn(proposed)).toBe(true);
+    expect(page.querySelector('[data-testid="evidence-withdrawn"]')!.textContent).toContain('cannot be approved or applied');
+
+    // With every fact verified there is nothing to say.
+    api['facts'].mockResolvedValue([fact('C#', true), fact('Kubernetes', true)]);
+    await component.load();
+    fixture.detectChanges();
+    expect(component.evidenceWithdrawn(proposed)).toBe(false);
+    expect(page.querySelector('[data-testid="evidence-withdrawn"]')).toBeNull();
+
+    // When the facts cannot be read, no verdict is given either way.
+    api['facts'].mockRejectedValue(new Error('offline'));
+    await component.load();
+    fixture.detectChanges();
+    expect(component.isVerifiedNow('CandidateFact:Kubernetes')).toBeNull();
+    expect(page.querySelector('[data-testid="evidence-withdrawn"]')).toBeNull();
   });
 });

@@ -159,9 +159,12 @@ public sealed partial class AccountAndHostHardeningApiTests
         Assert.Equal(("LocalAccount", "SUCCESS", "With the recovery code; 1 session(s) signed out; a new recovery code was issued"), (done.TargetType, done.Outcome, done.Details));
         var rejected = Assert.Single(audit, e => e.Action == "PASSWORD_RESET_REJECTED");
         Assert.Equal(("BLOCKED", "wrong recovery code"), (rejected.Outcome, rejected.Details));
-        // Nothing that was typed is in the audit trail or in the account file.
+        // Nothing that was typed is in the audit trail or in the account file, with or without the dashes of a code.
         var recorded = string.Join("\n", audit.Select(e => e.Details)) + await File.ReadAllTextAsync(Path.Combine(factory.DataDirectory, "account.json"));
-        foreach (var typed in new[] { code, nextCode, Password, NewPassword, "a-third-long-password" }) Assert.DoesNotContain(typed, recorded);
+        foreach (var typed in new[] { code, code.Replace("-", ""), nextCode, nextCode.Replace("-", ""), Password, NewPassword, "a-third-long-password" })
+        {
+            Assert.DoesNotContain(typed, recorded, StringComparison.OrdinalIgnoreCase);
+        }
     }
 
     [Fact]
@@ -194,7 +197,10 @@ public sealed partial class AccountAndHostHardeningApiTests
             rejected.Select(e => e.Details));
         Assert.All(rejected, e => Assert.Equal("BLOCKED", e.Outcome));
         var recorded = string.Join("\n", (await AuditAsync(client)).Select(e => e.Details));
-        foreach (var typed in new[] { "typed-", "TYPED-", code, NewPassword }) Assert.DoesNotContain(typed, recorded);
+        foreach (var typed in new[] { "typed-", "TYPEDWRONGCODE222222", code, code.Replace("-", ""), NewPassword })
+        {
+            Assert.DoesNotContain(typed, recorded, StringComparison.OrdinalIgnoreCase);
+        }
 
         // The right code still works after the wrong attempts.
         Assert.Equal(HttpStatusCode.OK, (await anonymous.PostAsJsonAsync("/api/auth/reset-password", new { username = "jordan", recoveryCode = code, newPassword = NewPassword })).StatusCode);
@@ -240,7 +246,7 @@ public sealed partial class AccountAndHostHardeningApiTests
         var refused = Assert.Single(audit, e => e.Action == "RECOVERY_CODE_REJECTED");
         Assert.Equal(("BLOCKED", "wrong password"), (refused.Outcome, refused.Details));
         Assert.Equal("An earlier recovery code no longer works", Assert.Single(audit, e => e.Action == "RECOVERY_CODE_ISSUED").Details);
-        Assert.DoesNotContain(audit, e => (e.Details ?? "").Contains(nextCode, StringComparison.Ordinal) || (e.Details ?? "").Contains("typed-", StringComparison.Ordinal));
+        Assert.DoesNotContain(audit, e => new[] { nextCode, nextCode.Replace("-", ""), "typed-" }.Any(typed => (e.Details ?? "").Contains(typed, StringComparison.OrdinalIgnoreCase)));
 
         // The earlier code no longer resets the password; the new one does.
         var anonymous = factory.CreateClient();
@@ -287,13 +293,93 @@ public sealed partial class AccountAndHostHardeningApiTests
     }
 
     [Fact]
-    public async Task TurningTheHostCheckOff_IsPossible_AndIsWarnedAboutAtEveryStart()
+    public async Task WhatAPageOnAnotherSiteSends_IsRefused_BeforeItCountsAgainstTheAccountLimit()
     {
+        using var factory = new ApiFactory();
+        var client = factory.CreateClient();
+
+        // What a page on another site can send without asking: a post that looks like a form, to which the browser
+        // adds the page it comes from. "null" is what it adds for a local file or a sandboxed frame.
+        for (var attempt = 1; attempt <= 12; attempt++)
+        {
+            var request = new HttpRequestMessage(HttpMethod.Post, attempt % 3 == 0 ? "/api/auth/reset-password" : "/api/auth/login") { Content = new StringContent("x", Encoding.UTF8, "text/plain") };
+            request.Headers.Add("Origin", attempt % 2 == 0 ? "https://evil.example" : "null");
+
+            var refused = await client.SendAsync(request);
+
+            Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+            Assert.Equal("Request from another site", (await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
+        }
+
+        // Twelve are more than the ten a minute allows. None was counted: the owner still creates the account and signs in.
+        await CreateAccountAsync(client);
+        await SignInAsync(client, Password);
+        // Reading is not refused: it changes nothing, and the browser does not hand the answer to that page.
+        var read = new HttpRequestMessage(HttpMethod.Get, "/api/auth/status");
+        read.Headers.Add("Origin", "https://evil.example");
+        var answered = await client.SendAsync(read);
+        Assert.Equal(HttpStatusCode.OK, answered.StatusCode);
+        Assert.False(answered.Headers.Contains("Access-Control-Allow-Origin"));
+    }
+
+    [Theory]
+    [InlineData("http://localhost:4200")]
+    [InlineData("HTTP://LOCALHOST:4200")]
+    [InlineData("http://localhost")]
+    public async Task WhatTheAppsOwnPagesSend_IsAnswered(string origin)
+    {
+        // The web app (Web:BaseUrl), in whatever case the browser writes it, and a page served by the API itself.
+        using var factory = new ApiFactory();
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/setup") { Content = JsonContent.Create(new { username = "jordan", password = Password }) };
+        request.Headers.Add("Origin", origin);
+
+        var created = await factory.CreateClient().SendAsync(request);
+
+        Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+    }
+
+    [Theory]
+    [InlineData(" ")]
+    [InlineData(";")]
+    [InlineData(" ; ")]
+    public async Task WithoutAnyAllowedHost_OnlyThisComputerIsAnswered(string allowedHosts)
+    {
+        // The setting is there but names no host, as after a slip in appsettings.json. The framework would answer
+        // every host then; the API keeps answering this computer only.
         var directory = Path.Combine(Path.GetTempPath(), $"ajh-account-tests-{Guid.NewGuid():N}");
         Directory.CreateDirectory(directory);
         try
         {
-            using var factory = new PreparedDirectoryFactory(directory, allowedHosts: "*");
+            using var factory = new PreparedDirectoryFactory(directory, allowedHosts);
+            var named = factory.CreateClient();
+            named.DefaultRequestHeaders.Host = "127.0.0.1:5228";
+            var other = factory.CreateClient();
+            other.DefaultRequestHeaders.Host = "evil.example";
+
+            Assert.Equal(HttpStatusCode.OK, (await named.GetAsync("/api/auth/status")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await factory.CreateClient().GetAsync("/api/auth/status")).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await other.GetAsync("/api/auth/status")).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await other.PostAsJsonAsync("/api/auth/setup", new { username = "intruder", password = Password })).StatusCode);
+        }
+        finally
+        {
+            try { Directory.Delete(directory, true); } catch { /* best effort */ }
+        }
+    }
+
+    [Theory]
+    [InlineData("*")]
+    [InlineData("0.0.0.0")]
+    [InlineData("[::]")]
+    [InlineData("localhost;*")]
+    public async Task TurningTheHostCheckOff_IsPossible_AndIsWarnedAboutAtEveryStart(string allowedHosts)
+    {
+        // Each of the three stands for every host, alone or among other names.
+        var directory = Path.Combine(Path.GetTempPath(), $"ajh-account-tests-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(directory);
+        try
+        {
+            using var factory = new PreparedDirectoryFactory(directory, allowedHosts);
             var client = factory.CreateClient();
             client.DefaultRequestHeaders.Host = "job-hunter.internal.example";
 
@@ -308,6 +394,7 @@ public sealed partial class AccountAndHostHardeningApiTests
 
             var warning = log.Split('\n').Single(line => line.Contains("the API answers requests that name any host", StringComparison.Ordinal));
             Assert.Contains("| ⚠️ WARN | Api.Startup | AllowedHosts is ", warning);
+            Assert.Contains(allowedHosts, warning);
             Assert.Contains("localhost;127.0.0.1;[::1]", warning);
         }
         finally
