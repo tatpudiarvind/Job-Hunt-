@@ -24,6 +24,8 @@ export class ApiService {
 
   facts() { return this.get<CandidateFact[]>('/candidate-profile/facts'); }
   createFact(body: { factType: string; name: string; value: string; sourceReference: string | null }) { return this.post<CandidateFact>('/candidate-profile/facts', body); }
+  /** Rewords a fact. The answer is the fact as it is now: unverified whenever the wording changed. */
+  updateFact(id: string, body: { name: string; value: string }) { return this.put<CandidateFact>(`/candidate-profile/facts/${id}`, body); }
   verifyFact(id: string) { return this.post<CandidateFact>(`/candidate-profile/facts/${id}/verify`); }
   invalidateFact(id: string) { return this.post<CandidateFact>(`/candidate-profile/facts/${id}/invalidate`); }
   deleteFact(id: string) { return this.delete(`/candidate-profile/facts/${id}`); }

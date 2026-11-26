@@ -87,6 +87,20 @@ public sealed record CandidateFact(
         return replaced.WithSource(source);
     }
 
+    /// <summary>
+    /// Rewords the claim at the user's request. The claim is no longer the one that was verified, so an earlier
+    /// verification is withdrawn; the user verifies the new wording like any other fact. Type, source and recorded
+    /// evidence stay, so a fact read from a document still shows the text it was read from beside the new wording.
+    /// </summary>
+    public CandidateFact Edit(string name, string value)
+    {
+        if (string.IsNullOrWhiteSpace(name)) throw new ArgumentException("Fact name is required.", nameof(name));
+        if (string.IsNullOrWhiteSpace(value)) throw new ArgumentException("Fact value is required.", nameof(value));
+        var (newName, newValue) = (name.Trim(), value.Trim());
+        if (string.Equals(newName, Name, StringComparison.Ordinal) && string.Equals(newValue, Value, StringComparison.Ordinal)) return this;
+        return SetVerification(false) with { Name = newName, Value = newValue };
+    }
+
     /// <summary>True when the user typed the fact in, as opposed to it being read from a document.</summary>
     public bool IsManual() => string.Equals(SourceType, ManualSource, StringComparison.OrdinalIgnoreCase);
 

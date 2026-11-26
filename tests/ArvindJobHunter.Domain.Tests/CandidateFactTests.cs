@@ -190,6 +190,49 @@ public sealed class CandidateFactTests
     }
 
     [Fact]
+    public void Edit_RewordsTheClaim_AndWithdrawsItsVerification_BecauseTheNewWordingWasNeverVerified()
+    {
+        var imported = CandidateFact.CreateImported("EXPERIENCE", "Engineer at Contoso 2021 - Present", "Engineer at Contoso 2021 - Present", CandidateFact.ResumeSource, Source())
+            .SetVerification(true, Guid.NewGuid());
+
+        var edited = imported.Edit(" Senior Engineer at Contoso ", " Senior Engineer at Contoso, 2021 to now ");
+
+        Assert.Equal(("Senior Engineer at Contoso", "Senior Engineer at Contoso, 2021 to now"), (edited.Name, edited.Value));
+        Assert.False(edited.IsVerified);
+        Assert.Null(edited.VerifiedBy);
+        Assert.Null(edited.VerifiedAt);
+        Assert.False(edited.IsTrusted());
+        // It is still a fact read from a document: it waits for review and still shows the text it was read from.
+        Assert.True(edited.NeedsReview());
+        Assert.Equal((imported.Id, imported.FactType, imported.SourceType, imported.SourceReference, imported.CreatedAt),
+            (edited.Id, edited.FactType, edited.SourceType, edited.SourceReference, edited.CreatedAt));
+        Assert.Equal(imported.Provenance, edited.Provenance);
+    }
+
+    [Fact]
+    public void Edit_WithTheSameWording_ChangesNothing_SoTheVerificationStays()
+    {
+        var verified = CandidateFact.Create("SKILL", "Kubernetes", "3 years in production", "typed in").SetVerification(true, Guid.NewGuid());
+
+        Assert.Same(verified, verified.Edit("Kubernetes", "3 years in production"));
+        Assert.Same(verified, verified.Edit("  Kubernetes ", " 3 years in production  "));
+        // Letter case is part of the wording.
+        Assert.False(verified.Edit("kubernetes", "3 years in production").IsVerified);
+    }
+
+    [Theory]
+    [InlineData("", "value")]
+    [InlineData("   ", "value")]
+    [InlineData("name", "")]
+    [InlineData("name", "  ")]
+    public void Edit_RequiresANameAndAValue(string name, string value)
+    {
+        var fact = CandidateFact.Create("SKILL", "Kubernetes", "3 years in production", "typed in");
+
+        Assert.Throws<ArgumentException>(() => fact.Edit(name, value));
+    }
+
+    [Fact]
     public void Matches_ComparesTypeAndName_IgnoringCaseAndSpacing()
     {
         var fact = CandidateFact.Create("SKILL", "ASP.NET  Core", "ASP.NET Core", "typed in");

@@ -72,6 +72,24 @@ public sealed class CandidateFactService(IRepository<CandidateFact> repository, 
         return updated;
     }
 
+    /// <summary>
+    /// Rewords a fact at the user's request. A reworded claim is not the one that was verified, so it becomes
+    /// unverified and is left out of everything until the user verifies it again. Nothing changes, and nothing is
+    /// recorded, when the wording is the same.
+    /// </summary>
+    public async Task<CandidateFact?> EditAsync(Guid id, string name, string value, Guid userId, CancellationToken cancellationToken)
+    {
+        var existing = await repository.GetAsync(id, cancellationToken);
+        if (existing is null) return null;
+        var updated = existing.Edit(name, value);
+        if (ReferenceEquals(updated, existing)) return existing;
+        await repository.UpsertAsync(updated, cancellationToken);
+        logger.LogInformation("Candidate fact {FactId} reworded by the user; {Verification}", id, existing.IsTrusted() ? "verification withdrawn" : "it was unverified");
+        await audit.RecordAsync(userId, "FACT_EDITED", "CandidateFact", id.ToString(), "SUCCESS",
+            $"{existing.FactType}:{existing.Name} -> {updated.Name}; {(existing.IsTrusted() ? "verification withdrawn" : "unverified")}", cancellationToken);
+        return updated;
+    }
+
     public async Task<CandidateFact?> SetVerificationAsync(Guid id, bool verified, Guid userId, CancellationToken cancellationToken)
     {
         var existing = await repository.GetAsync(id, cancellationToken);

@@ -100,10 +100,22 @@ function blankProfile(): CandidateProfile {
                   <span class="muted small evidence" data-testid="fact-evidence">From {{ source.documentName }}@if (where(source)) { · {{ where(source) }}}@if (source.excerpt) {: “{{ source.excerpt }}”}</span>
                   <span class="muted small">Read by {{ reader(source) }} on {{ source.importedAt | date:'mediumDate' }}@if (f.provenance.length > 1) { · found in {{ f.provenance.length }} documents}</span>
                 } @else if (f.sourceReference) { <span class="muted small">Source: {{ f.sourceReference }}</span> }
+                @if (editingId() === f.id) {
+                  <form class="stack edit" data-testid="fact-edit" (ngSubmit)="saveEdit(f)">
+                    <div class="field"><label class="field-label" [for]="'e-name-' + f.id">Name</label><input [id]="'e-name-' + f.id" pInputText name="ename" [(ngModel)]="draft.name" required /></div>
+                    <div class="field"><label class="field-label" [for]="'e-value-' + f.id">Value</label><input [id]="'e-value-' + f.id" pInputText name="evalue" [(ngModel)]="draft.value" required /></div>
+                    <small class="field-hint">A reworded fact is unverified, and is not used, until you verify the new wording.</small>
+                    <div class="row end">
+                      <button pButton text type="button" [disabled]="busy()" (click)="cancelEdit()">Cancel</button>
+                      <button pButton type="submit" [disabled]="busy() || !draft.name.trim() || !draft.value.trim()">Save wording</button>
+                    </div>
+                  </form>
+                }
               </div>
               <div class="row side">
                 @if (!f.isVerified) { <button pButton outlined [disabled]="busy()" (click)="verify(f)">Mark verified</button> }
                 @else { <button pButton text [disabled]="busy()" (click)="invalidate(f)">Mark unverified</button> }
+                <button pButton text rounded severity="secondary" data-icon pTooltip="Edit wording" aria-label="Edit wording" [disabled]="busy() || editingId() === f.id" (click)="startEdit(f)"><span class="material-symbols-rounded">edit</span></button>
                 <button pButton text rounded severity="secondary" data-icon pTooltip="Delete" [disabled]="busy()" (click)="remove(f)"><span class="material-symbols-rounded">delete</span></button>
               </div>
             </div>
@@ -123,6 +135,7 @@ function blankProfile(): CandidateProfile {
     .fact .main { display: grid; gap: .3rem; min-width: 0; flex: 1 1 16rem; }
     .fact .side { flex: none; }
     .evidence { font-style: italic; overflow-wrap: anywhere; }
+    .edit { margin-top: .5rem; padding-top: .75rem; border-top: 1px solid var(--ajh-border); }
     .banner { display: grid; gap: .35rem; justify-items: start; }
     @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
     @media (max-width: 640px) { .fact { flex-direction: column; } }
@@ -155,6 +168,9 @@ export class ProfileComponent {
     return this.facts().filter(x => f === 'ALL' || (f === 'REVIEW' ? x.needsReview : (f === 'VERIFIED') === x.isVerified));
   });
   fact = { factType: 'SKILL', name: '', value: '', sourceReference: '' };
+  /** The fact whose wording is being edited, and the wording typed so far. One fact at a time. */
+  readonly editingId = signal<string | null>(null);
+  draft = { name: '', value: '' };
 
   constructor() {
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe(params => { if (params.get('filter') === 'review') this.filter.set('REVIEW'); });
@@ -185,6 +201,16 @@ export class ProfileComponent {
   addFact() { return this.run(async () => { await this.api.createFact({ ...this.fact, sourceReference: this.fact.sourceReference || null }); this.fact = { factType: 'SKILL', name: '', value: '', sourceReference: '' }; this.notify.success('Fact added. Mark it verified once you have confirmed the evidence.'); }); }
   verify(f: CandidateFact) { return this.run(() => this.api.verifyFact(f.id)); }
   invalidate(f: CandidateFact) { return this.run(() => this.api.invalidateFact(f.id)); }
+  startEdit(f: CandidateFact) { this.draft = { name: f.name, value: f.value }; this.editingId.set(f.id); }
+  cancelEdit() { this.editingId.set(null); }
+  saveEdit(f: CandidateFact) {
+    if (this.editingId() !== f.id) return Promise.resolve();
+    return this.run(async () => {
+      const saved = await this.api.updateFact(f.id, { name: this.draft.name, value: this.draft.value });
+      this.editingId.set(null);
+      this.notify.success(f.isVerified && !saved.isVerified ? 'Wording saved. The fact is unverified until you verify the new wording.' : 'Wording saved.');
+    });
+  }
   async remove(f: CandidateFact) {
     if (!await this.notify.confirm({ title: 'Delete fact?', message: `"${f.name}" will be removed and no longer used for matching.`, confirmLabel: 'Delete', danger: true })) return;
     await this.run(() => this.api.deleteFact(f.id));

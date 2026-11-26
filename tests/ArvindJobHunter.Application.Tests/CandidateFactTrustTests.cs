@@ -105,6 +105,7 @@ public sealed class AutoVerifiedFactMigrationTests
     [Theory]
     [InlineData("FACT_INVALIDATED")]
     [InlineData("FACT_VALUE_REPLACED")]
+    [InlineData("FACT_EDITED")]
     [InlineData("FACT_VERIFICATION_RESET")]
     public async Task AVerificationThatWasWithdrawnLater_IsNotTheUsersDecisionAnyMore(string withdrawnBy)
     {
@@ -350,5 +351,55 @@ public sealed class CandidateFactServiceTests
         Assert.Equal(1, await service.CountNeedingReviewAsync(CancellationToken.None));
         Assert.Equal("FACT_VALUE_REPLACED", auditStore.Events[^1].Action);
         Assert.Contains("verification withdrawn", auditStore.Events[^1].Details);
+    }
+
+    [Fact]
+    public async Task EditAsync_RewordsTheFact_WithdrawsItsVerification_AndRecordsWhoDidIt()
+    {
+        var imported = await service.AddImportedAsync("EXPERIENCE", "Engineer at Contoso", "Engineer at Contoso", CandidateFact.ResumeSource, Source, User, CancellationToken.None);
+        await service.SetVerificationAsync(imported.Id, true, User, CancellationToken.None);
+
+        var edited = await service.EditAsync(imported.Id, "Senior Engineer at Contoso", "Senior Engineer at Contoso", User, CancellationToken.None);
+
+        Assert.Equal("Senior Engineer at Contoso", edited!.Name);
+        Assert.False(edited.IsVerified);
+        Assert.Null(edited.VerifiedBy);
+        Assert.Equal(edited, await facts.GetAsync(imported.Id, CancellationToken.None));
+        // The reworded fact is used nowhere until the user verifies the new wording.
+        Assert.Empty(await service.ListVerifiedAsync(CancellationToken.None));
+        Assert.Equal(1, await service.CountNeedingReviewAsync(CancellationToken.None));
+        var entry = auditStore.Events[^1];
+        Assert.Equal(("FACT_EDITED", "CandidateFact", imported.Id.ToString(), User), (entry.Action, entry.TargetType, entry.TargetId, entry.UserId));
+        Assert.Equal("EXPERIENCE:Engineer at Contoso -> Senior Engineer at Contoso; verification withdrawn", entry.Details);
+
+        var verifiedAgain = await service.SetVerificationAsync(imported.Id, true, User, CancellationToken.None);
+        Assert.True(verifiedAgain!.IsTrusted());
+        Assert.Equal("Senior Engineer at Contoso", Assert.Single(await service.ListVerifiedAsync(CancellationToken.None)).Name);
+    }
+
+    [Fact]
+    public async Task EditAsync_WithTheSameWording_WritesNothing_AndAnUnknownFactIsNotFound()
+    {
+        var manual = await service.AddAsync("SKILL", "C#", "C#", "typed in", User, CancellationToken.None);
+        var verified = await service.SetVerificationAsync(manual.Id, true, User, CancellationToken.None);
+        var (writes, events) = (facts.Writes, auditStore.Events.Count);
+
+        var same = await service.EditAsync(manual.Id, " C# ", "C#", User, CancellationToken.None);
+
+        Assert.Equal(verified, same);
+        Assert.True(same!.IsTrusted());
+        Assert.Equal((writes, events), (facts.Writes, auditStore.Events.Count));
+        Assert.Null(await service.EditAsync(Guid.NewGuid(), "C#", "C#", User, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task EditAsync_OfAnUnverifiedFact_SaysThatItWasUnverified()
+    {
+        var manual = await service.AddAsync("SKILL", "Kubernets", "Kubernets", "typed in", User, CancellationToken.None);
+
+        var edited = await service.EditAsync(manual.Id, "Kubernetes", "Kubernetes", User, CancellationToken.None);
+
+        Assert.False(edited!.IsVerified);
+        Assert.Equal("SKILL:Kubernets -> Kubernetes; unverified", auditStore.Events[^1].Details);
     }
 }

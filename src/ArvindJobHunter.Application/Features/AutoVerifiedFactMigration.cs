@@ -33,7 +33,7 @@ public sealed class AutoVerifiedFactMigration(
     // Every event that says what the user, or this migration, last decided about a fact's verification.
     private static readonly HashSet<string> VerificationDecisions = new(StringComparer.Ordinal)
     {
-        "FACT_VERIFIED", "FACT_INVALIDATED", "FACT_VALUE_REPLACED", "FACT_VERIFICATION_RESET"
+        "FACT_VERIFIED", "FACT_INVALIDATED", "FACT_VALUE_REPLACED", "FACT_EDITED", "FACT_VERIFICATION_RESET"
     };
 
     public async Task<AutoVerifiedFactMigrationResult> RunAsync(Guid userId, CancellationToken cancellationToken)

@@ -16,6 +16,11 @@ public sealed record CreateFactRequest(
     [property: Required] string Value,
     string? SourceReference);
 
+/// <summary>The new wording of a fact. Saving it withdraws the fact's verification.</summary>
+public sealed record UpdateFactRequest(
+    [property: Required] string Name,
+    [property: Required] string Value);
+
 public sealed record CreateJobRequest(
     [property: Required, MaxLength(200)] string Title,
     [property: Required, MaxLength(200)] string Company,

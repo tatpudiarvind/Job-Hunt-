@@ -7,6 +7,9 @@ namespace ArvindJobHunter.Api.Endpoints;
 
 public static class CandidateFactEndpoints
 {
+    /// <summary>The longest name or value an edit may store: the length of the longest line a resume import stores as one fact.</summary>
+    private const int MaxFactTextLength = 1000;
+
     public static IEndpointRouteBuilder MapCandidateFactEndpoints(this IEndpointRouteBuilder endpoints)
     {
         var group = endpoints.MapGroup("/api/candidate-profile/facts").WithTags("Candidate Facts").RequireAuthorization();
@@ -22,6 +25,19 @@ public static class CandidateFactEndpoints
             }
 
             return Results.Ok((await service.AddAsync(request.FactType, request.Name, request.Value, request.SourceReference, user.UserId(), ct)).ToResponse());
+        });
+
+        // Rewording a fact never verifies it: the new wording is unverified until the user verifies it.
+        group.MapPut("/{id:guid}", async Task<IResult> (Guid id, UpdateFactRequest request, ClaimsPrincipal user, CandidateFactService service, CancellationToken ct) =>
+        {
+            var errors = new Dictionary<string, string[]>();
+            if (string.IsNullOrWhiteSpace(request.Name)) errors["name"] = ["Name is required."];
+            else if (request.Name.Trim().Length > MaxFactTextLength) errors["name"] = [$"Name must be at most {MaxFactTextLength} characters."];
+            if (string.IsNullOrWhiteSpace(request.Value)) errors["value"] = ["Value is required."];
+            else if (request.Value.Trim().Length > MaxFactTextLength) errors["value"] = [$"Value must be at most {MaxFactTextLength} characters."];
+            if (errors.Count > 0) return Results.ValidationProblem(errors);
+
+            return await service.EditAsync(id, request.Name, request.Value, user.UserId(), ct) is { } fact ? Results.Ok(fact.ToResponse()) : Results.NotFound();
         });
 
         // The only two routes that change whether a fact is trusted. Both act for the signed-in user and are audited.

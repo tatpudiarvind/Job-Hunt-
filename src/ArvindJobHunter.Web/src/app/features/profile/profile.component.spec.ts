@@ -28,7 +28,8 @@ const facts: CandidateFact[] = [
 ];
 
 describe('ProfileComponent', () => {
-  let api: { profile: ReturnType<typeof vi.fn>; facts: ReturnType<typeof vi.fn>; verifyFact: ReturnType<typeof vi.fn> };
+  let api: { profile: ReturnType<typeof vi.fn>; facts: ReturnType<typeof vi.fn>; verifyFact: ReturnType<typeof vi.fn>; updateFact: ReturnType<typeof vi.fn> };
+  let notify: { success: ReturnType<typeof vi.fn>; info: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn>; confirm: ReturnType<typeof vi.fn> };
 
   async function open(url: string) {
     const harness = await RouterTestingHarness.create();
@@ -39,13 +40,18 @@ describe('ProfileComponent', () => {
   }
 
   beforeEach(() => {
-    api = { profile: vi.fn().mockResolvedValue(profile), facts: vi.fn().mockResolvedValue(facts), verifyFact: vi.fn().mockResolvedValue(facts[1]) };
+    api = {
+      profile: vi.fn().mockResolvedValue(profile), facts: vi.fn().mockResolvedValue(facts), verifyFact: vi.fn().mockResolvedValue(facts[1]),
+      // The API answers with the fact as it is after the edit: reworded and no longer verified.
+      updateFact: vi.fn().mockResolvedValue({ ...facts[0], value: 'Led a team of six', isVerified: false, verifiedAt: null })
+    };
+    notify = { success: vi.fn(), info: vi.fn(), error: vi.fn(), confirm: vi.fn() };
     TestBed.configureTestingModule({
       providers: [
         provideRouter([{ path: 'profile', component: ProfileComponent }]),
         providePrimeNG(),
         { provide: ApiService, useValue: api },
-        { provide: NotifyService, useValue: { success: vi.fn(), info: vi.fn(), error: vi.fn(), confirm: vi.fn() } }
+        { provide: NotifyService, useValue: notify }
       ]
     });
   });
@@ -85,5 +91,33 @@ describe('ProfileComponent', () => {
 
     expect(api.verifyFact).toHaveBeenCalledTimes(1);
     expect(api.verifyFact).toHaveBeenCalledWith('imported');
+  });
+
+  it('rewords one fact through its own form, and says that it is unverified again', async () => {
+    const { harness, page } = await open('/profile');
+    expect(page.querySelector('[data-testid="fact-edit"]')).toBeNull();
+
+    // The first fact is the verified one the user typed in.
+    page.querySelectorAll<HTMLButtonElement>('.fact button[aria-label="Edit wording"]')[0].click();
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+
+    const form = page.querySelector<HTMLFormElement>('[data-testid="fact-edit"]')!;
+    expect(page.querySelectorAll('[data-testid="fact-edit"]').length).toBe(1);
+    expect(form.textContent).toContain('A reworded fact is unverified, and is not used, until you verify the new wording.');
+    const [name, value] = Array.from(form.querySelectorAll<HTMLInputElement>('input'));
+    expect([name.value, value.value]).toEqual(['Leadership', 'Led a team of five']);
+
+    value.value = 'Led a team of six';
+    value.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('submit'));
+    await new Promise(resolve => setTimeout(resolve));
+    harness.detectChanges();
+
+    expect(api.updateFact).toHaveBeenCalledTimes(1);
+    expect(api.updateFact).toHaveBeenCalledWith('typed', { name: 'Leadership', value: 'Led a team of six' });
+    expect(api.verifyFact).not.toHaveBeenCalled();
+    expect(notify.success).toHaveBeenCalledWith('Wording saved. The fact is unverified until you verify the new wording.');
+    expect(page.querySelector('[data-testid="fact-edit"]')).toBeNull();
   });
 });
