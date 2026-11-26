@@ -223,6 +223,17 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
         var jobId = job.GetProperty("id").GetGuid();
         Assert.Equal("DISCOVERED", job.GetProperty("status").GetString());
 
+        // A resume change rewrites a paragraph of the resume on file and names verified facts, so both must exist.
+        const string summary = "Senior engineer with ten years of experience building .NET services on Azure for business customers.";
+        using (var form = new MultipartFormDataContent())
+        {
+            var file = new ByteArrayContent(TestDocuments.Docx("Jordan Avery", summary, "Skills", "C#, .NET, Azure"));
+            file.Headers.ContentType = new MediaTypeHeaderValue("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+            form.Add(file, "file", "Resume.docx");
+            var uploaded = await client.PostAsync("/api/settings/master-resume", form);
+            Assert.True(uploaded.IsSuccessStatusCode, await uploaded.Content.ReadAsStringAsync());
+        }
+
         var analyzed = await client.PostAsync($"/api/jobs/{jobId}/analyze", null);
         analyzed.EnsureSuccessStatusCode();
         var pipeline = await analyzed.Content.ReadFromJsonAsync<JsonElement>();
@@ -237,6 +248,10 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
         Assert.Equal("PENDING", approval.GetProperty("status").GetString());
         var approvalId = approval.GetProperty("id").GetGuid();
         Assert.Equal("DRAFT", preparedResult.GetProperty("coverLetter").GetProperty("status").GetString());
+        var change = Assert.Single(preparedResult.GetProperty("resume").GetProperty("changes").EnumerateArray());
+        Assert.Equal(summary, change.GetProperty("oldText").GetString());
+        Assert.NotEmpty(change.GetProperty("evidence").EnumerateArray());
+        Assert.Empty(preparedResult.GetProperty("notes").EnumerateArray());
 
         var applications = await client.GetFromJsonAsync<JsonElement>("/api/applications");
         var app = applications.EnumerateArray().Single(a => a.GetProperty("jobId").GetGuid() == jobId);
@@ -358,6 +373,11 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
 
         var provided = await client.PutAsJsonAsync($"/api/jobs/{jobId}/recruiter-contact", new { status = "USER_PROVIDED", name = "Jane", email = "jane@contact.example", source = "Company careers page" });
         provided.EnsureSuccessStatusCode();
+
+        // An email is written only from verified facts, so one must exist whatever ran before this test.
+        var fact = await client.PostAsJsonAsync("/api/candidate-profile/facts", new { factType = "SKILL", name = "C#", value = "C#", sourceReference = "Test setup" });
+        fact.EnsureSuccessStatusCode();
+        (await client.PostAsync($"/api/candidate-profile/facts/{(await fact.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid()}/verify", null)).EnsureSuccessStatusCode();
 
         var drafted = await client.PostAsJsonAsync($"/api/jobs/{jobId}/recruiter-email", new { recipient = (string?)null });
         drafted.EnsureSuccessStatusCode();

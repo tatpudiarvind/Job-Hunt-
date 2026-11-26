@@ -108,6 +108,7 @@ public static class JobEndpoints
                 return Results.Ok(await orchestrator.DraftRecruiterEmailAsync(id, recipient, user.UserId(), ct));
             }
             catch (KeyNotFoundException) { return Results.NotFound(); }
+            catch (NoVerifiedFactsException ex) { return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, title: "No verified facts"); }
             catch (AgentRunFailedException ex) { return AgentFailed(ex); }
         });
 

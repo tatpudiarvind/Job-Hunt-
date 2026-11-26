@@ -8,13 +8,21 @@ using Microsoft.Extensions.Logging;
 
 namespace ArvindJobHunter.Agents;
 
-public sealed record JobPipelineResult(AgentRun Run, Job Job, ResumeVersion? Resume, EmailDraft? CoverLetter, ApprovalRequest? ResumeApproval);
+public sealed record JobPipelineResult(AgentRun Run, Job Job, ResumeVersion? Resume, EmailDraft? CoverLetter, ApprovalRequest? ResumeApproval)
+{
+    /// <summary>What was not produced or was left out, and why, in words for the user. Empty when nothing was.</summary>
+    public IReadOnlyList<string> Notes { get; init; } = [];
+}
 
 /// <summary>An agent workflow failed after its run was recorded. The run, including the failed tool call, is persisted as FAILED.</summary>
 public sealed class AgentRunFailedException(Guid runId, string message, Exception innerException) : InvalidOperationException(message, innerException)
 {
     public Guid RunId { get; } = runId;
 }
+
+/// <summary>Nothing about the candidate is verified, so nothing may be written about them. No run is started and no model is called.</summary>
+public sealed class NoVerifiedFactsException() : InvalidOperationException(
+    "No fact about you is verified yet, and an email is written only from verified facts. Verify the ones you want to use on the Profile page, then try again.");
 
 /// <summary>
 /// Owns sequencing and state for agent workflows. Agents/tools only propose structured outputs;
@@ -68,6 +76,7 @@ public sealed class AgentOrchestrator(
         ResumeVersion? resume = null;
         EmailDraft? letter = null;
         ApprovalRequest? approval = null;
+        var notes = new List<string>();
         try
         {
             if (job.Analysis is null || await MatchIsOutOfDateAsync(job, cancellationToken))
@@ -81,15 +90,19 @@ public sealed class AgentOrchestrator(
             var countryCode = job.ResolveCountryCode();
             var masterPath = session.Settings.MasterResumeFor(countryCode);
             var resumeDoc = await InvokeAsync<ReadResumeInput, ResumeDocument>(session, "ReadResumeTool", new ReadResumeInput(masterPath), cancellationToken);
-            var changes = await InvokeAsync<CustomizeResumeInput, IReadOnlyList<ResumeChange>>(session, "CustomizeResumeTool",
+            var changes = await InvokeAsync<CustomizeResumeInput, ResumeChangeProposal>(session, "CustomizeResumeTool",
                 new CustomizeResumeInput(job, job.Match!, resumeDoc.Value ?? new ResumeDocument([]), verified), cancellationToken);
-            if (changes.Succeeded && changes.Value is { Count: > 0 })
+            // A resume version and its approval exist only for changes that passed the checks. When none did, there
+            // is nothing to approve, and the user is told why instead.
+            if (changes.Succeeded && changes.Value is { Changes.Count: > 0 } proposal)
             {
-                resume = await resumes.ProposeAsync(job.Id, changes.Value, userId, cancellationToken, countryCode);
+                resume = await resumes.ProposeAsync(job.Id, proposal.Changes, userId, cancellationToken, countryCode);
                 approval = await resumes.RequestApprovalAsync(resume.Id, userId, cancellationToken);
+                if (proposal.LeftOut > 0) notes.Add(changes.Summary);
             }
             else
             {
+                notes.Add(changes.Succeeded ? changes.Summary : $"No resume change was proposed. {changes.Error}");
                 logger.LogInformation("Agent run {RunId}: no resume changes proposed for job {JobId} ({Reason})", session.Run.Id, job.Id, changes.Error ?? changes.Summary);
             }
 
@@ -99,20 +112,28 @@ public sealed class AgentOrchestrator(
             {
                 letter = await emails.CreateAsync(job.Id, "COVER_LETTER", "", email.Value.Subject, email.Value.Body, userId, cancellationToken);
             }
+            else
+            {
+                notes.Add($"No cover letter was drafted. {email.Error}");
+            }
 
             var application = await applications.EnsureForJobAsync(job.Id, cancellationToken);
             if (resume is not null) application = application.WithResume(resume.Id);
             if (letter is not null) application = application.WithCoverLetter(letter.Id);
             await applications.SaveAsync(application, cancellationToken);
             application = await applications.TryAdvanceAsync(application, ApplicationStatus.SHORTLISTED, "Application preparation started.", userId, cancellationToken);
-            application = await applications.TryAdvanceAsync(application, ApplicationStatus.RESUME_PREPARED, "Resume changes proposed.", userId, cancellationToken);
-            if (approval is not null)
+            // The history says that resume changes were proposed only when they were.
+            if (resume is not null)
             {
-                await applications.TryAdvanceAsync(application, ApplicationStatus.AWAITING_APPROVAL, "Awaiting approval of resume changes.", userId, cancellationToken);
+                application = await applications.TryAdvanceAsync(application, ApplicationStatus.RESUME_PREPARED, "Resume changes proposed.", userId, cancellationToken);
+                if (approval is not null)
+                {
+                    await applications.TryAdvanceAsync(application, ApplicationStatus.AWAITING_APPROVAL, "Awaiting approval of resume changes.", userId, cancellationToken);
+                }
             }
 
             session.Run = session.Run.Complete();
-            return new JobPipelineResult(session.Run, job, resume, letter, approval);
+            return new JobPipelineResult(session.Run, job, resume, letter, approval) { Notes = notes };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -133,13 +154,15 @@ public sealed class AgentOrchestrator(
     public async Task<EmailDraft> DraftRecruiterEmailAsync(Guid jobId, string recipient, Guid userId, CancellationToken cancellationToken)
     {
         var job = await jobs.GetAsync(jobId, cancellationToken) ?? throw new KeyNotFoundException("Job not found.");
+        if ((await facts.ListVerifiedAsync(cancellationToken)).Count == 0) throw new NoVerifiedFactsException();
         var session = await StartAsync("EmailAgent", "DraftRecruiterEmail", job, userId, cancellationToken);
         try
         {
             if (await MatchIsOutOfDateAsync(job, cancellationToken)) job = await AnalyzeAndMatchCoreAsync(job, session, userId, cancellationToken);
+            var verified = await facts.ListVerifiedAsync(cancellationToken);
             var profile = await profiles.GetCurrentAsync(cancellationToken);
             var email = await InvokeAsync<GenerateEmailInput, GeneratedEmail>(session, "GenerateCoverLetterTool",
-                new GenerateEmailInput(job, job.Match!, profile?.Name ?? "Candidate", "RECRUITER", recipient), cancellationToken);
+                new GenerateEmailInput(job, job.Match!, profile?.Name ?? "Candidate", "RECRUITER", recipient, verified), cancellationToken);
             if (!email.Succeeded || email.Value is null) throw new InvalidOperationException($"Email generation failed: {email.Error ?? "no output"}");
             var draft = await emails.CreateAsync(job.Id, "RECRUITER", recipient, email.Value.Subject, email.Value.Body, userId, cancellationToken);
             session.Run = session.Run.Complete();

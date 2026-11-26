@@ -7,6 +7,7 @@ import { AccordionModule } from 'primeng/accordion';
 import { SelectModule } from 'primeng/select';
 import { ApiService } from '../../core/api.service';
 import { CountryProfile, EmailDraft, Job, JobApplication, ResumeVersion } from '../../core/models';
+import { describePrepared } from './prepared-result';
 import { describeError } from '../../core/auth.interceptor';
 import { StatusChipComponent } from '../../shared/status-chip.component';
 import { LoadingSkeletonComponent } from '../../shared/loading-skeleton.component';
@@ -128,6 +129,9 @@ import { ProgressBarModule } from 'primeng/progressbar';
 
           <p-tabpanel value="resume">
             <div class="stack">
+              @if (prepareNotes().length) {
+                <div class="alert info" data-testid="prepare-notes"><span class="material-symbols-rounded">info</span><div>@for (n of prepareNotes(); track n) { <p class="small">{{ n }}</p> }</div></div>
+              }
               @for (r of resumes(); track r.id) {
                 <section class="card">
                   <div class="card-title"><span class="material-symbols-rounded">description</span>Proposed resume changes<span class="grow"></span><button pButton outlined type="button" [disabled]="busy()" (click)="previewResume(r)"><span class="material-symbols-rounded">preview</span>Preview resume</button><app-status-chip [status]="r.status" /></div>
@@ -216,6 +220,8 @@ export class JobDetailComponent {
   readonly application = signal<JobApplication | null>(null);
   readonly resumes = signal<ResumeVersion[]>([]);
   readonly emails = signal<EmailDraft[]>([]);
+  /** Why the last "Prepare application" left something out; shown until the page is left. */
+  readonly prepareNotes = signal<string[]>([]);
   readonly country = signal<CountryProfile | null>(null);
   readonly countryOptions = [
     { code: 'US', name: 'United States' }, { code: 'CA', name: 'Canada' }, { code: 'GB', name: 'United Kingdom' }, { code: 'IE', name: 'Ireland' },
@@ -246,7 +252,8 @@ export class JobDetailComponent {
   prepare(): Promise<void> {
     return this.run(async () => {
       const result = await this.api.prepareJob(this.jobId);
-      this.notify.info(result.resumeApproval ? 'Resume changes proposed. Approve them in Approvals before anything is written.' : 'Application prepared.');
+      this.prepareNotes.set(result.notes ?? []);
+      this.notify.info(describePrepared(result));
     });
   }
   setCountry(code: string): Promise<void> {

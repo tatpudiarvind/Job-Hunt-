@@ -8,6 +8,7 @@ import { AccordionModule } from 'primeng/accordion';
 import { PaginatorModule, PaginatorState } from 'primeng/paginator';
 import { ApiService } from '../../core/api.service';
 import { Job, SkillDemandReport } from '../../core/models';
+import { describePrepared } from './prepared-result';
 import { describeError } from '../../core/auth.interceptor';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { StatusChipComponent } from '../../shared/status-chip.component';
@@ -367,7 +368,7 @@ export class JobsComponent {
     return this.run(async () => {
       if (!j.analysis) await this.api.analyzeJob(j.id);
       const result = await this.api.prepareJob(j.id);
-      this.notify.info(result.resumeApproval ? 'Application package prepared. Approve the resume changes in Approvals before execution.' : 'Application package prepared.');
+      this.notify.info(describePrepared(result));
     });
   }
   async dismiss(j: Job): Promise<void> {

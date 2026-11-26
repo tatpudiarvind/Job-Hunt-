@@ -56,8 +56,9 @@ public sealed class ToolRobustnessTests
     public async Task GenerateCoverLetterTool_FailsCleanly_WhenTheLlmOmitsTheBody()
     {
         var job = AnalyzedJob().WithMatch(new JobMatch(80, ["C#"], [], "r", DateTimeOffset.UtcNow), 60);
+        var facts = new[] { CandidateFact.Create("SKILL", "C#", "C#", "test").SetVerification(true) };
 
-        var result = await new GenerateCoverLetterTool().ExecuteAsync(new GenerateEmailInput(job, job.Match!, "Arvind", "COVER_LETTER", null),
+        var result = await new GenerateCoverLetterTool().ExecuteAsync(new GenerateEmailInput(job, job.Match!, "Jordan Avery", "COVER_LETTER", null, facts),
             Context(new StubLlm("""{"subject": "Hello"}""")), CancellationToken.None);
 
         Assert.False(result.Succeeded);

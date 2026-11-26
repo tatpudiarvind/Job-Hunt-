@@ -300,43 +300,54 @@ public sealed class ResumeImportApiTests
     [Fact]
     public async Task AJobMatchedOnAFactThatIsNoLongerVerified_IsMatchedAgain_BeforeItsSkillsAreUsed()
     {
+        const string summary = "Backend engineer with nine years of experience building payment services for European banks.";
         using var factory = new ImportApiFactory();
         var client = await SignedInClientAsync(factory);
-        await UploadAsync(client, TestDocuments.Docx(Resume));
+        await UploadAsync(client, TestDocuments.Docx([.. Resume[..2], summary, .. Resume[2..]]));
         var preview = await PreviewAsync(client);
         (await ConfirmAsync(client, preview, items: AllItemIds(preview), fields: ["NAME", "CURRENT_ROLE"])).EnsureSuccessStatusCode();
-        var skillId = (await FactsAsync(client)).Single(f => f.GetProperty("name").GetString() == "C#").GetProperty("id").GetGuid();
+        var facts = await FactsAsync(client);
+        var skillId = facts.Single(f => f.GetProperty("name").GetString() == "C#").GetProperty("id").GetGuid();
+        var otherSkillId = facts.Single(f => f.GetProperty("name").GetString() == "Azure").GetProperty("id").GetGuid();
         (await client.PostAsync($"/api/candidate-profile/facts/{skillId}/verify", null)).EnsureSuccessStatusCode();
+        (await client.PostAsync($"/api/candidate-profile/facts/{otherSkillId}/verify", null)).EnsureSuccessStatusCode();
 
-        // The job is matched while "C#" is verified, and the match is stored with the job.
+        // The job is matched while both skills are verified, and the match is stored with the job.
         var jobId = await CreateJobAsync(client);
         (await client.PostAsync($"/api/jobs/{jobId}/analyze", null)).EnsureSuccessStatusCode();
-        Assert.Equal(["C#"], await StoredMatchedSkillsAsync(client, jobId));
+        Assert.Equal(["C#", "Azure"], await StoredMatchedSkillsAsync(client, jobId));
 
-        // The user withdraws the verification. The stored match still names the skill, but it is not used as it
+        // The user withdraws one verification. The stored match still names the skill, but it is not used as it
         // stands: before an email or an application is written, the job is matched again.
         (await client.PostAsync($"/api/candidate-profile/facts/{skillId}/invalidate", null)).EnsureSuccessStatusCode();
-        Assert.Equal(["C#"], await StoredMatchedSkillsAsync(client, jobId));
+        Assert.Equal(["C#", "Azure"], await StoredMatchedSkillsAsync(client, jobId));
 
         var email = await client.PostAsJsonAsync($"/api/jobs/{jobId}/recruiter-email", new { recipient = "jane@contoso.example" });
         Assert.True(email.IsSuccessStatusCode, await email.Content.ReadAsStringAsync());
-        Assert.DoesNotContain("C#", (await email.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("body").GetString());
-        Assert.Empty(await StoredMatchedSkillsAsync(client, jobId));
+        var emailBody = (await email.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("body").GetString();
+        Assert.Contains("my background in Azure is", emailBody);
+        Assert.DoesNotContain("C#", emailBody);
+        Assert.Equal(["Azure"], await StoredMatchedSkillsAsync(client, jobId));
 
         // The same for "Prepare application", with a second job matched on a skill that is then withdrawn.
         (await client.PostAsync($"/api/candidate-profile/facts/{skillId}/verify", null)).EnsureSuccessStatusCode();
         var secondJobId = await CreateJobAsync(client);
         (await client.PostAsync($"/api/jobs/{secondJobId}/analyze", null)).EnsureSuccessStatusCode();
-        Assert.Equal(["C#"], await StoredMatchedSkillsAsync(client, secondJobId));
+        Assert.Equal(["C#", "Azure"], await StoredMatchedSkillsAsync(client, secondJobId));
         (await client.PostAsync($"/api/candidate-profile/facts/{skillId}/invalidate", null)).EnsureSuccessStatusCode();
 
         var prepared = await client.PostAsync($"/api/jobs/{secondJobId}/prepare", null);
         Assert.True(prepared.IsSuccessStatusCode, await prepared.Content.ReadAsStringAsync());
         var result = await prepared.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Empty(result.GetProperty("job").GetProperty("match").GetProperty("matchedSkills").EnumerateArray());
-        Assert.DoesNotContain("C#", result.GetProperty("coverLetter").GetProperty("body").GetString());
-        Assert.DoesNotContain("C#", result.GetProperty("resume").GetRawText());
-        Assert.Empty(await StoredMatchedSkillsAsync(client, secondJobId));
+        Assert.Equal(["Azure"], result.GetProperty("job").GetProperty("match").GetProperty("matchedSkills").EnumerateArray().Select(s => s.GetString()!));
+        var letter = result.GetProperty("coverLetter").GetProperty("body").GetString();
+        Assert.Contains("My verified experience includes Azure,", letter);
+        Assert.DoesNotContain("C#", letter);
+        var change = Assert.Single(result.GetProperty("resume").GetProperty("changes").EnumerateArray());
+        Assert.Equal(summary, change.GetProperty("oldText").GetString());
+        Assert.EndsWith("with verified experience in Azure.", change.GetProperty("newText").GetString());
+        Assert.Equal(["CandidateFact:Azure"], change.GetProperty("evidence").EnumerateArray().Select(e => e.GetString()!));
+        Assert.Equal(["Azure"], await StoredMatchedSkillsAsync(client, secondJobId));
     }
 
     [Fact]

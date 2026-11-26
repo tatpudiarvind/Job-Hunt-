@@ -8,6 +8,8 @@ namespace ArvindJobHunter.Agents.Llm;
 /// <summary>
 /// Deterministic, offline provider. Produces structured JSON for known schema names by inspecting the
 /// prompt content with simple heuristics. Never contacts a network.
+/// It reads only the data sections of a prompt, never the instruction that follows them, and it fills nothing in:
+/// where the data gives it nothing to say, it says nothing.
 /// </summary>
 public sealed partial class DemoLlmProvider : ILlmProvider
 {
@@ -38,20 +40,26 @@ public sealed partial class DemoLlmProvider : ILlmProvider
         return Task.FromResult(new LlmResponse(content, Name, "demo-v1", user.Length / 4, content.Length / 4));
     }
 
-    private static string AnalyzeJob(string description)
+    private static string AnalyzeJob(string input)
     {
-        var found = KnownSkills.Where(s => description.Contains(s, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        // The posting is read, not the prompt around it: its headers and the instruction after it are not the job.
+        var sections = ParseSections(input);
+        var description = sections.Count == 0 ? input : sections.GetValueOrDefault("JOB_DESCRIPTION", "");
+        var posting = $"{sections.GetValueOrDefault("JOB_TITLE", "")}\n{description}";
+        var found = KnownSkills.Where(s => posting.Contains(s, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var required = found.Take(Math.Max(1, found.Count * 2 / 3)).ToList();
         var nice = found.Skip(required.Count).ToList();
-        var seniority = SeniorityRegex().Match(description) is { Success: true } m ? Capitalize(m.Value) : "Mid-level";
+        var seniority = SeniorityRegex().Match(posting) is { Success: true } m ? Capitalize(m.Value) : null;
         var responsibilities = description.Split(['\n', '.'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(l => l.Length is > 20 and < 200).Take(5).ToList();
         return JsonSerializer.Serialize(new
         {
             requiredSkills = required,
             niceToHaveSkills = nice,
-            seniorityLevel = seniority,
-            summary = $"{seniority} role requiring {string.Join(", ", required.Take(4))}.",
+            seniorityLevel = seniority ?? "Not stated",
+            summary = required.Count == 0
+                ? "The posting names none of the skills the offline provider knows."
+                : $"{(seniority is null ? "Role" : $"{seniority} role")} requiring {string.Join(", ", required.Take(4))}.",
             responsibilities
         });
     }
@@ -71,8 +79,8 @@ public sealed partial class DemoLlmProvider : ILlmProvider
             score,
             matchedSkills = matched,
             missingSkills = missing,
-            reason = missing.Count == 0
-                ? "All required skills are backed by verified candidate facts."
+            reason = required.Count == 0 ? "The analysis lists no required skills, so there is nothing to compare your verified skills with."
+                : missing.Count == 0 ? "All required skills are backed by verified candidate facts."
                 : $"Verified facts cover {matched.Count} skill(s); missing evidence for {string.Join(", ", missing)}."
         });
     }
@@ -81,11 +89,17 @@ public sealed partial class DemoLlmProvider : ILlmProvider
     {
         var sections = ParseSections(input);
         var matched = SplitList(sections.GetValueOrDefault("MATCHED_SKILLS", ""));
-        var title = sections.GetValueOrDefault("JOB_TITLE", "the role");
-        var company = sections.GetValueOrDefault("COMPANY", "the company");
+        var title = sections.GetValueOrDefault("JOB_TITLE", "");
+        var company = sections.GetValueOrDefault("COMPANY", "");
         var paragraphs = sections.GetValueOrDefault("RESUME_PARAGRAPHS", "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var summaryLine = paragraphs.FirstOrDefault(p => p.Length > 60) ?? "Senior Software Engineer with experience building enterprise applications";
-        var skillsText = matched.Count == 0 ? "modern .NET technologies" : string.Join(", ", matched.Take(6));
+        var summaryLine = paragraphs.FirstOrDefault(p => p.Length > 60);
+        // A change rewrites a paragraph of the resume and names the verified skills behind it. With no such
+        // paragraph or no such skill there is no change to propose, and none is made up.
+        if (summaryLine is null || matched.Count == 0 || title.Length == 0 || company.Length == 0)
+        {
+            return JsonSerializer.Serialize(new { changes = Array.Empty<object>() });
+        }
+
         return JsonSerializer.Serialize(new
         {
             changes = new object[]
@@ -94,8 +108,8 @@ public sealed partial class DemoLlmProvider : ILlmProvider
                 {
                     section = "SUMMARY",
                     oldText = summaryLine,
-                    newText = $"{summaryLine.TrimEnd('.')} targeting the {title} position at {company}, with verified experience in {skillsText}.",
-                    evidence = matched.Select(s => $"CandidateFact:{s}").ToList()
+                    newText = $"{summaryLine.TrimEnd('.')} targeting the {title} position at {company}, with verified experience in {string.Join(", ", matched.Take(6))}.",
+                    evidence = matched.Take(6).Select(s => $"CandidateFact:{s}").ToList()
                 }
             }
         });
@@ -105,9 +119,10 @@ public sealed partial class DemoLlmProvider : ILlmProvider
     {
         var s = ParseSections(input);
         var matched = SplitList(s.GetValueOrDefault("MATCHED_SKILLS", ""));
+        // Without a verified skill that the posting asks for, the letter claims no fit.
+        var fit = matched.Count == 0 ? "" : $" My verified experience includes {string.Join(", ", matched.Take(6))}, which aligns directly with your requirements.";
         var body = $"Dear Hiring Team at {s.GetValueOrDefault("COMPANY", "your company")},\n\n" +
-                   $"I am writing to apply for the {s.GetValueOrDefault("JOB_TITLE", "advertised")} position. " +
-                   $"My verified experience includes {string.Join(", ", matched.Take(6))}, which aligns directly with your requirements.\n\n" +
+                   $"I am writing to apply for the {s.GetValueOrDefault("JOB_TITLE", "advertised")} position.{fit}\n\n" +
                    "I would welcome the opportunity to discuss how I can contribute to your team.\n\nKind regards,\n" + s.GetValueOrDefault("CANDIDATE_NAME", "The Candidate");
         return JsonSerializer.Serialize(new { subject = $"Application: {s.GetValueOrDefault("JOB_TITLE", "Role")} - {s.GetValueOrDefault("CANDIDATE_NAME", "Candidate")}", body });
     }
@@ -115,8 +130,12 @@ public sealed partial class DemoLlmProvider : ILlmProvider
     private static string RecruiterEmail(string input)
     {
         var s = ParseSections(input);
-        var body = $"Hello,\n\nI noticed the {s.GetValueOrDefault("JOB_TITLE", "open")} role at {s.GetValueOrDefault("COMPANY", "your company")} and believe my background in " +
-                   $"{string.Join(", ", SplitList(s.GetValueOrDefault("MATCHED_SKILLS", "")).Take(4))} is a strong fit. Could we arrange a short call?\n\nBest regards,\n{s.GetValueOrDefault("CANDIDATE_NAME", "The Candidate")}";
+        var matched = SplitList(s.GetValueOrDefault("MATCHED_SKILLS", ""));
+        var interest = matched.Count == 0
+            ? "would like to learn more about it"
+            : $"believe my background in {string.Join(", ", matched.Take(4))} is a strong fit";
+        var body = $"Hello,\n\nI noticed the {s.GetValueOrDefault("JOB_TITLE", "open")} role at {s.GetValueOrDefault("COMPANY", "your company")} and {interest}. " +
+                   $"Could we arrange a short call?\n\nBest regards,\n{s.GetValueOrDefault("CANDIDATE_NAME", "The Candidate")}";
         return JsonSerializer.Serialize(new { subject = $"Regarding {s.GetValueOrDefault("JOB_TITLE", "the role")} at {s.GetValueOrDefault("COMPANY", "your company")}", body });
     }
 
@@ -145,6 +164,10 @@ public sealed partial class DemoLlmProvider : ILlmProvider
         });
     }
 
+    /// <summary>
+    /// The data sections of a prompt by name. Reading stops at the line that ends the data, so the instruction that
+    /// follows is never taken for a skill, a resume paragraph or a fact.
+    /// </summary>
     private static Dictionary<string, string> ParseSections(string input)
     {
         var result = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -158,6 +181,12 @@ public sealed partial class DemoLlmProvider : ILlmProvider
                 if (current is not null) result[current] = string.Join("\n", buffer).Trim();
                 current = match.Groups[1].Value;
                 buffer.Clear();
+                if (current == Tools.Prompts.EndOfDataSection)
+                {
+                    current = null;
+                    break;
+                }
+
                 var rest = line[(match.Length)..].Trim();
                 if (rest.Length > 0) buffer.Add(rest);
             }
