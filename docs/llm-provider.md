@@ -1,19 +1,39 @@
 # LLM Provider
 
-`DemoLlmProvider` is the default. It needs no network and no API key, and answers from fixed keyword rules.
+`DemoLlmProvider` is the default. It needs no network and no API key, and answers from fixed keyword rules. It reads only the data sections of a prompt, never the instruction after them, and it fills nothing in: it proposes no resume change without a matched verified skill, and its letters claim no fit without one.
 
 `OpenAiLlmProvider` is optional. It is used when the provider selected in **Settings** is `OpenAI` or `Gemini` (Gemini through its OpenAI-compatible endpoint), and it calls `chat/completions` on the configured base URL. The API key saved in Settings is stored encrypted in `secrets.json` with ASP.NET Core Data Protection; on Windows the key ring is protected with DPAPI. A key can also be supplied as `OpenAI:ApiKey` or `Runtime:LlmApiKey` configuration. When one of these providers is selected without a key, agent runs fail with a message instead of silently using Demo. An unknown provider name falls back to Demo.
 
-The provider is chosen independently of the execution mode: a configured provider is called in DEMO and DRY_RUN as well.
+The provider is chosen independently of the execution mode: a configured provider is called in DEMO and DRY_RUN as well. The Jobs pages and the Settings page say which provider does the work and what each action sends to it (`Web/src/app/shared/llm-notice.component.ts`).
 
-A configured provider receives:
+## The provider's address
+
+Job postings, resume text and the API key are sent to the base URL, so it has rules (`Agents/Llm/LlmEndpoint.cs`):
+
+- It must be an absolute `https://` or `http://` address.
+- It must not contain a user name or a password. The key belongs in the API key field; the address is written to the settings file, to a backup and to the audit trail.
+- It must not contain a query (`?…`) or a fragment (`#…`). Requests go to `chat/completions` under the path, so neither would reach the provider, while a key written there would be stored.
+- Plain `http` to another computer is allowed, because a model server on your own network is a normal setup. Settings and the Jobs pages then warn that the key and everything sent travel unencrypted. `http` to this computer (`localhost`, `127.0.0.1`, `[::1]`) needs no warning.
+
+Settings refuses to save an address that breaks the first three rules. The provider checks again before every request, because an address can also come from configuration, and sends nothing to one that breaks them. With the Demo provider selected the Settings form hides the address; what it still carries is saved only when it could be used, so a refused address is not saved by choosing Demo next. The audit event of a save writes the address as scheme, host and path only.
+
+Redirects are not followed. When the provider's address answers with a redirect, the run fails with a message that names the address it pointed to (without its query), and nothing is sent there. If that address is the provider's, save it as the base URL.
+
+## What a configured provider receives
 
 - job analysis: the job title, company and description
 - matching: the skills found in the job and the names of the verified skill facts
-- resume changes: the job title, company, matched skills and the text of every paragraph of the master resume (or of the resume uploaded for the job's country)
-- cover letters: the job title, company, candidate name, matched skills and the type and name of up to 40 verified facts
-- recruiter emails: the job title, company, candidate name and matched skills
-- resume import: the first 8,000 characters of the master resume, contact details included. This happens when you click **Find facts in this resume** on the import page, which names the provider first. Uploading a resume sends nothing.
+- resume changes: the job title, company, the matched skills that are verified, the type and name of up to 40 verified facts, and the text of every paragraph of the master resume (or of the resume uploaded for the job's country), contact details included
+- cover letters: the job title, company, candidate name, the matched skills that are verified, the type and name of up to 40 verified facts, and the name and spelling convention of the job's country
+- recruiter emails: the same as for a cover letter. The recruiter's address is not sent.
+- before a letter, a resume change or an email: a job that has not been analysed yet, or whose match is out of date, is analysed and matched first, which sends its title, company and description and the names of the verified skills as above. A match is out of date when a skill it names is no longer verified, or when a skill was verified after the job was matched.
+- resume import: the first 8,000 characters of the master resume, contact details included. This happens when you click **Find facts in this resume** on the import page, which names the provider first. Uploading a resume sends nothing. With **Read it on this computer instead** ticked on that page, the built-in rules read the resume and nothing is sent (`POST /api/candidate-profile/import/preview?builtInRulesOnly=true`). The page sends the same parameter whenever it says that nothing is sent, and it asks for the saved settings again before it reads the resume, so that the resume does not go to a provider that was saved in another window in the meantime.
+
+While no fact is verified, only the job analysis and the match are requested. No resume change, letter or email is asked for, so preparing an application then sends neither the resume text nor the candidate's name.
+
+A provider that has no API key, or whose address may not be used, is not asked at all (`LlmNotAskedException`). The audit trail keeps the two apart for a resume import: "read by built-in rules" when nothing was sent, and "read by built-in rules, after … gave no usable answer (the resume text was sent to it, or an attempt was made)" when the request went out and failed.
+
+## What is done with the answer
 
 For resume import the provider's answer is only used to find text in the resume. Each value it returns is looked up in the document, and what is proposed is the document's text, never the provider's:
 
@@ -21,6 +41,8 @@ For resume import the provider's answer is only used to find text in the resume.
 - experience, education, a certification or a preference as the whole line it stands in, never a part of it. A part can say something else than the line does ("visa sponsorship required" in "No visa sponsorship required"). A plain list of preferences ("Remote, UK, Europe") is proposed item by item;
 - nothing as a skill or a profile field from a place where the resume rules something out: a line that says "no", "not", "without", "except" or the like, or the lines under one such as "Not open to:".
 
-What cannot be found that way is shown as left out, with the reason, and cannot be stored. When the provider returns no facts at all, the page says so; nothing is filled in. The offline Demo provider is not called for this: the same built-in rules read the resume directly. If the provider fails or does not answer with the requested JSON, the built-in rules are used and the page says so.
+What cannot be found that way is shown as left out, with the reason, and cannot be stored. When the provider returns no facts at all, the page says so; nothing is filled in. The offline Demo provider is not called for this: the same built-in rules read the resume directly. If the provider fails or does not answer with the requested JSON, the built-in rules are used, and the page says so and says whether the resume text had already been sent.
 
-Providers never receive OAuth tokens, passwords or the Worker secret, and they cannot invoke high-risk actions. Apart from resume import, model output is parsed as JSON but not otherwise validated. Known gaps: [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md), risks R3, R8 and R14.
+For a resume change, the answer is kept only when it quotes the resume and names a verified fact as evidence, and the evidence is checked again when the change is approved and when it is applied; for a match, skills that are not verified are removed ([agent-runtime.md](agent-runtime.md)). The text of a letter or an email, and the new text of a resume change, are not checked against the facts claim by claim; they are shown in full before anything is approved.
+
+Providers never receive OAuth tokens, passwords, the recovery code or the Worker secret, and they cannot invoke high-risk actions. Known gaps: the match score comes from the provider ([IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md), risk R8), and contact details in the resume text are not masked before it is sent.

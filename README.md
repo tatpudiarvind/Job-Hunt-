@@ -29,14 +29,16 @@ The agent analyzes jobs, matches them against your *verified* facts, proposes re
 ## Features
 
 - **Human-in-the-loop by design** — every side effect becomes a hash-bound, time-limited, single-use `ApprovalRequest`; a single audited command executes it.
-- **Facts you verify, with their source** — facts read from your resume are proposed in the resume's own words with the line they came from, stored unverified, and used only after you mark each one verified.
+- **Facts you verify, with their source** — facts read from your resume are proposed in the resume's own words with the line they came from, stored unverified, and used only after you mark each one verified. Rewording a fact withdraws its verification.
+- **Generated text needs evidence** — a resume change is proposed only when it quotes your resume and names a fact you verified, and it can be approved and applied only while that fact stays verified; cover letters and recruiter emails are written only from verified facts. When there is nothing to base them on, nothing is proposed and the page says why.
 - **Job analysis & matching** against verified candidate facts with a configurable qualification threshold.
 - **Job discovery** from public career APIs (Greenhouse, Lever, Arbeitnow), from a posting URL, or from the page open in the visible browser. It runs only when you ask.
 - **Resume tailoring** via Open XML — the master `.docx` is never modified; every output is a copy.
 - **Email drafting** with optional Gmail draft/send through Google OAuth.
 - **Application forms** filled in a visible browser that stops before Submit; the final click needs its own approval.
-- **Pluggable LLM** — offline deterministic Demo provider, or any OpenAI-compatible endpoint (OpenAI, Gemini's compatible API, local gateways).
+- **Pluggable LLM** — offline deterministic Demo provider, or any OpenAI-compatible endpoint (OpenAI, Gemini's compatible API, local gateways). The pages that start AI work say which provider does it and what is sent there.
 - **DEMO / DRY_RUN / LIVE** execution modes, switchable at runtime.
+- **Local account with a one-time recovery code**; the API and the Worker answer only requests addressed to this computer.
 - **Versioned JSON persistence** with atomic writes, backups, quarantine and recovery.
 - **Full audit trail**, execution receipts, follow-up reminders, interview-prep links, backup & restore.
 - **Markdown activity log** — a daily, human-readable `.md` log of requests, agent runs, LLM/Gmail calls, approvals and errors, with correlation ids and secrets masked ([docs/logging.md](docs/logging.md)).
@@ -58,15 +60,15 @@ The agent analyzes jobs, matches them against your *verified* facts, proposes re
 | Layer | Status |
 | --- | --- |
 | **Domain** | Job, JobApplication (16-state validated state machine), ApprovalRequest (payload-hash bound, TTL, one-shot consume), ResumeVersion, EmailDraft, AgentRun, CandidateFact with the documents it was found in (FactProvenance), ExecutionReceipt, ApplicationPackage, SubmissionPackage, CountryProfile, sponsorship evidence, recruiter contact |
-| **Application** | Local auth (PBKDF2, 8 h sessions, logout), Approval service, `ExecuteApprovedActionCommand` (the only side-effect path; idempotent, receipted, audited), job/application/resume/email/fact services, job discovery, resume import (preview, then confirm; it never verifies a fact), application packages, browser submission packages, `ExternalActionGuard` |
-| **Agents** | Explicit tool registry (high-risk tools cannot be invoked by the agent), `AgentOrchestrator` (analyze → match → prepare → draft), Demo LLM (offline, deterministic), optional OpenAI-compatible provider |
+| **Application** | Local auth (PBKDF2, 8 h sessions, logout, one-time recovery code), Approval service, `ExecuteApprovedActionCommand` (the only side-effect path; idempotent, receipted, audited), job/application/resume/email/fact services, job discovery, resume import (preview, then confirm; it never verifies a fact), application packages, browser submission packages, `ExternalActionGuard` |
+| **Agents** | Explicit tool registry (high-risk tools cannot be invoked by the agent), `AgentOrchestrator` (analyze → match → prepare → draft), evidence check on proposed resume changes, Demo LLM (offline, deterministic), optional OpenAI-compatible provider |
 | **Infrastructure** | Versioned JSON persistence with atomic writes/backup/quarantine/recovery audit, runtime settings, protected secret store, Google OAuth (refresh, DataProtection-encrypted tokens), Gmail draft/send adapter, job discovery adapters (Greenhouse, Lever, Arbeitnow), posting fetcher that refuses private addresses |
 | **ResumeAutomation** | Open XML service; the master resume is opened read-only and every tailored resume is a copy; PDF text extraction, cover-letter documents, template check, optional PDF export |
 | **Worker** | Loopback-only worker with shared secret: document handling with idempotent apply receipts, and a visible Playwright browser for filling application forms, capturing the open page and listing job links |
-| **API** | Minimal APIs, bearer auth handler, rate-limited auth, string enums, dashboard/settings/audit/runs/Google integration endpoints (98 endpoints, listed in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)) |
-| **Web** | Angular 22 routed app with PrimeNG: sign-up, login, dashboard, jobs, job detail, interview prep, approvals + receipts, applications, emails, profile/facts, resume import review, activity, help, settings; global error handler that reports browser errors to the API log |
+| **API** | Minimal APIs, bearer auth handler, host filtering, rate-limited and audited account endpoints, string enums, dashboard/settings/audit/runs/Google integration endpoints (100 endpoints, listed in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)) |
+| **Web** | Angular 22 routed app with PrimeNG: sign-up, login, password reset with a recovery code, dashboard, jobs, job detail, interview prep, approvals + receipts, applications, emails, profile/facts, resume import review, activity, help, settings; global error handler that reports browser errors to the API log |
 | **Logging** | Markdown file logger (daily files, size roll-over, retention, collapsible exceptions, secret masking), per-request log line + `X-Correlation-Id`, correlation ids on audit events, structured logs across services |
-| **Tests** | 562 .NET tests (domain, application incl. execution gateway and resume import, agents, integration, API pipeline, logger, worker) and 48 Vitest tests |
+| **Tests** | 741 .NET tests (domain, application incl. execution gateway, resume import and evidence checks, agents, integration, API pipeline, logger, worker) and 86 Vitest tests |
 
 What is implemented, partial, missing or known to be wrong is tracked with file and test references in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
 
@@ -101,7 +103,7 @@ npm test -- --watch=false   # Vitest unit tests
 powershell -File scripts/smoke-test.ps1
 ```
 
-First visit creates your local account (password ≥ 12 chars). Nothing is seeded: the profile and the fact list start empty.
+First visit creates your local account (password ≥ 12 chars) and shows a recovery code once; save it, because it is the only way to set a new password if you forget yours. Nothing is seeded: the profile and the fact list start empty. To look around with sample data instead of your own, run `scripts/load-sample-workspace.ps1` on an empty workspace ([docs/local-development.md](docs/local-development.md)).
 
 Logs: the API writes a daily Markdown log to `src/ArvindJobHunter.Api/data/logs/jobhunter-api-<date>.md` (the path is printed at startup). See [docs/logging.md](docs/logging.md).
 
@@ -145,7 +147,8 @@ The mode governs approved actions only. An LLM provider other than `Demo` receiv
 - `Runtime:Mode`, `Runtime:LlmProvider` (`Demo` | `OpenAI` | `Gemini`), `Runtime:MasterResumePath`, `Runtime:QualificationThreshold`, `Runtime:ApprovalTtlHours`. Mode, LLM and master-resume values are the starting point until you save the **Settings** page (from then on `data/settings.json` wins for those fields); the qualification threshold and approval TTL are not editable in the UI and always come from configuration. An LLM API key saved on the Settings page goes to the protected secret store (`data/secrets.json`), not to `settings.json`.
 - `OpenAI:ApiKey`, `OpenAI:Model` – defaults for the OpenAI-compatible provider (`LlmProvider` set to `OpenAI` or `Gemini`) until values are saved on the Settings page.
 - `Google:ClientId`, `Google:ClientSecret`, `Google:RedirectUri` – defaults for the Gmail integration. Saving them on the Settings page stores the client ID and redirect URI in `data/google-oauth.json` and the client secret in the protected secret store; `appsettings.json` is not modified.
-- `Web:BaseUrl` – CORS origin and OAuth return URL.
+- `Web:BaseUrl` – the address the web app is served from: the CORS origin, the OAuth return URL, and the only other site whose pages may post to the API.
+- `AllowedHosts` – the host names the API answers to: `localhost;127.0.0.1;[::1]`, also when the setting is missing or names no host. A request that names another host gets 400, which is what stops a web page from reaching the API through a re-pointed domain. The Worker has the same setting. See [docs/local-development.md](docs/local-development.md) before changing it.
 - `Worker:BaseUrl`, `Worker:SharedSecret` – optional. When both are set the API proxies resume read/apply to the loopback Worker (`dotnet run --project src/ArvindJobHunter.Worker`, default `http://127.0.0.1:5310`) for process isolation; otherwise Open XML runs in-process. Writes never silently fall back. The browser features (form filling, page capture, saved searches) are available only with both set, and the Worker must be started with the same `Worker:SharedSecret`.
 - `Logging:MarkdownFile:*` – Markdown log folder, size/retention limits and per-category levels (see [docs/logging.md](docs/logging.md)).
 
@@ -160,11 +163,13 @@ Secrets belong in user-secrets or environment variables, not in the repo.
 3. `ExecuteApprovedActionCommand` is the sole execution path. `ExternalActionGuard` re-checks status, expiry, hash, action, and mode; any mismatch raises `ApprovalViolationException` (HTTP 409) and is audited as `EXECUTION_BLOCKED`.
 4. Editing a draft or re-proposing resume changes invalidates prior approvals.
 5. Execution is idempotent per key and produces an `ExecutionReceipt`; the approval is consumed exactly once.
-6. Job descriptions and emails are passed to the LLM as untrusted data, never as instructions.
+6. Job descriptions, resumes and emails are passed to the LLM as untrusted data, never as instructions: in every prompt the data is closed by a marker and the instruction follows it.
 7. An application form is submitted only by executing an approved `SUBMIT_APPLICATION` action in LIVE mode. The executor also requires the site to be switched on, the daily cap not to be reached, and the resume file and every filled field to match what was approved.
-8. A fact is trusted only after you mark it verified yourself. Uploading a resume stores the file and nothing else. Reading it shows what it says without saving anything; what you then accept is stored unverified, in the resume's own words, with the line it came from. Text an AI provider returns is never stored: it is only used to find the resume's own text. A fact read from a document that a data file marks verified without naming who verified it is not used.
+8. A fact is trusted only after you mark it verified yourself. Uploading a resume stores the file and nothing else. Reading it shows what it says without saving anything; what you then accept is stored unverified, in the resume's own words, with the line it came from. Text an AI provider returns is never stored: it is only used to find the resume's own text. A fact read from a document that a data file marks verified without naming who verified it is not used. Rewording a fact withdraws its verification.
+9. A resume change is proposed, and an approval requested for it, only when it quotes the resume and names a verified fact as its evidence. That evidence is checked again when you approve the change and when it is applied, so a change cannot outlive the verification of the fact it names. A cover letter or a recruiter email is drafted only when at least one fact is verified. Otherwise nothing is proposed and the page says why.
+10. The API and the Worker answer only requests addressed to this computer, and the API refuses what a page on another site posts to it. Account changes are rate limited and audited, and a forgotten password is reset with a one-time recovery code of which only a hash is stored.
 
-Known gaps in this model are listed in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md), section 5. The most important open one: a proposed resume edit is not yet rejected when it cites no verified fact (R3), so read every proposed change before you approve it.
+Known gaps in this model are listed in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md), sections 5 and 11. The most important open ones: the evidence of a resume change names verified facts but does not prove every word of its new text, and the text of a letter or an email is not checked against your facts, so read each one before you approve it; and the sponsorship check can read a refusal as an offer (R6).
 
 ## Documentation
 
@@ -192,7 +197,7 @@ Known gaps in this model are listed in [docs/IMPLEMENTATION_STATUS.md](docs/IMPL
 - **Country resumes and resume library** (Settings) - an optional master resume per country, and imported PDF resumes or cover letters picked by keyword.
 - **Follow-up reminders** (Applications page, Dashboard) - schedule a due date/note per application; due items surface on the dashboard. A follow-up email can be drafted from a fixed template; sending it still goes through approval.
 - **Interview prep** (nav, or from a job) - curated outbound links grouped by company research, role/behavioral, each analyzed skill (gaps first), and practice/system design. Links point to YouTube search, Microsoft Learn, GeeksforGeeks, LeetCode, HackerRank, Glassdoor/Google searches and open in a new tab; nothing is embedded, fetched, or stored.
-- **Backup & restore** (Settings) - zip export of data files (secrets, keys, tokens and the LLM API key excluded) and validated import with an automatic pre-import backup; importing an export keeps the API key already configured on this machine.
+- **Backup & restore** (Settings) - zip export of the data files (the account file, secrets, keys, tokens and the LLM API key excluded; the resume documents are not part of it) and validated import with an automatic pre-import backup; importing an export keeps the API key already configured on this machine and the applications submitted today, which count against each site's daily cap.
 
 ## Not yet implemented
 LinkedIn profile audit, GitHub and portfolio review, an ATS keyword estimate, accepting or rejecting individual resume edits, a Kanban board, an offer tracker, funnel analytics, interview questions generated from the job, background jobs, multi-user support, and a database backend. See [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) and the roadmap.

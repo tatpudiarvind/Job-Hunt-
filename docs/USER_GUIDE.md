@@ -32,9 +32,11 @@ Other commands: `.\jobhunter.ps1 stop`, `.\jobhunter.ps1 restart`, `.\jobhunter.
 
 ## 3. Create your account
 
-1. The first time, you are sent to **Sign up**. Choose a username and a strong password.
-2. Sign in. Your data is stored locally on this machine, in the app's data folder. It leaves the machine only through a feature you use: an AI provider other than Demo receives job and resume text, Gmail receives the emails you approve, and a job site receives the application you approve.
-3. To change your password, use **Forgot password** on the sign-in page. It asks for your current password; a forgotten password cannot be recovered yet.
+1. The first time, you are sent to **Sign up**. Choose a username and a password of at least 12 characters.
+2. The app then shows a **recovery code**, once. Save it somewhere safe, away from this computer: it is the only way to set a new password if you forget the one you have. Tick **I have saved the code somewhere safe** to continue. The app keeps only a hash of the code and cannot show it again.
+3. Your data is stored locally on this machine, in the app's data folder. It leaves the machine only through a feature you use: an AI provider other than Demo receives job and resume text, Gmail receives the emails you approve, and a job site receives the application you approve.
+4. To change your password, or when you have forgotten it, use **Forgot password** on the sign-in page. Enter your username, a new password, and either your current password or the recovery code. A recovery code works once: after you have used it, the page shows the next one. Changing the password signs out every open session.
+5. To replace the recovery code while you are signed in, use **Account recovery** in **Settings**. It asks for your password, and the earlier code stops working. An account created by an earlier version has no code until you create one there or change the password.
 
 ## 4. Set up the app (Settings)
 
@@ -42,12 +44,13 @@ Open **Settings** from the menu and work through these cards:
 
 | Card | What to do |
 |---|---|
-| **Execution mode** | Start in **DEMO**. See the table below. |
+| **Execution mode & AI** | Start in **DEMO**. See the table below. The same card selects the AI provider and says, under the modes, who analyses your jobs and what is sent there. With the built-in Demo provider nothing is sent. |
 | **Job search preferences** | Target countries and roles, work mode, salary expectation, work authorisation and your LinkedIn profile URL. Click **Save job preferences**. Job discovery always looks for postings that mention visa sponsorship; that cannot be switched off yet. |
 | **Master resume** | Click **Upload resume** and choose your `.docx` or `.pdf`. All tailored resumes are based on this file. The upload only stores the file: your profile and facts do not change. To add facts from it, follow the link shown after the upload, or use **Add facts from resume** on the Profile page (section 5). |
 | **Google** | *(Optional)* Click **Connect Google** to send emails through Gmail. See [GOOGLE_OAUTH_CONFIGURATION_GUIDE.md](GOOGLE_OAUTH_CONFIGURATION_GUIDE.md). |
 | **Browser auto-apply sites** | *(Optional)* Turn sites on or off and set a daily limit for each. Click **Save sites**. |
-| **Backup & restore** | Click **Download export** now and then to keep a copy of your data. The export does not yet include your job search preferences or browser submissions. |
+| **Backup & restore** | Click **Download export** now and then to keep a copy of your data. The export is a .zip of your data files, your job search preferences and browser applications included. It holds no secret: no password or recovery code, no API key, no Google token. It does not hold the resume documents themselves, so keep your own copy of those. After restoring on another computer you sign up, enter the keys and upload the master resume again. Restore only an export that you made yourself: a restore replaces your data with what the file says, and the app then treats it as yours. Two things on this computer are kept through a restore: the saved API key, and the applications you submitted today, so that the daily limit of each site still counts them. |
+| **Account recovery** | Create a new recovery code for your password (section 3). |
 
 **Execution modes**
 
@@ -55,9 +58,11 @@ Open **Settings** from the menu and work through these cards:
 |---|---|
 | **DEMO** | Nothing real happens. Use this to learn the app. |
 | **DRY_RUN** | Everything is checked and prepared, but nothing is sent or submitted. |
-| **LIVE** | Resume files are really written, emails are really sent and applications are really submitted. |
+| **LIVE** | Resume and cover-letter documents are really written, emails are really sent through Gmail and application forms are really submitted on the job site. |
 
 Stay in DEMO or DRY_RUN until you are comfortable with the flow.
+
+The mode decides only what executing an approved action does. It does not decide who analyses your jobs and writes the proposals: that is the AI provider on the same card, and a provider other than Demo receives job and resume text in every mode, DEMO included. The note under the modes, and the same note on the Jobs pages, says what is sent.
 
 ## 5. Build your profile
 
@@ -66,7 +71,7 @@ Open **Profile**. The app only uses facts that are marked **verified** for match
 ### Add facts from your resume
 
 1. Upload your master resume in **Settings**, then open **Profile** and click **Add facts from resume**.
-2. The page says who will read the resume. With the Demo provider it is read on your computer by built-in rules. With an AI provider, the resume text (up to 8,000 characters, contact details included) is sent to that provider. Click **Find facts in this resume** to start. Nothing is sent or read before you click.
+2. The page says who will read the resume. With the Demo provider it is read on your computer by built-in rules. With an AI provider, the resume text (up to 8,000 characters, contact details included) is sent to that provider. To keep it on your computer all the same, tick **Read it on this computer instead**: the built-in rules then read it and nothing is sent. They recognise fewer skills and less detail, so check what they find. Click **Find facts in this resume** to start. Nothing is sent or read before you click. If the AI provider was changed in another window after you opened the page, the page stops, shows where the resume would go now, and waits for you to click again. If the AI provider fails, the built-in rules read the resume instead, and the page says whether the text had already been sent.
 3. The app shows what it found. **Nothing has been saved at this point**, and nothing is ticked for you. Each item shows the line of the resume it was taken from.
    - **Profile**: name, current role and current company as the resume gives them, beside what your profile says now. Tick a field to use the resume's value.
    - **LinkedIn URL**: tick it to use the address written in the resume on application forms. An address you typed in Settings always takes priority.
@@ -82,7 +87,7 @@ Every fact is stored in the resume's own words. A skill is taken as it is spelle
 
 The page can show fewer items than you expect. The built-in rules read a resume by its headings, with an AI provider only text that is found in the resume is kept, and what the resume rules out is not read: a line with "no", "not" or "without" in it is kept whole or left out, and the lines under one such as "Not open to:" are skipped. Anything that is missing you can add yourself.
 
-If you later mark a fact unverified, a job that was matched on it is matched again the next time you prepare an application or draft a recruiter email for it. Until then the Jobs pages still show the earlier score.
+A job keeps the match it was given when it was analysed. When your verified skills change afterwards, because you marked a fact unverified or verified a new skill, the job is matched again the next time you prepare an application or draft a recruiter email for it. Until then the Jobs pages still show the earlier score.
 
 **If you used an earlier version.** Earlier versions marked every fact read from a resume as verified without asking. When this version first starts, it sets those facts back to unverified and keeps a copy of the earlier file under `backups/pre-fact-review-<time>` in the data folder. Facts you verified yourself, facts you typed in and your profile are not changed. The Dashboard and the Profile page tell you how many facts are waiting; matching and discovery use them again as you verify them.
 
@@ -90,6 +95,10 @@ If you later mark a fact unverified, a job that was matched on it is matched aga
 
 1. Under **Add a fact**, add your skills, jobs, education, certifications and so on, with where the fact comes from (for example "Resume, 2024"), and click **Add as unverified**.
 2. Click **Mark verified** on each fact you are happy with. Unverified facts are not used in resumes, matching or forms.
+
+### Correct a fact
+
+Click the pencil (**Edit wording**) on a fact, change its name or value and click **Save wording**. A reworded fact is no longer the one you verified, so it becomes unverified and is not used until you mark the new wording verified. Its type and its source stay as they were.
 
 The more verified facts you add, the better the matching and tailoring.
 
@@ -123,6 +132,19 @@ Then:
 3. On the **Resume & emails** tab, click **Preview resume** to check the tailored resume.
 4. Optionally click **Interview prep** to get links to study and practice resources for the role.
 
+The note under the buttons says who does this work. With the Demo provider it happens on your computer. With an AI provider, the note names it and says what each button sends: the posting and the names of your verified skills for the analysis, and also your name, the names of your verified facts and the text of your master resume when an application is prepared. A job that has not been analysed yet, or whose match is out of date, is analysed first when you prepare an application or draft an email, which sends its description as well.
+
+**What is proposed, and what is not.** Resume changes, cover letters and recruiter emails are written only from facts you verified.
+
+- A resume change is proposed only when it quotes your resume as it is written and names at least one verified fact as its evidence. A change that does neither is left out, and so is a second change to text that an earlier change already replaces. A note above the tabs says how many were left out and why.
+- When no fact is verified yet, no resume change and no cover letter are written, no approval is requested, and the note says so. Verify facts on the **Profile** page first.
+- When no master resume is on file, no resume change is proposed; the cover letter is still drafted. The same holds when the file is there but cannot be opened, and the note then says that.
+- To write to a recruiter, enter the address you found yourself and click **Draft email**. It needs at least one verified fact as well.
+
+The evidence shown with a change names the verified facts the change is based on. It does not prove every word of the new text, so read each change before you approve it.
+
+**Evidence has to stay verified.** If you mark a fact unverified, reword it or delete it after a change was proposed, the change has lost its evidence. The job page then marks that evidence "not verified now", and the change can no longer be approved or executed: the app says which fact is missing. Verify the fact again, or click **Prepare application** again to get changes that rest on what is verified now.
+
 ## 8. Approve and execute (the Approvals page)
 
 Anything that would leave your machine goes to **Approvals** first.
@@ -131,7 +153,7 @@ Anything that would leave your machine goes to **Approvals** first.
 2. Click **Approve** if it looks right, or **Reject** if not.
 3. Approved items move to **Ready to execute**. They still do nothing until you click **Execute**.
 
-If anything changes after you approve it (for example you edit an answer or the resume file changes), the approval no longer matches and you must approve again.
+If anything changes after you approve it (for example you edit an answer or the resume file changes), the approval no longer matches and you must approve again. Resume changes are also held back, at approval and at execution, while a fact they name as evidence is not verified (section 7).
 
 ## 9. Applying through the visible browser (optional)
 
@@ -200,6 +222,8 @@ Open **Applications** to see every application and its status (Applied, Recruite
 7. Mark it **Applied** on **Applications** and see the 7-day reminder appear.
 8. When you are comfortable, switch to **DRY_RUN**, then **LIVE**.
 
+**To look around before entering your own data**, load the sample workspace: sign up, leave the app in DEMO mode, and run `powershell -File scripts/load-sample-workspace.ps1` from the repository folder. It asks for the account you created, uploads the resume of a fictional "Sample Candidate", adds what that resume says as unverified facts and adds two sample jobs. The sample resume is read on your computer by the built-in rules, whatever AI provider is selected. Nothing in it is verified; verify the sample facts you want the demo to use. The script runs only on a workspace in which nothing has been entered yet (no profile, fact, resume, job or job search preference), and every sample fact and job is labelled as a sample. To start again with your own data, stop the app and remove the data folder.
+
 ## 14. Troubleshooting
 
 | Problem | What to try |
@@ -213,5 +237,13 @@ Open **Applications** to see every application and its status (Applied, Recruite
 | Emails are not sent | Connect Google in **Settings**, and make sure the app is in LIVE mode. |
 | "This preview is no longer available" or "The resume file changed after this preview was made" when adding facts from a resume | A preview is kept for two hours and is lost when the app restarts or the resume file is replaced. Click **Find facts in this resume** again. Nothing was saved. |
 | Matching or discovery finds less than before after an update | Resume facts that an earlier version marked verified by itself are unverified again. Open **Profile**, review them and mark the correct ones verified (section 5). |
+| "Nothing was prepared" after **Prepare application** | The note above the tabs gives the reason. Usually no fact is verified yet (verify facts on **Profile**), or no master resume is on file (upload one in **Settings**). |
+| "No verified facts" when drafting a recruiter email | An email is written only from verified facts. Verify at least one on **Profile**. |
+| "These resume changes cannot go ahead" when approving or executing | A fact the changes name as evidence is not verified any more: you marked it unverified, reworded it or deleted it, or an import or a restore changed it. Verify it again on **Profile**, or click **Prepare application** again (section 7). Changes that an earlier version of the app proposed can name evidence that is no fact at all; click **Prepare application** again for those. |
+| "The AI provider settings changed after this page was opened" when adding facts from a resume | The provider was changed in another window. The page now shows where the resume would be read. Check it and click **Find facts in this resume** again. |
+| The Base URL of an AI provider is refused | It must start with `https://` or `http://` and must not contain a user name, a password, a query (`?…`) or a fragment (`#…`). Enter the key in the **API key** field. |
+| I forgot my password | Use **Forgot password** with your recovery code (section 3). |
+| The API answers "400 Bad Request" with "Invalid Hostname" | The API answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]`. Open the app at http://localhost:4200. To serve it under another name on purpose, see `AllowedHosts` in [local-development.md](local-development.md). |
+| A job analysis fails with "answered with a redirect" | The AI provider's address in **Settings** points somewhere that forwards to another address. Nothing was sent there. If the address named in the message is the provider's, save it as the **Base URL**. |
 
 For more detail, see [STARTUP_GUIDE.md](STARTUP_GUIDE.md), [approval-engine.md](approval-engine.md) and [BROWSER_AUTO_APPLY.md](BROWSER_AUTO_APPLY.md).

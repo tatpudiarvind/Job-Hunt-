@@ -35,6 +35,10 @@ Expected local endpoints:
 
 The worker is optional unless the development scenario requires worker-based capabilities. The API uses it only when both `Worker:BaseUrl` and `Worker:SharedSecret` are configured, with the same secret on the Worker.
 
+Both hosts answer only requests whose `Host` header names this computer. `AllowedHosts` is `localhost;127.0.0.1;[::1]` in `src/ArvindJobHunter.Api/appsettings.json` and `src/ArvindJobHunter.Worker/appsettings.json`. A request that names any other host is answered with 400 before authentication runs. This is what stops a web page from reaching the API through a domain that is re-pointed at 127.0.0.1 (DNS rebinding). When the setting is missing or names no host, the same three names apply; the framework on its own would answer every host then. To reach the API under another name on purpose, add that name, for example with the environment variable `AllowedHosts=localhost;127.0.0.1;[::1];myhost`. `*`, `0.0.0.0` and `[::]` each stand for every host and switch the check off; the API and the Worker then log a warning at every start.
+
+The API also refuses, with 403, a request that is not a GET, HEAD or OPTIONS and whose `Origin` header names another site than the web app (`Web:BaseUrl`) or the API itself. A browser adds that header to what a page posts, so a page on another site cannot use up the limit on sign-in attempts. A script, `curl` or a test sends no `Origin` header and is not affected. If you serve the web app from another address, set `Web:BaseUrl` to it.
+
 If `dotnet build` stops with `NU1301`, a package source configured on your machine (not in this repository) could not be reached. Either fix that source, or run `dotnet restore ArvindJobHunter.slnx --ignore-failed-sources` followed by `dotnet build ArvindJobHunter.slnx --no-restore`.
 
 ---
@@ -74,6 +78,8 @@ The application currently uses JSON-based local persistence.
 
 Nothing is seeded: a fresh data directory has no account, profile, facts or jobs, and the app opens on the sign-up page. To start again from that state, stop the application, remove the data directory and start it again.
 
+Sample data is loaded only on request, by `scripts/load-sample-workspace.ps1`. Create the account in the app, keep DEMO mode, then run the script; it asks for the account, or takes `-Token`. It uploads the resume of a fictional "Sample Candidate", runs the same import preview and confirmation as the app, with the built-in rules whatever provider is selected, and adds two jobs. It refuses to run when the mode is not DEMO or when anything has been entered in the workspace: a profile, a fact, a master or country resume, a resume library entry, a job or a job search preference. It never verifies a fact. Sample facts carry the source `master-sample-resume.docx` and sample jobs the source `SAMPLE`. Use a data directory of its own for it and delete that directory afterwards.
+
 Related document:
 
 - `docs/json-storage.md`
@@ -90,7 +96,7 @@ The mode does not switch off other outbound requests. These happen in every mode
 
 - job discovery and import from a URL fetch public job pages and feeds
 - the visible browser opens the pages you ask it to
-- an LLM provider other than `Demo` receives job text, verified facts and resume text (see `docs/llm-provider.md`)
+- an LLM provider other than `Demo` receives job text, the names of verified facts and resume text (see `docs/llm-provider.md`)
 - connecting a Google account contacts Google
 
 Those are the backend's only outbound clients. The web page itself loads its fonts and icons from Google Fonts on every load.
@@ -117,13 +123,16 @@ powershell -File scripts/smoke-test.ps1
 With the API running, this script validates a representative end-to-end path including:
 
 - local account creation or login
+- on a fresh install: loading the sample workspace, then verifying the sample skills the way a user would
 - job creation
-- analyze and prepare workflow execution
+- analyze and prepare workflow execution, with the evidence of the proposed resume change
 - approval enforcement before execution
 - approval and execution behavior
 - idempotency checks
 - audit coverage
 - logout flow
+
+A resume change needs a master resume and verified facts, so on a data directory that has neither the script loads the sample workspace first. Every check stops the script with an error when it does not hold, so a run that ends with "smoke test passed" has proved each of them: 401 without a session and after signing out, 409 for an execution before the approval, evidence on every proposed change, the result of the execution, and the same receipt for a repeated key. It also stops when no resume change is proposed, because there is then no approval to test.
 
 The script signs up, or signs in as, a fixed test account and adds a job on every run. Point the API at a throw-away data directory first (`$env:Storage__DataDirectory`); against a data directory that already has a different account, the sign-in fails.
 

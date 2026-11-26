@@ -85,7 +85,7 @@ The workflow states in the code are:
 
 Workflow transitions are validated and audited. Any approval-sensitive change to payload, recipient, attachment, or generated content invalidates the prior approval and returns the flow to an approval-required state.
 
-A candidate fact has its own small lifecycle: it is created unverified, by hand or from a document, and it becomes verified only when the user marks it so. `CandidateFactService.SetVerificationAsync` is the single place that changes this, it is reached only from the verify and invalidate endpoints, and a test fails the build if other code tries. A fact is used only while `CandidateFact.IsTrusted()` holds: it is verified and, if it was read from a document, names the user who verified it. Every consumer reads facts through `CandidateFactService.ListVerifiedAsync`, which applies that test, so a fact that a data file marks verified without a user is not used. A job stores the skills it was matched on; before that match is used for a resume change, a cover letter or an email, the orchestrator checks it against the facts as they are now and matches the job again if a skill is no longer verified. A fact read from a document also records where it was found (`FactProvenance`). Resume import is two steps: a preview that reads the resume and saves nothing, and a confirmation that stores only what the user accepted, unverified. Text a model returns is never stored: it is only used to find the resume's own text, which is what is proposed.
+A candidate fact has its own small lifecycle: it is created unverified, by hand or from a document, and it becomes verified only when the user marks it so. Rewording a fact withdraws its verification, because the new wording is not what was verified. `CandidateFactService.SetVerificationAsync` is the single place that changes this, it is reached only from the verify and invalidate endpoints, and a test fails the build if other code tries. A fact is used only while `CandidateFact.IsTrusted()` holds: it is verified and, if it was read from a document, names the user who verified it. Every consumer reads facts through `CandidateFactService.ListVerifiedAsync`, which applies that test, so a fact that a data file marks verified without a user is not used. A job stores the skills it was matched on; before that match is used for a resume change, a cover letter or an email, the orchestrator checks it against the facts as they are now and matches the job again if a skill is no longer verified or a skill was verified since. A resume change stores the names of the facts it rests on; they are checked again when the change is approved and when it is applied (`ResumeEvidenceCheck`), so it cannot go ahead after one of them lost its verification. A fact read from a document also records where it was found (`FactProvenance`). Resume import is two steps: a preview that reads the resume and saves nothing, and a confirmation that stores only what the user accepted, unverified. Text a model returns is never stored: it is only used to find the resume's own text, which is what is proposed.
 
 ---
 
@@ -166,17 +166,19 @@ This protects the source resume while preserving traceability over generated out
 
 Security expectations include:
 
-- authenticated access for the single local user
-- DTO and URL validation
+- authenticated access for the single local user, with a one-time recovery code for a forgotten password
+- host filtering: the API and the Worker answer only requests addressed to this computer (`localhost`, `127.0.0.1`, `[::1]`), which is what stops a web page from reaching them through a re-pointed domain
+- DTO and URL validation, including the address of the AI provider, whose redirects are not followed
 - upload type and size restrictions
-- rate limiting for sign-up, login and password reset
+- rate limiting for account setup, sign-up, login, password reset and recovery codes, and an audit event for each account change
 - secret redaction in logs
-- strict separation between untrusted external data and trusted instructions
+- strict separation between untrusted external data and trusted instructions: in every prompt the data is closed by a marker and the instruction follows it
+- generated resume changes are proposed only when they quote the resume and name a verified fact; letters and emails are written only when a fact is verified
 - approval and audit around externally impactful side effects
 
-Demo mode further reduces risk by preventing real external-provider actions.
+The execution mode decides what executing an approved action does. In DEMO and DRY_RUN nothing is written, sent or submitted. It does not decide who analyses jobs: an AI provider other than Demo is called in every mode, and the pages that start such work say what is sent.
 
-Known gaps against these expectations, such as host-header filtering, are listed in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md), section 5.
+Open gaps against these expectations are listed in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md), sections 5 and 11.
 
 ---
 

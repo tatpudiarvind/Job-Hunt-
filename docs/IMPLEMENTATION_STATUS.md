@@ -7,7 +7,7 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 | Baseline commit | `808da83` on `main` ("Arvind/analyze all jobs (#14)") |
 | Measured | 21–23 November 2026 on Windows 11, .NET SDK 10.0.402, Node 24.18.1, npm 11.16.0 |
 | Scope | 10 source projects, 7 test projects, the Angular app, scripts and docs |
-| Since the baseline | Phase 1, PR 1 (candidate facts and resume import trust) is implemented and described in [section 10](#10-phase-1-pr-1-candidate-facts-and-resume-import-trust). Sections 2 to 9 describe the baseline unless a line says otherwise. |
+| Since the baseline | Phase 1 is implemented, has been reviewed and verified (sections 10.5 and 11.6), and waits for approval; nothing of it is committed. It consists of PR 1, candidate facts and resume import trust ([section 10](#10-phase-1-pr-1-candidate-facts-and-resume-import-trust)), and the rest of the phase ([section 11](#11-phase-1-the-rest-of-the-phase)). [Section 12](#12-phase-2-file-level-plan) is the proposed plan for Phase 2; none of it is built. Sections 2 to 9 describe the baseline unless a line says otherwise. |
 
 **Reading the references.** Code paths are relative to `src/ArvindJobHunter.<Project>/`, so `Application/Features/JobService.cs` means `src/ArvindJobHunter.Application/Features/JobService.cs`. Tests are written `Suite · Class.Method`, where the suite is a project under `tests/` (`Api.Tests` is `tests/ArvindJobHunter.Api.Tests`). Line numbers (`L92`) refer to the baseline commit.
 
@@ -23,11 +23,11 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 1. **The baseline is green.** 312 .NET tests and 28 Vitest tests pass, and the full solution builds, including the Worker and the Angular app. The only build failure is caused by a NuGet feed configured on the development machine, not by the repository (section 2.2).
 2. **The approval-first kernel is implemented and well tested.** Approvals are bound to a payload hash, an action, a mode and an expiry. They are consumed once, and every execution goes through `ExecuteApprovedActionCommand` and `ExternalActionGuard`.
 3. **The trust gap named in the plan is real, and wider than one line.** CV import marks extracted facts verified, overwrites the profile, deletes earlier CV facts, and turns keywords found in the CV into verified preferences. A nine-line sample CV produced ten verified facts, two of them certifications the CV does not contain (section 6). **Closed by Phase 1, PR 1 (section 10).**
-4. **Generated resume text is not required to carry evidence.** On a fresh install with no verified facts, "Prepare application" proposed a resume change with an empty evidence list and the invented phrase "verified experience in modern .NET technologies", and requested approval for it (R3).
-5. **Job discovery and browser apply exist.** The README and roadmap said they did not. Discovery is hard-wired for a sponsorship-required search: sponsorship is always required, the 60% skill threshold is a constant, and the default Jobs list hides every job that does not mention sponsorship, including jobs the user adds by hand (R5). The sponsorship check itself can read a refusal as an offer (R6).
+4. **Generated resume text is not required to carry evidence.** On a fresh install with no verified facts, "Prepare application" proposed a resume change with an empty evidence list and the invented phrase "verified experience in modern .NET technologies", and requested approval for it (R3). **Closed by Phase 1 (section 11.1).**
+5. **Job discovery and browser apply exist.** The README and roadmap said they did not. Discovery is hard-wired for a sponsorship-required search: sponsorship is always required, the 60% skill threshold is a constant, and the default Jobs list hides every job that does not mention sponsorship, including jobs the user adds by hand (R5). The sponsorship check itself can read a refusal as an offer (R6). **Still so; it is the subject of Phase 2 (section 12).**
 6. **Missing entirely:** LinkedIn profile audit, GitHub and portfolio review, ATS keyword estimate, per-edit accept/reject, Kanban board, offer tracker, funnel analytics.
-7. **First-run seeding of the author's profile is already gone** and has a regression test. Some author-specific strings remain (R21).
-8. **Security has improved since the October review.** Secrets are in a protected store and password reset needs the current password. Still open: host filtering is off (R4), account setup is not rate limited and authentication changes are not audited (R12).
+7. **First-run seeding of the author's profile is already gone** and has a regression test. Some author-specific strings remain (R21). **Removed in Phase 1 (section 11.3).**
+8. **Security has improved since the October review.** Secrets are in a protected store and password reset needs the current password. Still open: host filtering is off (R4), account setup is not rate limited and authentication changes are not audited (R12). **All three closed by Phase 1 (section 11.4).**
 9. **There was no CI.** Phase 0 adds a workflow and a pull-request template (section 7).
 
 ## 2. Baseline
@@ -77,14 +77,14 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 
 ### 3.1 API endpoints
 
-96 endpoints in `Api/Endpoints/*.cs` and `Api/Program.cs` at the baseline. 87 require a session token; 9 are anonymous. The OpenAPI document is served in Development only. Phase 1, PR 1 adds two that require a token (98 in total), marked below.
+96 endpoints in `Api/Endpoints/*.cs` and `Api/Program.cs` at the baseline. 87 require a session token; 9 are anonymous. The OpenAPI document is served in Development only. Phase 1 adds four that require a token (100 in total), marked below.
 
 | Group | Count | Endpoints |
 |---|---|---|
-| `/api/auth` (anonymous) | 6 | `GET status`, `POST setup`, `POST signup`, `POST reset-password`, `POST login`, `POST logout`. `signup`, `reset-password` and `login` are limited to 10 requests a minute per address; `setup` is not. |
+| `/api/auth` | 7 | Anonymous: `GET status`, `POST setup`, `POST signup`, `POST reset-password`, `POST login`, `POST logout`. With a token: `POST recovery-code` (Phase 1). At the baseline `signup`, `reset-password` and `login` were limited to 10 requests a minute per address and `setup` was not; since Phase 1 `setup` and `recovery-code` are limited too. |
 | `/api/candidate-profile` | 2 | `GET`, `PUT` |
-| `/api/candidate-profile/facts` | 5 | `GET`, `POST`, `POST {id}/verify`, `POST {id}/invalidate`, `DELETE {id}` |
-| `/api/candidate-profile/import` (PR 1) | 2 | `POST preview`, `POST confirm` |
+| `/api/candidate-profile/facts` | 6 | `GET`, `POST`, `PUT {id}` (Phase 1), `POST {id}/verify`, `POST {id}/invalidate`, `DELETE {id}` |
+| `/api/candidate-profile/import` (Phase 1) | 2 | `POST preview` (`?builtInRulesOnly=true` reads the resume without the configured model), `POST confirm` |
 | `/api/jobs` | 15 | `GET` (`?all=true` for every job), `GET skill-demand`, `GET {id}`, `POST`, `POST import-preview`, `POST discover`, `POST {id}/analyze`, `POST {id}/prepare`, `POST {id}/recruiter-email`, `PUT {id}/recruiter-contact`, `GET {id}/interview-prep`, `PUT {id}/country`, `GET {id}/country-profile`, `POST {id}/dismiss`, `DELETE {id}` |
 | `/api/approvals` | 6 | `GET`, `GET {id}`, `POST {id}/approve`, `POST {id}/reject`, `POST {id}/execute`, `GET receipts` |
 | `/api/applications` | 11 | `GET`, `GET {id}`, `POST {id}/transition`, `GET {id}/review`, `GET {id}/packages`, `POST {id}/packages`, `GET statuses`, `GET follow-ups/due`, `PUT {id}/follow-up`, `DELETE {id}/follow-up`, `POST {id}/follow-up-email` |
@@ -134,18 +134,18 @@ All three are always registered (`Infrastructure/DependencyInjection.cs`). There
 
 ### 3.6 Data files
 
-Under the data directory: `account.json`, `candidate.json`, `candidate-facts.json`, `jobs.json`, `applications.json`, `approvals.json`, `receipts.json`, `resumes.json`, `emails.json`, `agent-runs.json`, `application-packages.json`, `submissions.json`, `audit.json`, `settings.json`, `job-search-preferences.json`, `google-oauth.json`, `google-token.json`, `secrets.json`, and the folders `keys/`, `logs/`, `resumes/` and `backups/`. `backups/` holds a `pre-import-<time>` folder for each data import and, since PR 1, a `pre-fact-review-<time>` folder with the facts file as it was before automatically verified facts were reset (section 10.4).
+Under the data directory: `account.json`, `candidate.json`, `candidate-facts.json`, `jobs.json`, `applications.json`, `approvals.json`, `receipts.json`, `resumes.json`, `emails.json`, `agent-runs.json`, `application-packages.json`, `submissions.json`, `audit.json`, `settings.json`, `job-search-preferences.json`, `google-oauth.json`, `google-token.json`, `secrets.json`, and the folders `keys/`, `logs/`, `resumes/` and `backups/`. `backups/` holds a `pre-import-<time>` folder for each data import and, since PR 1, a `pre-fact-review-<time>` folder with the facts file as it was before automatically verified facts were reset (section 10.4). Since Phase 1 `account.json` also holds the salt and hash of the recovery code, and an export holds every data file except the three that hold secrets: `account.json`, `google-token.json` and `secrets.json` (section 11.5).
 
 ## 4. Capability matrix
 
 ### 4.1 Candidate profile and evidence (plan 4.1)
 
-Status after Phase 1, PR 1. Rows marked PR 1 changed since the baseline; section 10 has the details.
+Status after Phase 1. Rows marked PR 1 or Phase 1 changed since the baseline; sections 10 and 11 have the details.
 
 | Capability | Status | Evidence | Gap |
 |---|---|---|---|
 | Profile: name, role, company | Implemented | `Application/Features/CandidateProfileService.cs`, `Api/Endpoints/CandidateProfileEndpoints.cs`. `Application.Tests · CandidateProfileServiceTests` | Timestamps are not persisted and `Version` is always empty (`Infrastructure/Persistence/CandidateProfileDocument.cs`). |
-| Manual facts: add, verify, revoke, delete, each audited | Implemented | `Domain/Entities/CandidateFact.cs`, `Application/Features/CandidateFactService.cs`, `Api/Endpoints/CandidateFactEndpoints.cs`. `Application.Tests · CandidateFactServiceTests` (PR 1), `Api.Tests · ApprovalFirstWorkflowTests.FullPipeline_RequiresApprovalBeforeExecution_AndIsIdempotent` | No edit, reject or merge. |
+| Manual facts: add, edit, verify, revoke, delete, each audited | Implemented | `Domain/Entities/CandidateFact.cs`, `Application/Features/CandidateFactService.cs`, `Api/Endpoints/CandidateFactEndpoints.cs`. `Application.Tests · CandidateFactServiceTests` (PR 1), `Api.Tests · ApprovalFirstWorkflowTests.FullPipeline_RequiresApprovalBeforeExecution_AndIsIdempotent`. Editing (Phase 1, section 11.2): `PUT facts/{id}` rewords a fact and withdraws its verification. `Domain.Tests · CandidateFactTests.Edit_*`, `Application.Tests · CandidateFactServiceTests.EditAsync_*`, `Api.Tests · CandidateFactEditApiTests` | No reject or merge. Two facts can have the same type and name. |
 | Only verified facts reach matching, discovery, tailoring and form answers | Implemented | `CandidateFactService.ListVerifiedAsync` is the only source used by `Agents/AgentOrchestrator.cs`, `JobDiscoveryService.cs` and `ApplicationSubmissionService.cs`. PR 1: it returns only facts for which `CandidateFact.IsTrusted()` holds, so a document fact that a file marks verified without naming a user is left out as well (`Application.Tests · CandidateFactServiceTests.ADocumentFactMarkedVerifiedWithoutAUser_IsNotUsed_WhetherOrNotTheMigrationHasRun`). `Api.Tests · ResumeImportApiTests.ImportedFacts_StayOutOfMatchingDiscoveryAndFormAnswers_UntilTheUserVerifiesThem`; `Application.Tests · FactVerificationGuardTests` fails the build if any code outside `CandidateFactService` verifies a fact. | |
 | CV import from DOCX and PDF | Implemented (PR 1; was **Risky**) | `Application/Features/ResumeAnalysisService.cs` (`PreviewAsync`, `ConfirmAsync`), `ResumeTextExtractor.cs`, `ResumeEvidenceLocator.cs`, `Api/Endpoints/ResumeImportEndpoints.cs`. `Application.Tests · ResumeAnalysisServiceTests`, `ResumeTextExtractorTests`, `ResumeEvidenceLocatorTests`; `Api.Tests · ResumeImportApiTests` (Word and PDF) | A PDF is read as text lines, so a resume laid out in columns can give lines in an odd order and coarser proposals. A proposed item cannot be edited before it is accepted. |
 | Provenance for each fact | Implemented (PR 1; was Partial) | `Domain/Entities/FactProvenance.cs`; `CandidateFact.Provenance` keeps the last 10 source documents. `Domain.Tests · CandidateFactTests` | Facts typed in by hand and facts imported by earlier versions have none. |
@@ -153,7 +153,7 @@ Status after Phase 1, PR 1. Rows marked PR 1 changed since the baseline; section
 | Review of facts imported by earlier versions | Implemented (PR 1) | `Application/Features/AutoVerifiedFactMigration.cs`. `Application.Tests · AutoVerifiedFactMigrationTests`, `IntegrationTests · CandidateFactStoreCompatibilityTests`, `Api.Tests · ResumeImportApiTests.Start_PutsFactsVerifiedWithoutTheUserBackToUnverified_AndLeavesEverythingElseAlone` and `WhenTheStoredFactsCannotBeTidiedUp_TheApplicationStillStarts_AndUsesNoFactTheUserDidNotVerify` | Decision D1 was applied as recommended; confirm it. |
 | LinkedIn content as a profile source | Missing | Only a profile URL is stored (`JobSearchPreferences.LinkedInProfileUrl`); it is used as a form answer. Since PR 1, a URL found in the CV is stored only when the user accepts it in the import review. | |
 | GitHub and portfolio as a profile source | Missing | | |
-| Neutral first run | Implemented | No seeding code. `Api.Tests · ApprovalFirstWorkflowTests.FirstRun_StartsWithoutProfileOrVerifiedFacts` | Author-specific strings remain (R21). |
+| Neutral first run | Implemented | No seeding code. `Api.Tests · ApprovalFirstWorkflowTests.FirstRun_StartsWithoutProfileOrVerifiedFacts`. Phase 1 (section 11.3): the author's name, employer and LinkedIn address are gone from tests, scripts and docs, and sample data exists only as `scripts/load-sample-workspace.ps1`, which the user runs. | No button in the app loads the sample workspace (decision D3). |
 
 ### 4.2 Job discovery (plan 4.2)
 
@@ -191,10 +191,10 @@ Both are **Missing**. There is no code that reads, scores or rewrites LinkedIn p
 | Capability | Status | Evidence | Gap |
 |---|---|---|---|
 | Master resume is read-only; tailored output is a copy | Implemented | `ResumeAutomation/Word/OpenXmlResumeDocumentService.cs`, `ExecuteApprovedActionCommand.ApplyResumeAsync`. `IntegrationTests · OpenXmlResumeDocumentServiceTests`, `Application.Tests · ExecuteApprovedActionCommandTests.Live_WithAnExistingMaster_WritesTheTailoredCopy` | |
-| Proposed edits linked to evidence | **Risky** | `Tools.cs` `CustomizeResumeTool` (L79–L98) | Edits with no evidence are accepted (R3). |
+| Proposed edits linked to evidence | Implemented (Phase 1; was **Risky**) | `Agents/Tools/Tools.cs` `CustomizeResumeTool`: a change is kept only when it quotes a paragraph of the resume and its evidence names a verified fact; `Agents/AgentOrchestrator.cs`: no resume version and no approval without a surviving change; `Application/Features/ResumeEvidenceCheck.cs`: the evidence is checked again when approval is requested, when the user approves and when the change is applied, so a change whose fact was withdrawn since cannot go ahead. `Agents.Tests · EvidenceGuardTests`, `Application.Tests · ResumeEvidenceCheckTests`, `ExecuteApprovedActionCommandTests.ApprovedResumeChanges_AreNotApplied_OnceTheFactTheyNameAsEvidenceIsNoLongerVerified`, `Api.Tests · GeneratedContentEvidenceApiTests` (section 11.1) | The evidence names a fact; the new text is not checked against it claim by claim (Phase 4). |
 | Accept or reject each edit | Missing | The approval covers the whole version. | |
 | Before and after preview | Partial | Per-change before and after on the job page; text preview of the tailored copy with a template check (`ResumeService.PreviewAsync`). `IntegrationTests · OpenXmlTemplateFidelityCheckerTests` | No side-by-side document comparison. |
-| Cover letter from verified facts | Partial | `Tools.cs` `GenerateCoverLetterTool` (L108) sends up to 40 verified fact names. | The output is not checked against the facts. |
+| Cover letter from verified facts | Partial | `Tools.cs` `GenerateCoverLetterTool` lists the type and name of up to 40 verified facts. Phase 1: without a verified fact no letter and no recruiter email is written (`Agents.Tests · EvidenceGuardTests.ALetterOrAnEmail_IsNotWritten_AndNoModelIsAsked_WhenNoFactIsVerified`). | The output is not checked against the facts. |
 | Cover letter as a document, approval-gated | Implemented | `GENERATE_COVER_LETTER` in `ExecuteApprovedActionCommand`. `IntegrationTests · CoverLetterWriterTests` | |
 | ATS keyword estimate | Missing | | |
 | Country conventions | Partial | `Domain/Entities/CountryProfile.cs` (11 countries), `CountryResumeAdvisor.cs`. `Domain.Tests · CountryProfileTests`, `CountryResumeAdvisorTests` | Built in, not configurable, and prescriptive about photo, date of birth and nationality. |
@@ -232,21 +232,21 @@ Both are **Missing**. There is no code that reads, scores or rewrites LinkedIn p
 
 | Capability | Status | Evidence | Gap |
 |---|---|---|---|
-| Approvals: payload hash, expiry, single use, mode binding, invalidation on change | Implemented | `Domain/Entities/ApprovalRequest.cs`, `ApprovalService.cs`, `ExternalActionGuard.cs`, `ExecuteApprovedActionCommand.cs`. `Domain.Tests · ApprovalRequestTests`, `Application.Tests · ExternalActionGuardTests`, `ExecuteApprovedActionCommandTests` | Expiry and supersede are logged but not audited. |
+| Approvals: payload hash, expiry, single use, mode binding, invalidation on change | Implemented | `Domain/Entities/ApprovalRequest.cs`, `ApprovalService.cs`, `ExternalActionGuard.cs`, `ExecuteApprovedActionCommand.cs`. `Domain.Tests · ApprovalRequestTests`, `Application.Tests · ExternalActionGuardTests`, `ExecuteApprovedActionCommandTests`. Phase 1: resume changes are approved and applied only while their evidence is verified (section 11.1). | Expiry and supersede are logged but not audited. |
 | Agents can only propose | Implemented | `Agents/Tools/ToolFramework.cs` `ToolRegistry.Get`. `Agents.Tests · DemoLlmProviderTests.HighRiskTools_CannotBeResolvedByAgents` | |
 | DEMO, DRY_RUN and LIVE modes | Implemented | `Application.Tests · ExecuteApprovedActionCommandTests.DryRun_RecordsTheApproval_WithoutWritingADocument`, `ExternalActionGuardTests.Blocks_ModeMismatch_DemoApprovalCannotRunLive` | |
-| Local account and sessions | Partial | `Application/Features/LocalAuthenticationService.cs`: PBKDF2-SHA512 with 210,000 iterations, 8-hour sessions in memory. `Api.Tests · ApprovalFirstWorkflowTests.ResetPassword_WithWrongCurrentPassword_IsRejected` | R12. |
-| Host header filtering | **Risky** | `Api/appsettings.json` L48 | R4. |
-| Server-side request forgery protection for URL import | Implemented | `HttpJobPostingFetcher.cs` (`IsPublicAddress` L97, `ConnectToPublicAddressAsync` L127, 2 MB limit). `IntegrationTests · HttpJobPostingFetcherTests` | |
-| Secrets at rest and in logs | Implemented | `Infrastructure/Persistence/DataProtectionSecretStore.cs`, `JsonRuntimeSettingsProvider.cs`, `Infrastructure/Google/JsonGoogleOAuthSettingsProvider.cs`, `Logging/LogRedactor.cs`. `Api.Tests · ApprovalFirstWorkflowTests.GoogleOAuthSettings_DoNotReturnOrPersistTheClientSecretInPlainText`, `IntegrationTests · JsonRuntimeSettingsProviderTests` | |
+| Local account and sessions | Implemented (Phase 1; was Partial) | `Application/Features/LocalAuthenticationService.cs`: PBKDF2-SHA512 with 210,000 iterations, 8-hour sessions in memory, a one-time recovery code stored as a hash, a reset by current password or by code, every account change audited and rate limited (`Api/Endpoints/AuthEndpoints.cs`). What a page on another site posts is refused before it is counted (`Api/Auth/OwnWebAppOnly.cs`). `Application.Tests · LocalAccountRecoveryTests`, `Api.Tests · AccountAndHostHardeningApiTests`, `ApprovalFirstWorkflowTests.ResetPassword_WithWrongCurrentPassword_IsRejected` (section 11.4) | Sessions end when the API restarts. Response time differs for an unknown user name (R28). |
+| Host header filtering | Implemented (Phase 1; was **Risky**) | `AllowedHosts` is `localhost;127.0.0.1;[::1]` in `Api/appsettings.json` and `Worker/appsettings.json`, and the same three names stand in when the setting is missing or names no host (`Api/Program.cs`, `Worker/Program.cs`). `Api.Tests · AccountAndHostHardeningApiTests.ARequestThatNamesAnotherHost_IsRefused_BeforeItReachesAnEndpoint`, `WithoutAnyAllowedHost_OnlyThisComputerIsAnswered`, `Worker.Tests · WorkerHostTests` | `*`, `0.0.0.0` and `[::]` can still be configured; the API and the Worker warn at every start. |
+| Server-side request forgery protection for URL import | Implemented | `HttpJobPostingFetcher.cs` (`IsPublicAddress` L97, `ConnectToPublicAddressAsync` L127, 2 MB limit). `IntegrationTests · HttpJobPostingFetcherTests` | The discovery adapters do not have it; they call fixed hosts (section 11.5). |
+| Secrets at rest and in logs | Implemented | `Infrastructure/Persistence/DataProtectionSecretStore.cs`, `JsonRuntimeSettingsProvider.cs`, `Infrastructure/Google/JsonGoogleOAuthSettingsProvider.cs`, `Logging/LogRedactor.cs`. `Api.Tests · ApprovalFirstWorkflowTests.GoogleOAuthSettings_DoNotReturnOrPersistTheClientSecretInPlainText`, `IntegrationTests · JsonRuntimeSettingsProviderTests`. Phase 1: the redactor also masks a recovery code and a current password (`Logging.Tests · MarkdownLogFormatterTests`). | |
 | JSON storage: versioned envelope, atomic replace, backup, quarantine | Implemented | `Infrastructure/Persistence/JsonFileStore.cs`. `IntegrationTests · JsonFileStoreTests`, `JsonFileStoreRecoveryTests` | No migration mechanism. `audit.json` grows without limit (R22). |
-| Backup and restore | Partial | `Infrastructure/Persistence/DataPortabilityService.cs`. `IntegrationTests · DataPortabilityServiceTests` | Two data files are left out (R15). |
-| Logging and correlation ids | Implemented | `src/ArvindJobHunter.Logging`. `Logging.Tests` (42 tests) | |
-| LLM providers: offline Demo and any OpenAI-compatible endpoint | Partial | `Agents/Llm/*`. `Agents.Tests · DemoLlmProviderTests` | No retries, no schema-validated output, no prompt versions, no token or cost record on the run. |
-| Untrusted content in prompts | Partial | `Tools.cs` `Prompts.Guardrail`; matched skills are filtered against verified facts. PR 1: resume import uses a model's answer only to find text in the resume and proposes that text (`ResumeEvidenceLocator.cs`), so nothing a model writes can be stored. | Free text returned by the model for resume edits and letters is not validated. |
-| Personal data sent to the LLM | Partial | `ResumeAnalysisService.cs` (`ExtractWithModelAsync`), `Tools.cs` L87–L90 | R14. Since PR 1 nothing is sent on upload; the import page names the provider before the user starts the read. |
+| Backup and restore | Implemented (Phase 1; was Partial) | `Infrastructure/Persistence/DataPortabilityService.cs` exports every data file except the three that hold secrets. An import keeps the API key saved on this computer and the applications submitted today. `IntegrationTests · DataPortabilityServiceTests`, `Api.Tests · DataHandlingApiTests.ABackup_HoldsEveryDataFileAndNoSecret_AndBringsBackTheSearchPreferencesAndTheBrowserApplications` (section 11.5) | The documents under `resumes/` are not part of it. A restore trusts its archive (R27). |
+| Logging and correlation ids | Implemented | `src/ArvindJobHunter.Logging`. `Logging.Tests` | |
+| LLM providers: offline Demo and any OpenAI-compatible endpoint | Partial | `Agents/Llm/*`. `Agents.Tests · DemoLlmProviderTests`. Phase 1: the provider's address must be a web address without credentials, query or fragment, and its redirects are not followed (`Agents/Llm/LlmEndpoint.cs`; `Agents.Tests · LlmEndpointTests`, `Api.Tests · DataHandlingApiTests`). | No retries, no schema-validated output, no prompt versions, no token or cost record on the run. |
+| Untrusted content in prompts | Partial | `Tools.cs` `Prompts`: every prompt closes its data with `### END_OF_DATA` before the instruction, and text from outside cannot open a section or close the data (Phase 1; `Agents.Tests · EvidenceGuardTests.TextFromOutside_CanNeitherOpenASectionNorEndTheData`). Matched skills are filtered against verified facts. PR 1: resume import uses a model's answer only to find text in the resume and proposes that text (`ResumeEvidenceLocator.cs`), so nothing a model writes can be stored. | The text of a letter, an email or a resume change is not checked claim by claim. |
+| Personal data sent to the LLM | Implemented (Phase 1; was Partial) | The Jobs pages and Settings say which provider does the work and what each action sends (`Web/src/app/shared/llm-notice.component.ts`); the import page names the provider before the read and offers to read the resume on this computer instead (`ResumeAnalysisService.PreviewAsync(…, builtInRulesOnly)`); the audit trail says who read a resume and whether its text was sent. `Api.Tests · DataHandlingApiTests.AResumeReadOnThisComputer_IsNotSentToTheConfiguredModel_AndTheAuditTrailSaysWhoReadIt`, `AResumeSentToAModelThatGaveNoUsableAnswer_IsNotRecordedAsReadOnThisComputerOnly`, Vitest specs for the notice and the import page (section 11.5) | Contact details in the resume text are not masked before it is sent. |
 | API conventions | Partial | Authentication on all but 9 endpoints; OpenAPI in Development | Three error shapes; data annotations on contracts are not enforced; several endpoints return domain records. |
-| Deterministic time | Missing | Only the logger and, since PR 1, the import preview store (`ResumeImportPreviewStore.cs`) use `TimeProvider`. | |
+| Deterministic time | Missing | Only the logger, the import preview store (`ResumeImportPreviewStore.cs`, PR 1) and the data import (`DataPortabilityService.cs`, Phase 1) use `TimeProvider`. | |
 | Health and diagnostics | Partial | `GET /health` returns a fixed payload. | No dependency checks. |
 | CI | Added in Phase 0 | `.github/workflows/ci.yml` | `main` is a protected branch on GitHub. No workflow existed, so no check could be required; make the new ones required once they have run. |
 | Packaging | Missing | Launcher scripts start three development processes. | |
@@ -261,9 +261,9 @@ Ordered by impact on the product's promise that nothing untrue or unapproved lea
 
 **R2. CV import overwrites the profile and replaces earlier CV facts.** It writes the extracted name, role and company over the saved profile (L49) and deletes every fact whose source is `RESUME` before creating new ones (L52–L55). Observed: a fact the user had marked unverified came back verified on the next upload, and a hand-edited profile was overwritten. **Fixed in Phase 1, PR 1** (section 10).
 
-**R3. Resume edits without evidence are accepted, and the Demo provider invents text.** `CustomizeResumeTool` removes evidence references that do not name a verified fact but keeps the edit even when none remain (`Tools.cs` L93–L96). `DemoLlmProvider.ProposeResumeChanges` writes "verified experience in modern .NET technologies" when there are no matched skills (L87). When the resume has no paragraph longer than 60 characters, it rewrites a stock sentence or the prompt's own instruction line instead (L86). Observed on an empty install: one proposed edit with no evidence whose text began with the prompt instruction, an approval requested for it, and a cover letter reading "My verified experience includes , which aligns directly with your requirements". Phase 1 for the guard, Phase 4 for the full evidence map.
+**R3. Resume edits without evidence are accepted, and the Demo provider invents text.** `CustomizeResumeTool` removes evidence references that do not name a verified fact but keeps the edit even when none remain (`Tools.cs` L93–L96). `DemoLlmProvider.ProposeResumeChanges` writes "verified experience in modern .NET technologies" when there are no matched skills (L87). When the resume has no paragraph longer than 60 characters, it rewrites a stock sentence or the prompt's own instruction line instead (L86). Observed on an empty install: one proposed edit with no evidence whose text began with the prompt instruction, an approval requested for it, and a cover letter reading "My verified experience includes , which aligns directly with your requirements". Phase 1 for the guard, Phase 4 for the full evidence map. **The guard is in place since Phase 1** (section 11.1): a change without a quote from the resume or without evidence that names a verified fact is not proposed, the Demo provider invents nothing, and a prompt's instruction is no longer read as data. The evidence is checked again when a change is approved and when it is applied, so a change does not outlive the verification of the fact it names. Still open for Phase 4: the new text is not checked against the evidence claim by claim.
 
-**R4. Host filtering is off.** `AllowedHosts` is `*` (`Api/appsettings.json` L48) and a request with `Host: evil.example` is served. A web page whose domain is re-pointed at 127.0.0.1 can therefore call the anonymous endpoints: create the account before the user does, guess passwords within the rate limit, or write to the log. Phase 1.
+**R4. Host filtering is off.** `AllowedHosts` is `*` (`Api/appsettings.json` L48) and a request with `Host: evil.example` is served. A web page whose domain is re-pointed at 127.0.0.1 can therefore call the anonymous endpoints: create the account before the user does, guess passwords within the rate limit, or write to the log. Phase 1. **Fixed in Phase 1** (section 11.4), for the API and the Worker.
 
 ### Medium
 
@@ -292,13 +292,13 @@ A job classified `MENTIONED` is imported by discovery and shown in the Jobs list
 
 **R11. Saving preferences twice merges the roles.** The Settings page shows roles joined by commas (`settings.component.ts` L432) but splits only on new lines when saving (L461). After the second save, "Backend Engineer, .NET Developer" is one role. Phase 2.
 
-**R12. Authentication gaps.** `POST /api/auth/setup` creates the account and is not rate limited (`AuthEndpoints.cs` L17). Sign-up and password reset are logged but not written to the audit trail. "Forgot password" requires the current password, so a forgotten password cannot be recovered. Phase 1.
+**R12. Authentication gaps.** `POST /api/auth/setup` creates the account and is not rate limited (`AuthEndpoints.cs` L17). Sign-up and password reset are logged but not written to the audit trail. "Forgot password" requires the current password, so a forgotten password cannot be recovered. Phase 1. **Fixed in Phase 1** (section 11.4): a one-time recovery code, rate limits on every account request, an audit event for each account change and each refused reset, and a refusal, before anything is counted, of what a page on another site posts.
 
 **R13. Discovery failures are invisible and adapters are untested.** Each adapter catches a failing board, logs it and continues, so the result looks complete. Responses are read whole with no size limit. Phase 2.
 
-**R14. CV text goes to the configured LLM without notice.** The first 8,000 characters, including contact details, are sent on upload (`ResumeAnalysisService.cs` L104–L114), and each "Prepare application" sends the text of every paragraph of the master resume (`Tools.cs` L87–L90). The provider is chosen independently of the execution mode, so with a cloud provider this text leaves the machine in DEMO and DRY_RUN as well. Phase 1: say so before upload and offer heuristics only. **Partly addressed in PR 1:** an upload no longer sends anything, and the import page says which provider will read the resume before the user starts the read. Still open: the same notice before "Prepare application", and a switch to read with the built-in rules only while a provider is configured (task 21).
+**R14. CV text goes to the configured LLM without notice.** The first 8,000 characters, including contact details, are sent on upload (`ResumeAnalysisService.cs` L104–L114), and each "Prepare application" sends the text of every paragraph of the master resume (`Tools.cs` L87–L90). The provider is chosen independently of the execution mode, so with a cloud provider this text leaves the machine in DEMO and DRY_RUN as well. Phase 1: say so before upload and offer heuristics only. **Partly addressed in PR 1:** an upload no longer sends anything, and the import page says which provider will read the resume before the user starts the read. Still open: the same notice before "Prepare application", and a switch to read with the built-in rules only while a provider is configured (task 21). **Closed in Phase 1** (section 11.5): the Jobs pages and Settings say which provider does the work and what each action sends, and the import page can read the resume on this computer although a provider is configured. What remains is minimisation: contact details in the resume text are not masked before it is sent.
 
-**R15. Backups omit two data files.** `DataPortabilityService.ExportableFiles` (L21) lacks `job-search-preferences.json` and `submissions.json`. Phase 1.
+**R15. Backups omit two data files.** `DataPortabilityService.ExportableFiles` (L21) lacks `job-search-preferences.json` and `submissions.json`. Phase 1. **Fixed in Phase 1** (section 11.5); a test now fails when the application writes a data file that is neither exported nor a secret file.
 
 ### Low
 
@@ -310,9 +310,9 @@ A job classified `MENTIONED` is imported by discovery and shown in the Jobs list
 
 **R19.** npm advisories in build tooling (section 2.3).
 
-**R20.** A Worker log file is tracked in this public repository: `src/ArvindJobHunter.Worker/logs/jobhunter-worker-2026-10-09.md` contains a machine name and local paths. `.gitignore` already excludes `**/logs/`; the file predates the rule.
+**R20.** A Worker log file is tracked in this public repository: `src/ArvindJobHunter.Worker/logs/jobhunter-worker-2026-10-09.md` contains a machine name and local paths. `.gitignore` already excludes `**/logs/`; the file predates the rule. **Removed from the tree in Phase 1** (section 11.3). It is still in the history (commit `279673a`); taking it out of there means rewriting history, which is a decision for the repository's owner.
 
-**R21.** Author-specific strings remain: "Healthcare", "DICOM" and "Medical Imaging" in the Demo provider's skill list (`DemoLlmProvider.cs` L15), the fallback sentences in R3, the owner's name and LinkedIn URL in test fixtures (`Api.Tests · LoggingAndRegressionTests`, `Agents.Tests · DemoLlmProviderTests`, `Application.Tests · CandidateProfileServiceTests`, `IntegrationTests · JsonJobSearchPreferencesProviderTests`), and the placeholder `Arvind-Resume.docx` (`settings.component.ts`). PR 1 rewrote `Application.Tests · ResumeAnalysisServiceTests` with a fictional candidate, and the Demo provider no longer answers "Candidate" and "Software Engineer" when a resume gives no name or title.
+**R21.** Author-specific strings remain: "Healthcare", "DICOM" and "Medical Imaging" in the Demo provider's skill list (`DemoLlmProvider.cs` L15), the fallback sentences in R3, the owner's name and LinkedIn URL in test fixtures (`Api.Tests · LoggingAndRegressionTests`, `Agents.Tests · DemoLlmProviderTests`, `Application.Tests · CandidateProfileServiceTests`, `IntegrationTests · JsonJobSearchPreferencesProviderTests`), and a placeholder file name in Settings that carried the author's first name (`settings.component.ts`). PR 1 rewrote `Application.Tests · ResumeAnalysisServiceTests` with a fictional candidate, and the Demo provider no longer answers "Candidate" and "Software Engineer" when a resume gives no name or title. **Removed in Phase 1** (section 11.3). The product's name, the namespaces and the repository address still carry the author's first name; that is the project's name, not profile data.
 
 **R22.** `audit.json` is rewritten in full for every event and never trimmed (`Infrastructure/Persistence/JsonAuditStore.cs`).
 
@@ -323,6 +323,10 @@ A job classified `MENTIONED` is imported by discovery and shown in the Jobs list
 **R25.** `Arvind/external-templates` (on `origin`) and the local branch `Arvind/trust-sprint-1` point at the same commit, `5955256`, which moves every component template and style into separate files. 61 files differ from `main`; the work is not merged and has no pull request, and merging it into `main` today already produces two conflicts. Every further Angular change on `main` adds to them. Decision D2.
 
 **R26.** The web app loads its text font and its icons from Google Fonts at run time (`Web/src/styles.scss` L6). Every page load therefore contacts Google, and without a connection the icons render as their names. Bundling the two fonts removes both effects.
+
+**R27. A restore trusts its archive.** Found in the Phase 1 review of data handling. `POST /api/data/import` checks file names and that each file is a JSON envelope, and nothing about the content. Verifications, approvals and file paths in the archive are taken as the user's own: a path recorded there (master resume, resume library, tailored resume, screenshot) is opened when its page is shown, also when it names a file on another computer. This was so for `settings.json` and `resumes.json` before Phase 1 and now also holds for `submissions.json`. A pre-approved action in an archive still needs the user's explicit execution, and a browser application needs a live Worker session. The guides say to restore only an export made by this application for this user. Checking paths at import is a decision (section 11.7).
+
+**R28. Response time shows whether a user name exists.** Sign-in and password reset refuse a wrong user name before any hash is computed (`LocalAuthenticationService.cs`), so that answer comes faster than the answer to a wrong password. The response itself is the same in both cases, the requests are limited to 10 a minute, and since Phase 1 they are reachable only under this computer's own host names. The name of the one local account is not treated as a secret.
 
 ## 6. `ResumeAnalysisService`: current behaviour and the Phase 1 fix
 
@@ -393,52 +397,52 @@ Documents left as they were:
 - `docs/STARTUP_GUIDE.md` was checked against `jobhunter-start.bat` and `start.js` and is accurate for those two launchers. It does not cover `jobhunter.ps1` or the Worker.
 - `docs/GMAIL_INTEGRATION_LOCAL_TESTING.md`: its endpoint paths exist. Its sample responses were not verified.
 - `docs/OAUTH_IMPLEMENTATION_SUMMARY.md` and the two reviews dated 8 October 2026 are historical records.
-- The Help Center text in `Web/src/app/features/help/help-content.ts` is source code and was not changed. One entry is inaccurate: it says the execution mode controls "whether the app stays offline" (L126–L128), but the mode only decides what executing an approved action does (R14). It is on the Phase 1 list.
+- The Help Center text in `Web/src/app/features/help/help-content.ts` is source code and was not changed. One entry is inaccurate: it says the execution mode controls "whether the app stays offline" (L126–L128), but the mode only decides what executing an approved action does (R14). It is on the Phase 1 list. **Corrected in Phase 1** (section 11.5).
 
 Where a historical record disagrees with this document, this document is current.
 
 ## 8. Proposed Phase 1 task list
 
-Phase 1 is the plan's "trust and security foundation". Each group below is one pull-request-sized change.
+Phase 1 is the plan's "trust and security foundation". Each group below is one pull-request-sized change. **Groups A to E are implemented; group F waits for approval.** Section 10 describes group A, section 11 the rest.
 
-**A. Facts are verified only by the user.** Done in PR 1 (section 10), except the fact-editing endpoint in item 4.
+**A. Facts are verified only by the user.** Done in PR 1 (section 10); the fact-editing endpoint in item 4 followed (section 11.2).
 
 1. `Domain/Entities/CandidateFact.cs`: add the optional `Provenance` record. *Done.*
 2. `Application/Features/ResumeAnalysisService.cs`: replace `AnalyzeAndSaveAsync` with `PreviewAsync` and `ConfirmAsync` as designed in section 6; remove the automatic verification, the delete loop, the profile overwrite and the keyword scans. *Done.*
 3. `Contracts/Api`: add `ResumeImportPreviewResponse`, `ConfirmResumeImportRequest` and a `CandidateFactResponse` that includes provenance. *Done.*
-4. `Api/Endpoints/ReadModelEndpoints.cs`: the upload returns the preview. `Api/Endpoints/CandidateFactEndpoints.cs`: add the confirm endpoint and `PUT {id}` to edit a fact, which resets its verification. *Done differently: the upload only stores the file, and preview and confirm are two endpoints under `/api/candidate-profile/import`. `PUT {id}` is not part of PR 1.*
+4. `Api/Endpoints/ReadModelEndpoints.cs`: the upload returns the preview. `Api/Endpoints/CandidateFactEndpoints.cs`: add the confirm endpoint and `PUT {id}` to edit a fact, which resets its verification. *Done differently: the upload only stores the file, and preview and confirm are two endpoints under `/api/candidate-profile/import`. `PUT {id}` was added after PR 1.*
 5. Migration for facts verified by earlier versions, according to decision D1. *Done, following the recommendation.*
 6. Web: after an upload, `settings.component.ts` shows what was proposed and links to the review; `profile.component.ts` shows source and excerpt and adds a "needs review" filter; `models.ts` and `api.service.ts` follow the contracts. *Done; the review is its own page, `profile/import`.*
 7. The tests listed in section 6, plus Vitest specs for the two components. *Done.*
 
-**B. Generated content needs evidence**
+**B. Generated content needs evidence.** Done (section 11.1).
 
-8. `Agents/Tools/Tools.cs`: `CustomizeResumeTool` drops an edit whose evidence list is empty after filtering; `GenerateCoverLetterTool` fails cleanly when there are no verified facts.
-9. `Agents/AgentOrchestrator.cs`: no resume version and no approval request when no edit survives.
-10. `Agents/Llm/DemoLlmProvider.cs`: remove the invented fallback text, and stop `ParseSections` from reading the instruction at the end of a prompt as content.
-11. `Agents.Tests`: a test for each of the three.
+8. `Agents/Tools/Tools.cs`: `CustomizeResumeTool` drops an edit whose evidence list is empty after filtering; `GenerateCoverLetterTool` fails cleanly when there are no verified facts. *Done. A change must also quote the resume, and no model is asked when nothing is verified.*
+9. `Agents/AgentOrchestrator.cs`: no resume version and no approval request when no edit survives. *Done; the result also says what was left out and why.*
+10. `Agents/Llm/DemoLlmProvider.cs`: remove the invented fallback text, and stop `ParseSections` from reading the instruction at the end of a prompt as content. *Done; every prompt now closes its data with a marker.*
+11. `Agents.Tests`: a test for each of the three. *Done, and through the API.*
 
-**C. Neutral onboarding**
+**C. Neutral onboarding.** Done (section 11.3).
 
-12. Remove the strings listed in R21 and remove the tracked log file (R20).
-13. Sample data, according to decision D3.
+12. Remove the strings listed in R21 and remove the tracked log file (R20). *Done; the log file is still in the history.*
+13. Sample data, according to decision D3. *Done as a script the user runs; there is no button in the app.*
 
-**D. Account and host hardening**
+**D. Account and host hardening.** Done (section 11.4).
 
-14. `Application/Features/LocalAuthenticationService.cs`: issue a one-time recovery code at sign-up, store only its hash in `account.json`, and accept either the current password or the code for a reset.
-15. Audit `ACCOUNT_CREATED`, `PASSWORD_RESET` and `PASSWORD_RESET_REJECTED`.
-16. `Api/Endpoints/AuthEndpoints.cs`: rate limit `setup`.
-17. `Api/appsettings.json`: `AllowedHosts` becomes `localhost;127.0.0.1;[::1]`. The Worker rejects other hosts as well.
-18. Web: `signup.component.ts` shows the recovery code once; `forgot-password.component.ts` accepts it.
-19. `Api.Tests`: a spoofed `Host` header is rejected; `setup` is rate limited; a reset writes an audit event; a wrong recovery code is rejected.
+14. `Application/Features/LocalAuthenticationService.cs`: issue a one-time recovery code at sign-up, store only its hash in `account.json`, and accept either the current password or the code for a reset. *Done.*
+15. Audit `ACCOUNT_CREATED`, `PASSWORD_RESET` and `PASSWORD_RESET_REJECTED`. *Done, with `RECOVERY_CODE_ISSUED` and `RECOVERY_CODE_REJECTED`.*
+16. `Api/Endpoints/AuthEndpoints.cs`: rate limit `setup`. *Done.*
+17. `Api/appsettings.json`: `AllowedHosts` becomes `localhost;127.0.0.1;[::1]`. The Worker rejects other hosts as well. *Done.*
+18. Web: `signup.component.ts` shows the recovery code once; `forgot-password.component.ts` accepts it. *Done; Settings can replace the code.*
+19. `Api.Tests`: a spoofed `Host` header is rejected; `setup` is rate limited; a reset writes an audit event; a wrong recovery code is rejected. *Done.*
 
-**E. Data handling**
+**E. Data handling.** Done (section 11.5).
 
-20. `Infrastructure/Persistence/DataPortabilityService.cs`: export and import `job-search-preferences.json` and `submissions.json`, with tests.
-21. Tell the user, before a CV upload and before an application is prepared, that CV text is sent to the configured LLM, and offer extraction by heuristics only (R14). Correct the Help Center entry that says DEMO mode keeps the app offline (`help-content.ts` L126–L128).
-22. Review the discovery adapters and the LLM base URL against the URL-import protections, and record the result here.
+20. `Infrastructure/Persistence/DataPortabilityService.cs`: export and import `job-search-preferences.json` and `submissions.json`, with tests. *Done.*
+21. Tell the user, before a CV upload and before an application is prepared, that CV text is sent to the configured LLM, and offer extraction by heuristics only (R14). Correct the Help Center entry that says DEMO mode keeps the app offline (`help-content.ts` L126–L128). *Done.*
+22. Review the discovery adapters and the LLM base URL against the URL-import protections, and record the result here. *Done; the record is in section 11.5.*
 
-**F. Housekeeping, if approved**
+**F. Housekeeping, if approved.** Not started.
 
 23. `npm audit fix`, and replace `@angular-devkit/build-angular` with `@angular/build`; then make the npm audit step in CI blocking.
 24. `nuget.config` according to decision D7.
@@ -448,16 +452,18 @@ Phase 1 is done when no extracted fact can become verified without a user action
 
 ## 9. Decisions needed before Phase 1
 
-| # | Question | Recommendation |
-|---|---|---|
-| D1 | Facts that earlier versions verified automatically: reset them to unverified, or leave them? | Reset them and show a review prompt. Leaving them keeps unconfirmed claims in use. **PR 1 was built on this recommendation** (section 10.4); say so if you want the other option. |
-| D2 | Should Phase 1 build on `main` or on `Arvind/external-templates`? | Merge `Arvind/external-templates` into `main` first, then branch from `main`. **Not decided yet.** PR 1 was built on the Phase 0 branch, which has inline templates, and changes three components that the other branch also changes (section 10.6). |
-| D3 | Sample data for trying the app: none, or an explicit "load sample workspace" action? | An explicit action whose facts are labelled as samples. Never loaded automatically. |
-| D4 | Gmail read access (`gmail.readonly` and four endpoints): remove it, or keep it for reply tracking in Phase 5? | Remove it now and request it again when a feature needs it. |
-| D5 | LinkedIn and Indeed form adapters, typing that imitates a person, and saved searches on their result pages: keep, restrict or remove? | Remove the two adapters and the typing imitation, and stop recommending those sites for saved searches. Keep the generic adapter for company career sites. |
-| D6 | Show every job in the Jobs list with sponsorship as a badge and a filter: now or in Phase 2? | Phase 1. It is a small change and jobs currently disappear. |
-| D7 | Add `<clear />` and package source mapping to `nuget.config`? | Yes, unless a private feed is required for this repository. |
-| D8 | Password recovery: one-time recovery code, or current password only? | Recovery code, shown once at sign-up. |
+None of these was answered before Phase 1 was built. The last column says what was done in the meantime; where Phase 1 followed a recommendation, saying so is enough to keep it, and the other option can still be taken.
+
+| # | Question | Recommendation | State after Phase 1 |
+|---|---|---|---|
+| D1 | Facts that earlier versions verified automatically: reset them to unverified, or leave them? | Reset them and show a review prompt. Leaving them keeps unconfirmed claims in use. | **Built as recommended** (section 10.4). To be confirmed. |
+| D2 | Should Phase 1 build on `main` or on `Arvind/external-templates`? | Merge `Arvind/external-templates` into `main` first, then branch from `main`. | **Open.** Phase 1 was built on the Phase 0 branch, with inline templates. It changes seven components that the other branch also changes and adds four new ones with inline templates (section 11.7). Decide before Phase 2, which changes the Jobs and Settings pages heavily. |
+| D3 | Sample data for trying the app: none, or an explicit "load sample workspace" action? | An explicit action whose facts are labelled as samples. Never loaded automatically. | **Built as a script** the user runs (`scripts/load-sample-workspace.ps1`, section 11.3). A button in the app is left open: it would put sample facts into a workspace that can later be switched to LIVE. |
+| D4 | Gmail read access (`gmail.readonly` and four endpoints): remove it, or keep it for reply tracking in Phase 5? | Remove it now and request it again when a feature needs it. | **Open.** Not touched. |
+| D5 | LinkedIn and Indeed form adapters, typing that imitates a person, and saved searches on their result pages: keep, restrict or remove? | Remove the two adapters and the typing imitation, and stop recommending those sites for saved searches. Keep the generic adapter for company career sites. | **Open.** Not touched. |
+| D6 | Show every job in the Jobs list with sponsorship as a badge and a filter: now or in Phase 2? | Phase 1. It is a small change and jobs currently disappear. | **Not built.** It is the first step of the Phase 2 plan (section 12.3, step 2.1), together with the sponsorship statuses it needs for the badge. |
+| D7 | Add `<clear />` and package source mapping to `nuget.config`? | Yes, unless a private feed is required for this repository. | **Open.** Not touched (group F). |
+| D8 | Password recovery: one-time recovery code, or current password only? | Recovery code, shown once at sign-up. | **Built as recommended** (section 11.4). To be confirmed. |
 
 ## 10. Phase 1, PR 1: candidate facts and resume import trust
 
@@ -619,13 +625,15 @@ Beyond these lists: the rest of the migration (`Application.Tests · AutoVerifie
 
 ### 10.6 Differences from the design, open risks and decisions
 
+This subsection is the report on PR 1 as it stood. Where the rest of the phase has dealt with an item since, the item says so.
+
 Where the implementation differs from section 6:
 
 - **The upload does not return a preview.** It stores the file only, and the preview is a separate request that the user starts. Otherwise the resume would still go to a model at upload, before the user is told (R14).
 - **Model wording is never stored.** Section 6 said extracted items are stored with an excerpt. The implementation goes further: the stored text is the resume's, not the model's.
 - **Provenance is a history**, not one record: a fact found in two resumes lists both.
 - **Trust is decided when facts are read**, not only by the migration (10.1).
-- **`PUT facts/{id}` is not included.** A fact still cannot be edited; a wrong one is deleted and added again. It is the remaining part of task 4.
+- **`PUT facts/{id}` is not included.** A fact still cannot be edited; a wrong one is deleted and added again. It is the remaining part of task 4. *Added since (section 11.2).*
 
 Open risks:
 
@@ -640,11 +648,11 @@ Open risks:
 | PDF resumes in columns | A PDF is read as text lines (`Api.Tests · ResumeImportApiTests.APdfResume_IsReadLineByLine_AndImportedTheSameWay`). A layout in columns can give the lines in an odd order, so sections and proposals may be coarser. Every proposal is still a piece of the text and still waits for review. |
 | A LinkedIn address behind a link | Only an address written in the text is found. Where the page shows "LinkedIn" and the address is the target of the link, nothing is detected; the user enters it in Settings. |
 | Stored matches and drafts are snapshots | A job's score and matched skills are from the time it was analysed. They are worked out again before an application is prepared or a recruiter email is drafted, and when the job is analysed again; until then the Jobs pages show the earlier values. Resume changes, cover letters and emails drafted while a fact still counted as verified keep their text; each still needs the user's approval before anything is written or sent. |
-| Tailoring still reads the plain text of a Word paragraph | The import reads a paragraph as it shows on the page. "Prepare application" reads the stored text, in which a tab is missing and text deleted with change tracking on is still present. That was so before PR 1 and belongs to group B. |
+| Tailoring still reads the plain text of a Word paragraph | The import reads a paragraph as it shows on the page. "Prepare application" reads the stored text, in which a tab is missing and text deleted with change tracking on is still present. That was so before PR 1 and belongs to group B. *Still so after group B: a change must quote the stored text, because that is the text the document writer replaces.* |
 | Previews are in memory | A preview is lost when the API restarts and after two hours; the user starts the read again. Nothing was saved, so nothing is lost. |
 | A data export is trusted as the user's own | Restoring an export restores its facts with the verifications recorded in it. An archive edited by hand to name a verifier would be accepted as verified. This is inherent to a restore; the import already replaces every data file. |
 | The guard tests are a tripwire | They match source text, so code written to get round them would pass. They catch the mistakes that are likely, and the behaviour tests cover what they cannot. |
-| R14 is only partly closed | No switch yet to read with the built-in rules while a provider is configured, and no notice before "Prepare application" (task 21). |
+| R14 is only partly closed | No switch yet to read with the built-in rules while a provider is configured, and no notice before "Prepare application" (task 21). *Both added since (section 11.5).* |
 | Pre-existing display defects were found | A filled `<a pButton>` shows its label in the link colour on the button colour, so "Add a job" on the Dashboard is unreadable. The "Invalid PrimeUI License" badge covers the bottom-right corner of every page. Neither is changed here; the new pages use outlined link buttons and have no bar fixed to the bottom of the window. |
 
 Decisions for you:
@@ -652,5 +660,376 @@ Decisions for you:
 1. **D1**: confirm reset-and-review, which PR 1 implements.
 2. **D2**: PR 1 changed `profile.component.ts`, `settings.component.ts` and `dashboard.component.ts` with inline templates and added `resume-import.component.ts`. Merging `Arvind/external-templates` later means moving these templates too. Decide the order before more Angular work.
 3. **The profile and the resume LinkedIn URL written by uploads in earlier versions**: keep them as they are, or clear the stored URL so that it has to be accepted in an import review?
-4. **Fact editing** (`PUT facts/{id}`): include it in the next PR, or leave it out of Phase 1?
+4. **Fact editing** (`PUT facts/{id}`): include it in the next PR, or leave it out of Phase 1? *Built since (section 11.2).*
 5. **Strictness**: keep the section rule for certifications and preferences, the whole-line rule and the ruling-out rule as they are, or relax one of them? Each leaves some true statements for the user to add by hand; relaxing one shows more proposals, still unverified and still for review. In the other direction: with a model, should a current company be proposed only from a line whose dates say that the job goes on, as the built-in rules require?
+
+## 11. Phase 1: the rest of the phase
+
+Implemented on the branch `arvind-tatpudi-global-career-agent` on 25 November 2026, on top of PR 1 (section 10). It covers groups B to E of section 8 and the fact-editing endpoint that was left over from group A. Four independent code reviews then read the result, and a run in the browser followed; what they found and what was done about it is in 11.6, and the descriptions in 11.1 to 11.5 are of the code after those fixes. Group F is not started. Nothing is committed: PR 1, the five steps below and the review fixes are in the working tree, and each was recorded as a patch against the Phase 0 commit, so that each can still become a commit of its own.
+
+### 11.1 Generated content needs evidence (group B)
+
+**The rule.** What the application proposes about the candidate comes from facts the candidate verified. A resume change is proposed, and an approval requested for it, only when it quotes the resume and names a verified fact as its evidence. A cover letter or a recruiter email is written only when at least one fact is verified. Where nothing can be proposed, nothing is, and the user is told why.
+
+| Where | What it does |
+|---|---|
+| `Agents/Tools/Tools.cs`, `Prompts` | One layout for every prompt: the data in `### NAME` sections, then the line `### END_OF_DATA`, then the instruction. `Data`, `Line` and `List` write text from a posting, a resume or the profile so that it can neither open a section nor close the data: a run of three or more `#` becomes one, and a value that belongs on one line loses its line breaks. `Facts` lists the type and name of at most 40 verified facts. `VerifiedSkills` keeps, of the skills a job was matched on, only those that are verified now. |
+| `CustomizeResumeTool` | Returns `ResumeChangeProposal(Changes, WithoutEvidence, NotInResume, ReplacedByEarlierChange)`. It asks no model when no fact is verified or the resume has no text. Of what a model returns, it keeps a change only when the text to replace stands in a paragraph of the resume, when the evidence names a verified fact, and when that text is still there after the changes kept before it. The first and the last test exist because the document writer applies the changes in order and skips text it cannot find: such a change could be approved and would then change nothing. Evidence is accepted as `CandidateFact:C#`, `C#` or `SKILL: C#`, and stored as `CandidateFact:C#`. |
+| `GenerateCoverLetterTool` | Fails with a message, for a letter and for an email, when no fact is verified, without asking a model. Otherwise it lists the verified facts for the model and calls matched only the skills that are verified. |
+| `Agents/AgentOrchestrator.cs` | "Prepare application" creates a resume version and an approval request only for changes that passed. Its result carries notes (`JobPipelineResult.Notes`) that say what was left out and why, and the application moves to "resume prepared" only when a resume version exists; a preparation that proposes nothing leaves an application that already has a resume where it is. A master resume that is on file but cannot be opened is reported as that, and no model is asked to change it. A recruiter email is refused before a run starts when nothing is verified (`NoVerifiedFactsException`; `Api/Endpoints/JobEndpoints.cs` answers 409 "No verified facts"). |
+| The same file, `MatchIsOutOfDateAsync` | A stored match is renewed before it is used when a skill it names is no longer verified, and when a skill was verified after the job was matched. Without the second rule a user who verified facts because "Prepare application" asked for it got nothing for it. |
+| `Application/Features/ResumeEvidenceCheck.cs` | **Evidence is checked again each time a change moves towards the resume**, because a fact can lose its verification after the change was proposed: the user withdraws or rewords it, an import replaces its value, or a backup is restored. The rule: every change names evidence, and everything it names is a fact that is verified now. Evidence that names no fact, as earlier versions stored it, does not count. It is applied when approval is requested (`ResumeService.RequestApprovalAsync`, 409), when the user approves (`ApprovalService.DecideAsync`, 409, audit event `APPROVAL_BLOCKED`; a rejection is always recorded) and when the approved change is applied (`ExecuteApprovedActionCommand`, 409 "Execution blocked", audit event `EXECUTION_BLOCKED`). Once the fact is verified again, the same approval goes ahead. |
+| `Agents/Llm/DemoLlmProvider.cs` | Reads the data sections only and stops at `END_OF_DATA`, so an instruction is never taken for a skill, a paragraph or a fact. The stock sentence and "modern .NET technologies" are gone. It proposes a resume change only when a verified skill matches the job and the resume has a paragraph to rewrite, and its letter claims no fit without a matched skill. Its analysis reads only the posting's title and description, answers "Not stated" where the posting names no seniority, and says so when the posting names no skill it knows. |
+| Web | `features/jobs/prepared-result.ts` words the result, "Nothing was prepared." included. The job page shows the notes above its tabs. It shows the evidence of a change against the facts as they are now: evidence that is no longer a verified fact is marked "not verified now", and a proposed change that lost its evidence carries a note that it cannot be approved or applied. |
+
+On a fresh install "Prepare application" now answers: "Nothing was prepared. No resume change was proposed: no fact about you is verified yet, and a change needs a verified fact as evidence. No cover letter was drafted. No fact about you is verified yet, and a cover letter is written only from verified facts. Verify the ones you want to use on the Profile page." No approval appears.
+
+### 11.2 Editing a fact (the rest of group A)
+
+`PUT /api/candidate-profile/facts/{id}` with `{ name, value }`, each at most 1,000 characters, rewords a fact. `CandidateFact.Edit` withdraws the verification when the wording changes, because the new wording is not what was verified. The same wording, after trimming, changes nothing and writes nothing. Type, source and provenance stay. `CandidateFactService.EditAsync` writes `FACT_EDITED` to the audit trail, and the check of section 10.4 counts that event as a decision about the fact's verification. On the Profile page the pencil opens the two fields in place, with the note that a reworded fact is unverified, and not used, until the new wording is verified.
+
+### 11.3 Neutral onboarding (group C)
+
+- "Healthcare", "DICOM" and "Medical Imaging" are gone from the Demo provider's skill list. The placeholder for the resume path in Settings is `Resume.docx`.
+- The author's name, employer, LinkedIn address and user name were replaced in 19 test, spec, script and documentation files by a fictional "Jordan Avery" at "Contoso".
+- `src/ArvindJobHunter.Worker/logs/jobhunter-worker-2026-10-09.md` is deleted from the tree (R20).
+- **Sample data (D3)** is a script, `scripts/load-sample-workspace.ps1`. It runs only when the user starts it, only in DEMO mode, and only on a workspace in which nothing has been entered: no profile, fact, master or country resume, resume library, job or job search preference. A job counts, because a real posting in the same workspace would be matched and tailored from sample facts once they are verified. It uploads the resume of a fictional "Sample Candidate", runs the same preview and confirmation as the app, and adds two jobs. The preview is read by the built-in rules, also when an AI provider is configured, so the sample resume is sent nowhere and reads the same on every computer. It never verifies anything, and stops when a fact comes back verified. Sample facts carry the source `master-sample-resume.docx`, and sample jobs the source `SAMPLE`. When it fails after the upload it says that the workspace is only partly loaded and has to be discarded.
+- `scripts/smoke-test.ps1` uses that script on a fresh install, verifies the sample skills the way a user would, and then runs the approval flow. Every check stops the script when it does not hold: 401 without a session and after signing out, 409 for an execution before the approval, the status after approving, the result of the execution, the same receipt for a repeated key, and evidence on every proposed change. A run that reaches "smoke test passed" has proved each of them. Before, three of them printed "FAIL" and went on.
+
+### 11.4 Account and host hardening (group D)
+
+**Recovery code.** Creating the account issues a code of 20 characters in four groups, such as "K7QXM-2RWHD-9TBNC-P4VGA". It is drawn with the system's cryptographic generator from 30 letters and digits that are not mistaken for one another (no I, L, O, U, 0 or 1), which gives about 98 bits. `account.json` stores a PBKDF2 hash of it with a salt of its own, never the code. A typed code is the same code in lower case, with spaces, or without its dashes.
+
+| Request | Behaviour |
+|---|---|
+| `POST /api/auth/setup`, `POST /api/auth/signup` | 200 with `{ recoveryCode }`, shown once. 400 when the account exists or the input is too short. |
+| `POST /api/auth/reset-password` | Takes the user name, the new password and one proof: `currentPassword` or `recoveryCode`. When both are sent, the password decides. Success is 200 with `{ recoveryCode }`: the next code after a reset by code, the first code for an account that had none, and otherwise null. Every refusal is the same 400 with the same text; the reason goes to the log and the audit trail, and what was typed goes nowhere. A reset signs out every session. |
+| `POST /api/auth/recovery-code` | Needs a session and the password. Issues a new code; the earlier one stops working. |
+| `GET /api/auth/status` | Reports `recoveryCodeSet` to the signed-in owner only. An anonymous caller gets null. |
+
+The account file is written before the account in memory and the sessions change, so a failed write leaves the old password and the open sessions as they were. A session is opened under the same lock as a reset, and only when the password it was checked against is still the account's: a login that was being checked while a reset ran opens no session. All five account requests are limited to 10 a minute per address. Audit events: `ACCOUNT_CREATED`, `PASSWORD_RESET`, `PASSWORD_RESET_REJECTED`, `RECOVERY_CODE_ISSUED`, `RECOVERY_CODE_REJECTED`. The log redactor masks a recovery code and a current password in any message that would carry one.
+
+**Host filtering.** The API and the Worker answer only requests whose `Host` header is `localhost`, `127.0.0.1` or `[::1]`: `AllowedHosts` in both `appsettings.json` files. The framework's host filtering runs before authentication, rate limiting and every endpoint, and answers 400. When the setting is missing or names no host (blank, or only separators), the framework would answer every host; both hosts put the same three names in its place (`PostConfigure<HostFilteringOptions>` in each `Program.cs`), at the start and when the file is edited while the process runs. `*`, `0.0.0.0` and `[::]` each stand for every host and are still honoured when someone configures them; the API and the Worker then log a warning at every start and when the setting changes.
+
+**Requests from another site.** A browser lets any page post to another site without asking that site first, as long as the request looks like a form post. The account requests accept JSON only, so such a post was already refused by the endpoint (a test holds that), but it had been counted by the rate limiter by then, and enough of them would have locked the owner out of signing in. `Api/Auth/OwnWebAppOnly.cs` now runs before the rate limiter: a request that is not a GET, HEAD or OPTIONS and whose `Origin` header names neither the web app (`Web:BaseUrl`) nor the API itself gets 403, uncounted. `Origin: null`, which a browser sends for a local file or a sandboxed frame, is refused as well. A script or a tool sends no `Origin` header and is not affected.
+
+**Web.** Sign-up shows the code once and goes on only after the user confirms that it is saved, also when the automatic sign-in fails. "Forgot password" offers the two proofs and shows the code a reset issues: "the next one" after a reset by code, "its first one" for an account that had none. Settings has an "Account recovery" card. The code is held in the page's memory only; nothing is written to browser storage.
+
+### 11.5 Data handling (group E)
+
+**Backup (task 20).** An export now holds `submissions.json` and `job-search-preferences.json`. The rule is: every data file except `account.json`, `google-token.json` and `secrets.json`. `Api.Tests · DataHandlingApiTests.ABackup_HoldsEveryDataFileAndNoSecret_AndBringsBackTheSearchPreferencesAndTheBrowserApplications` holds it. It uses the application until its data files are written, and fails when one of them is neither in the export nor one of the three.
+
+An import replaces each file it carries, with two exceptions. The API key saved on this computer is kept, as before. And the applications that were submitted today (UTC, as the daily cap counts them) stay on record: an older backup does not know them, or knows them as not yet submitted, and taking its word would give the day's submissions back to each site's cap (`DataPortabilityService.KeepTodaysSubmissions`). Before this phase an import did not touch `submissions.json` at all.
+
+**What leaves the computer (task 21).**
+
+- A notice (`Web/src/app/shared/llm-notice.component.ts`) stands beside the buttons that start AI work: on the Jobs page, on the job page, and in Settings under the execution modes. It asks for the saved settings each time it is shown, and when they cannot be read it says so instead of repeating what it knew before.
+
+  | Provider | What the notice says |
+  |---|---|
+  | One with an API key | Its name, model and host, and what each action sends. For an analysis: the job's title, company and description, and the names of the verified skills. For an application also: the candidate's name, the names of the verified facts, and the text of the master resume used for the job, contact details included. For a recruiter email: the job title, the company, the name and the names of the verified facts. That a job which was not analysed yet, or whose match is out of date, is analysed first, which sends its description as well. And that all of this holds in DEMO and DRY_RUN too. |
+  | Demo | Nothing is sent to an AI provider. |
+  | One without an API key | Nothing is sent to it, and the work fails until a key is saved. |
+
+- The import page has "Read it on this computer instead". Ticked, the preview request carries `?builtInRulesOnly=true`, `ResumeAnalysisService.PreviewAsync` skips the model and the method is recorded as `HEURISTIC`. The page sends the same parameter whenever it says that nothing is sent (the Demo provider, or a provider without a key), so the request cannot do otherwise. Before it reads the resume it asks for the saved settings again, and when the provider was changed since the page was opened it stops and shows where the resume would go now.
+- The audit event of a preview says who read the resume and whether its text left the computer: "read by OpenAI gpt-4o-mini", "read by built-in rules on this computer, without asking an AI provider", "read by built-in rules" (the Demo provider), or "read by built-in rules, after Gateway gave no usable answer (the resume text was sent to it, or an attempt was made)". The last one is new: a provider that failed after it was asked used to be recorded with the same words as one that was never asked. `LlmNotAskedException` marks the two cases in which nothing is sent (no API key, an address that may not be used), and the preview carries `llmAskedWithoutResult`.
+- Help Center: the entry on the execution modes no longer says that DEMO keeps the app offline. Three entries are new: what is sent to the AI provider, the recovery code, and what a backup contains. The descriptions of DEMO and LIVE in Settings, and the question before LIVE is switched on, say what the mode does, application forms included.
+- Three fixed sentences said more than the app does once a provider is configured, and were reworded. The sign-in page says that the data is stored on this machine and that job and resume text goes to an AI provider only if one is set up. The side navigation and the Approvals page say what an approval covers: no email is sent, no application is submitted and no document is written without one.
+
+**Review of outbound requests (task 22).** Every place where the backend opens a connection, compared with the protections of the URL import (`Infrastructure/Jobs/HttpJobPostingFetcher.cs`: http and https only, public addresses only, every redirect checked, 2 MB, 20 seconds).
+
+| Client | Target | Finding | Action |
+|---|---|---|---|
+| URL import | A URL the user enters | Protected as described. | None. |
+| Greenhouse, Lever and Arbeitnow adapters | Fixed https hosts with board names from code. No user input reaches the address. | They follow redirects and read each response whole. The public-address check was deliberately not added: the hosts are fixed, and the check would break a set-up behind a proxy on a private address. | Size limit, redirect rule and a status for each source are Phase 2 (R13; section 12.3, step 2.5). |
+| AI provider | The base URL from Settings or from configuration. It receives postings, resume text and the API key. | Any absolute URI was accepted, `ftp:` and `file:` included, and so was an address with a password in it. Redirects were followed, with the request body. | **Fixed.** `Agents/Llm/LlmEndpoint.cs`: http or https only; no user name or password in the address; and no query or fragment, which would be stored and never sent, because requests go to `chat/completions` under the path. Settings refuses anything else and the page shows the reason (`Web/src/app/core/auth.interceptor.ts`, `describeError`), and the provider checks again before each request. With the Demo provider selected the Settings form hides the address, so an address it still carries is saved only when it could be used; a refused one is not saved by choosing Demo next. The audit event of a save writes the address as scheme, host and path only (`LlmEndpoint.ForDisplay`), which matters for an address that an earlier version or the configuration left behind. Redirects are not followed and are reported with their target. Plain http to another computer is allowed with a warning. A loopback or private address stays allowed: a model server on the user's own computer or network is the private set-up the plan asks for. |
+| Google OAuth and Gmail | Fixed Google hosts | Nothing to change. | None. |
+| Worker (documents and browser) | `Worker:BaseUrl` from configuration; loopback only, shared secret | The Worker now refuses other host names as well (11.4). | Done in group D. |
+| Pages opened in the visible browser | A URL the user enters, or a saved search | http and https only (`Api/Endpoints/SubmissionEndpoints.cs`, `Worker/Program.cs`). | None. |
+
+Two things were found beside the clients. The URL of a job is stored as it was given, by hand, by import or by discovery; nothing fetches it unchecked, and making it canonical is part of Phase 2 (step 2.6). And a restore trusts the paths in its archive (R27).
+
+Secrets were checked against the same list. The API key and the Google client secret are in the protected store, the Google tokens are encrypted, the recovery code is stored as a hash, and none of them is in an export, an API response or the audit trail.
+
+### 11.6 Verification
+
+After the five steps were finished, four independent code reviews read them, one each for group B, for fact editing with group C, for group D and for group E. Together they reported 25 findings: one of high severity, five of medium and nineteen of low. All are dealt with; the one part that was recorded instead of changed is named in its row. The reviews read the code and ran nothing, so each finding was confirmed before it was fixed.
+
+| # | Finding | Fix | Tests |
+|---|---|---|---|
+| E1, high | A wording change left an unescaped apostrophe in `help-content.ts`, so the web app did not build. No spec imported the file, so the unit tests still passed. | Reworded. | `help-content.spec.ts` imports the Help content; the production build is part of every verification run. |
+| B1, medium | Evidence was checked only when a change was proposed. After the fact was withdrawn, reworded or replaced, the change could still be approved and applied. | `ResumeEvidenceCheck`, applied when approval is requested, when the user approves and when the change is applied (11.1). The job page marks evidence that is not verified now. | `Application.Tests · ResumeEvidenceCheckTests`, `ExecuteApprovedActionCommandTests.ApprovedResumeChanges_AreNotApplied_OnceTheFactTheyNameAsEvidenceIsNoLongerVerified`, `ResumeChanges_CannotBeApproved_OnceTheirEvidenceIsNoLongerVerified_ButCanStillBeRejected`; `Api.Tests · GeneratedContentEvidenceApiTests.AChangeWhoseEvidenceWasWithdrawn_CanNeitherBeApprovedNorApplied_UntilTheFactIsVerifiedAgain`; `job-detail.component.spec.ts` |
+| B2, medium | A job analysed before a skill was verified kept its empty match. "Prepare application" told the user to verify facts and then produced nothing for them. | A match is renewed when a skill was verified after it was made. | `Api.Tests · GeneratedContentEvidenceApiTests.AJobMatchedBeforeASkillWasVerified_IsMatchedAgain_SoThatVerifyingAsAskedLeadsSomewhere` |
+| C1, medium | The sample loader's check for an empty workspace ignored jobs, country resumes and preferences, so sample facts could land beside real postings. | The check covers everything a user can enter. | The live run below: a second run on the loaded workspace is refused and names what it found. |
+| E2, medium | A provider address with a password was refused for the OpenAI provider but saved, audited and exported when Demo was chosen next, because the form keeps the hidden field. | An address that could not be used is not saved with Demo. The audit event writes the address without anything that can hold a secret. | `Api.Tests · DataHandlingApiTests.AProviderAddress_MustBeAWebAddressWithoutCredentials_AndARefusedOneIsNotSaved`, `AnAddressThatWasNeverChecked_IsWrittenToTheAuditTrailWithoutItsPassword`; `Agents.Tests · LlmEndpointTests.WhatIsWrittenToTheAuditTrail_IsTheAddressWithoutAnythingThatCanHoldASecret` |
+| E3, medium | The notice and the Help entry said what a recruiter email sends and left out that a job not yet analysed is analysed first, which sends its description. | Both say so. | `llm-notice.component.spec.ts`, `help-content.spec.ts` |
+| B3 | A preparation that proposed nothing moved an application from "resume prepared" back to "shortlisted". | It moves to "shortlisted" only from "matched", or when a resume was proposed. | `…GeneratedContentEvidenceApiTests.PreparingAgainWithNothingToPropose_LeavesAnApplicationThatHasAResumeWhereItIs` |
+| B4 | A master resume that could not be opened was reported as "no master resume is set". | The note says that it could not be read, and no model is asked. | `…GeneratedContentEvidenceApiTests.AMasterResumeThatCannotBeRead_IsReportedAsThat_AndNotAsMissing` |
+| B5 | Two changes that quote the same sentence both passed; the writer applies the first and skips the second. After a template switch, changes are not checked against the other file. | Each change is checked against the text the earlier ones leave. **The template switch is recorded as an open risk (11.7), not changed**: it predates this phase, and the receipt says how many changes were skipped. | `Agents.Tests · EvidenceGuardTests.ASecondChangeToTextAnEarlierOneReplaces_IsLeftOut_BecauseItWouldBeApprovedAndThenSkipped`, `TwoChangesToDifferentPartsOfOneParagraph_AreBothKept_AndOneThatQuotesAnEarlierChangeIsNot` |
+| B6 | `DemoLlmProviderTests.WhatFollowsTheEndOfTheData_IsNotReadAsContent` passed without the code it names. | The test puts a section after the end marker. | The test itself; a deliberate defect now fails it. |
+| A1 | The fact-editing test changed the fact's name, so its matching assertion held whether or not the verification was withdrawn. | It changes only the value. | `Api.Tests · CandidateFactEditApiTests.RewordingAVerifiedFact_MakesItUnverified_AndTakesItOutOfMatching` |
+| C2 | In the sample loader a filter did nothing, the preview was not tied to the built-in rules, and a failure after the upload left a half-loaded workspace without saying so. | Fixed; the preview is read by the built-in rules. | The live run below. |
+| C3 | The smoke test printed "FAIL" for three checks and still ended with success. | Every check stops the script. | The live run below. |
+| C4 | One quotation of the author's first name was left in this document. | Reworded. | |
+| D1 | A page on another site could not get past the endpoints, but each of its posts was counted by the rate limiter, so it could lock the owner out of signing in. | Such a request is refused before it is counted (11.4). | `Api.Tests · AccountAndHostHardeningApiTests.WhatAPageOnAnotherSiteSends_IsRefused_BeforeItCountsAgainstTheAccountLimit`, `WhatTheAppsOwnPagesSend_IsAnswered` |
+| D2 | A login that was being checked against the old password while a reset ran kept its session. | A session is opened under the reset's lock, and only for the password that is still the account's. | `Application.Tests · LocalAccountRecoveryTests.ALoginCheckedAgainstTheOldPassword_WhileAResetIsBeingSaved_OpensNoSession`, `ALoginThatOverlapsANewRecoveryCode_StillOpensItsSession_BecauseThePasswordIsTheSame` |
+| D3 | `AllowedHosts` set to `0.0.0.0`, `[::]` or `;`, or removed while the API ran, switched host filtering off without a warning. | The three names stand in whenever the setting names no host; all three wildcard values are warned about, in both hosts. | `Api.Tests · AccountAndHostHardeningApiTests.WithoutAnyAllowedHost_OnlyThisComputerIsAnswered`, `TurningTheHostCheckOff_IsPossible_AndIsWarnedAboutAtEveryStart`; `Worker.Tests · WorkerHostTests.WithoutAnyAllowedHost_OnlyThisComputerIsAnswered` |
+| D4 | "Forgot password" said that a recovery code "was used up" when the account never had one. | The sentence follows the proof that was used. | `forgot-password.component.spec.ts` |
+| D5 | No test covered the fallback of D3, and the tests that a code is never logged searched only its dashed spelling. | Tests for both. | The tests of D3; `Application.Tests · LocalAccountRecoveryTests.WhatIsTypedIntoAReset_IsNeverLogged` and three assertions in `AccountAndHostHardeningApiTests` |
+| E4 | The import page read the settings once. With a provider saved in another window afterwards, it still said that nothing is sent, and the request sent the resume. | The page asks again before it reads, and it asks for the built-in rules whenever it says that nothing is sent (11.5). The notice no longer repeats what it knew when the settings cannot be read. | `resume-import.component.spec.ts`, `llm-notice.component.spec.ts` |
+| E5 | When a provider failed after it was asked, the audit trail said "read by built-in rules", the same words as when nothing was sent. | The preview and the audit event say that the text was sent (11.5). | `Application.Tests · ResumeAnalysisServiceTests.Preview_WhenTheModelFails_UsesTheBuiltInRules_AndSaysSo`, `Preview_WhenTheModelCannotBeAsked_UsesTheBuiltInRules_AndSaysThatNothingWasSent`; `Api.Tests · DataHandlingApiTests.AResumeSentToAModelThatGaveNoUsableAnswer_IsNotRecordedAsReadOnThisComputerOnly`; `Agents.Tests · LlmEndpointTests.TheProvider_SendsNothing_WithoutAnApiKey` |
+| E6 | A provider address could carry a query, which would be stored and audited but never sent. | A query or a fragment is refused. | `Agents.Tests · LlmEndpointTests.AnythingElse_IsRefused_WithTheReason`, `TheProvider_SendsNothing_ToAnAddressThatIsNotAllowed` |
+| E7 | The description of LIVE in Settings did not say that application forms are submitted. | It does, and so does the question before LIVE is switched on. | |
+| E8 | In the backup test, the assertion that the browser applications come back could not fail. | A second one is prepared before the restore and must be gone after it. | `Api.Tests · DataHandlingApiTests.ABackup_HoldsEveryDataFileAndNoSecret_AndBringsBackTheSearchPreferencesAndTheBrowserApplications` |
+| E9 | Restoring an older backup reset each site's daily count, because the count is taken from `submissions.json`, which an import now replaces. | The applications submitted today are kept through an import (11.5). | `IntegrationTests · DataPortabilityServiceTests.Import_KeepsTheApplicationsSubmittedToday_SoRestoringABackupDoesNotGiveTheDaysSubmissionsBack`, `Import_OfABackupWithoutBrowserApplications_LeavesThoseOnThisComputerAsTheyAre` |
+
+**Found by the last run in the browser.** Two more, which no review and no test had reported:
+
+| # | Finding | Fix | Tests |
+|---|---|---|---|
+| F1 | A refused request showed only "One or more validation errors occurred." `describeError` in `Web/src/app/core/auth.interceptor.ts` took the general title of a validation answer before its reasons, so the reasons this phase wrote for a provider address or a reworded fact never reached the page. | The reasons are shown, and the title only when there are none. | `auth.interceptor.spec.ts`, two new cases |
+| F2 | Three fixed sentences said more than the app does once an AI provider is configured: "Your data stays on this machine" on the sign-in page, "Nothing leaves this machine without your approval" in the side navigation, and the same claim on the Approvals page. An analysis sends a posting, and a preparation the resume text, without an approval. | The sign-in page says that the data is stored on this machine and that job and resume text goes to an AI provider only if one is set up. The other two name what an approval covers: emails, applications and documents. | None, they are fixed sentences; read in the browser. |
+
+**Results.** Every command was run on the final working tree, after the last change.
+
+| Command | Result |
+|---|---|
+| `dotnet build ArvindJobHunter.slnx --no-restore --no-incremental` | Passed. 0 errors. The only compiler warnings are the two from the baseline (`CS8604`, `CA1416`). |
+| `dotnet test ArvindJobHunter.slnx --no-build` | **741 passed**, 0 failed, 0 skipped (562 after PR 1, 312 at the baseline). Domain 104, Application 317, Agents 81, Integration 63, Logging 49, Api 95, Worker 32. |
+| The same with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` | **741 passed.** |
+| `npm test -- --watch=false` | **86 passed** in 17 spec files (48 in 11 after PR 1, 28 in 7 at the baseline). |
+| `npm run build` | Passed. Initial bundle unchanged at 789 kB raw. |
+| `scripts/smoke-test.ps1` against an empty data directory | Passed. It ends with "smoke test passed", which it prints only when every check held. |
+| Deliberate defects | 75 more, 99 with the 24 of PR 1, were put into the production code one at a time and removed again: 21 in group B, 1 in fact editing, 17 in group D, 23 in group E and 13 in the web app. Examples: keeping a change without evidence; applying an approved change whose evidence was withdrawn; holding back a rejection as well; accepting a wrong recovery code, or the same code twice; letting sessions survive a reset; answering every host; counting a request from another site; leaving the secret store in a backup; following a redirect; recording a failed request as one that stayed on the computer; giving the day's submissions back after a restore; saying that nothing is sent with a cloud provider; showing withdrawn evidence as verified. The tests failed for every one. One of them, an API key left in a backup, is caught by `IntegrationTests · DataPortabilityServiceTests` and not by the API test, because a key saved in Settings is kept in `secrets.json`, which no export contains. |
+| Requests against a running API and Worker | A request with `Host: evil.example` is answered 400 by both, by the Worker also when it carries the right secret. The Worker answers 401 without its secret and with a wrong one. A post to `login` with `Origin: https://evil.example` or `Origin: null` is answered 403 "Request from another site"; with the web app's origin, or without an `Origin` header, it reaches the endpoint, which answers 401 for a wrong password. A second run of `load-sample-workspace.ps1` on the loaded workspace is refused and names what it found. Sign-up with an account present is refused, and so is a recovery code that was used. |
+| Run in a browser against a throw-away API | With the offline provider. Sign-up showed the recovery code once and went on only after the confirmation. Uploading a resume added nothing to the profile. The preview listed three profile fields and five facts with their places in the resume, nothing ticked and nothing saved, and the five facts were stored unverified. C# was verified. A second skill was verified and then reworded, and was back at "needs review". A job that names both skills matched on C# only and listed the other as missing. "Prepare application" proposed one change with the evidence `CandidateFact:C#`. After the verification of C# was withdrawn, the job page marked the evidence "not verified now", and "Approve" answered with the message of 11.1 and left the request pending. After signing out, "Forgot password" with the recovery code set a new password and showed the next code; the old password no longer signed in. |
+| The same run, with an OpenAI-compatible provider at an address where nothing listens | An address with a password in it was refused with its reason (after F1). The notice named the provider and what each action sends, and the import page said that the resume text is sent. The read fell back to the built-in rules and said that the text had been sent, or an attempt made. With "Read it on this computer instead" the request carried `builtInRulesOnly=true` and no warning appeared. Reading the same resume again listed nothing new, four facts as already on the profile and the reworded one as different. The audit trail held an entry for each step with the wording of 11.5, and neither the log nor a data file held a password, a recovery code or the API key in plain text. |
+
+Not run in the browser: a provider that answers, executions in DRY_RUN and LIVE, the Worker's documents and browser, the download and restore of a backup, and the "Account recovery" card in Settings. These rest on the automated tests.
+
+### 11.7 Compatibility, open risks and decisions
+
+**What a client of the API notices.**
+
+| Request | Before Phase 1 | Now |
+|---|---|---|
+| `POST /api/settings/master-resume` | Returned an analysis and changed the profile and the facts. | Stores the file only (PR 1). |
+| `POST /api/candidate-profile/import/preview`, `…/confirm` | | New (PR 1). The preview takes `builtInRulesOnly` and reports `llmAskedWithoutResult`. |
+| `PUT /api/candidate-profile/facts/{id}`, `POST /api/auth/recovery-code` | | New. |
+| `POST /api/auth/setup`, `POST /api/auth/signup` | 204 | 200 with `{ recoveryCode }` |
+| `POST /api/auth/reset-password` | 204; needs `currentPassword` | 200 with `{ recoveryCode }`, a code or null; takes `recoveryCode` in place of `currentPassword` |
+| `GET /api/auth/status` | | Also `recoveryCodeSet`, for the signed-in owner. |
+| `POST /api/jobs/{id}/prepare` | Always a resume version, an approval and a letter. | Also `notes`. `resume`, `resumeApproval` and `coverLetter` are null when nothing could be proposed. |
+| `POST /api/jobs/{id}/recruiter-email` | | 409 "No verified facts" when nothing is verified. |
+| `POST /api/approvals/{id}/approve`, `…/execute`, `POST /api/resumes/{id}/request-approval` | | 409 for resume changes whose evidence is not verified now. |
+| `PUT /api/settings` | Any absolute URI as the provider's address. | 400 for an address that is not http or https, or that carries a user name, a password, a query or a fragment. `GET` and `PUT` also return `llmWarning`. |
+| `POST /api/data/import` | Left `submissions.json` and `job-search-preferences.json` alone. | Restores both, and keeps the applications submitted today. |
+| A request that is not a GET, HEAD or OPTIONS and names another site in `Origin` | Handled. | 403. |
+| A request whose `Host` is not `localhost`, `127.0.0.1` or `[::1]` | Handled. | 400. |
+
+The web app follows all of these. A script or another client that called `setup`, `signup` or `reset-password` and expected 204 has to accept 200.
+
+**Stored data.** No data file is new and none changed its shape. `candidate-facts.json` gained the optional provenance and verifier (PR 1), and `account.json` three optional properties for the recovery code. Files written by earlier versions load unchanged. Two effects on earlier data are intended. Facts that an earlier version verified by itself are unverified until they are reviewed (section 10.4). And resume changes that an earlier version stored without evidence, or whose evidence is not a verified fact now, cannot be approved or applied until the application is prepared again (11.1); an approval that was open for them stays open and is refused with the reason.
+
+**Existing tests that changed.** No test was removed in this part of the phase. The set-up or the assertions of these changed, each because the behaviour it relied on is the behaviour this phase removes:
+
+| Test | Change | Reason |
+|---|---|---|
+| `Api.Tests · ApprovalFirstWorkflowTests.FullPipeline_RequiresApprovalBeforeExecution_AndIsIdempotent` | Uploads a master resume first. New assertions on the change, its evidence and the empty notes. | A change must quote a resume. |
+| `Api.Tests · ApprovalFirstWorkflowTests.RecruiterEmail_RequiresARecordedContact_AndNeverGuessesOne` | Adds a verified fact. | An email is written only from verified facts. |
+| `Api.Tests · ResumeImportApiTests.AJobMatchedOnAFactThatIsNoLongerVerified_IsMatchedAgain_BeforeItsSkillsAreUsed` | Two verified skills, one of them withdrawn. | With none left no letter is drafted, and the test inspects the letter. |
+| `Agents.Tests · ToolRobustnessTests` | Passes a verified fact to the tool. | Without one the tool asks no model. |
+| `Agents.Tests · DemoLlmProviderTests` | "Healthcare domain." became "Docker a plus." in a fixture. `WhatFollowsTheEndOfTheData_IsNotReadAsContent` has a section header after the end marker. | Neutral fixtures. The review found that the test passed without the code it names. |
+| `Application.Tests · LocalAuthenticationServiceLoggingTests` | New method signatures; one assertion added. | A reset takes a recovery code. |
+| `Application.Tests · ResumeAnalysisServiceTests.Preview_WithAModelThatAnswersNothing_SaysSo_AndFillsNothingIn`, `Preview_WhenTheModelFails_UsesTheBuiltInRules_AndSaysSo` | The first asserts the new advice; the second has two assertions more. | The switch to read on this computer; the record of whether the text was sent. |
+| `Application.Tests · ExecuteApprovedActionCommandTests` (set-up shared by its resume tests) | The resume change names a verified fact as its evidence. It named none. | An approved change is applied only while its evidence is verified. |
+| `auth.interceptor.spec.ts`, "prefers error, then detail, then title, then validation errors" | Renamed to "…then validation errors, then title". Its four assertions are unchanged; two cases were added beside it. | The reasons of a validation answer are shown before its general title (F1 in 11.6). |
+| 19 test, spec, script and documentation files | A fictional "Jordan Avery" at "Contoso" in place of the author's data. | Neutral onboarding. |
+
+**Open risks.**
+
+| Risk | Detail |
+|---|---|
+| Evidence names a fact; it does not prove the text | A change that names "C#" can say more about C# than the fact does. The same holds for a letter and an email, whose text is not checked at all. Everything is shown in full before approval. Claim-by-claim checking is Phase 4. |
+| Evidence is a name | A change is supported by any verified fact of that name, whatever its type, and by a fact that was reworded and verified again after the change was written. |
+| The Demo provider | It writes the posting's title and company into a proposed sentence, finds skills by looking for their names in the text, and scores a job without required skills at 50 when anything is verified (R8). Its output passes the same checks as a model's. |
+| A match is renewed more often | After any skill is verified, each job is analysed and matched again the next time an application is prepared or an email drafted for it. With a paid provider that is two more requests per job, once. |
+| Contact details in the resume text | They are sent to a configured provider as written (R14). The notice says so; nothing masks them. |
+| A restore trusts its archive (R27) | Unchanged. In addition, an application submitted today that the archive does not know is kept although its job may not be in the archive; it then counts against the cap and is shown nowhere. |
+| A resume change after a template switch | A change is checked against the resume it was proposed for. When the user switches the template afterwards, a change whose text the other file does not contain is skipped at execution, and the receipt says how many were. This was so before Phase 1. |
+| Response time and the user name (R28) | Unchanged. |
+| `account.json.bak` | The store's one backup copy holds the account as it was before the last change, the previous password hash and recovery-code hash included. It is in the data directory, with the same protection as `account.json`, and never in an export. |
+| Two facts of one type and name | Rewording a fact to the name of another creates a second one, as adding by hand does. Both are shown; evidence and matching use the name. |
+| A verification and an edit at the same moment | Each request reads the fact and writes it back. Two that overlap in two windows can lose one of the changes; no interleaving leaves a reworded fact verified. |
+| One web address | The API accepts posts from one web origin (`Web:BaseUrl`), as CORS already did. A second front end, or a browser extension, would need its own entry, which does not exist. |
+| The Worker log in the history (R20) | Removed from the tree; still in commit `279673a`. |
+| Sample data is a script | It checks the workspace before it writes, but nothing stops a user from switching a sample workspace to LIVE afterwards. The sample jobs carry the source `SAMPLE` and addresses that do not exist. |
+| The web templates branch (D2) | Phase 1 changed seven components that `Arvind/external-templates` also changes (dashboard, forgot-password, job-detail, jobs, profile, settings, signup) and added four with inline templates (resume-import, account-recovery, llm-notice, recovery-code). Each further change to the web app makes the merge larger. |
+
+**Decisions for you.**
+
+1. **Commit and push.** Nothing of Phase 1 is committed. It can become one commit per step (PR 1, group B, fact editing, group C, group D, group E, review fixes) or one commit, on the branch `arvind-tatpudi-global-career-agent`, and then a pull request. Say which, or that it should stay local.
+2. **D1, D3 and D8** were built as recommended (reset and review; sample data as a script; a recovery code). Confirm them, or say what should change.
+3. **D2**, the web templates branch: merge it before Phase 2, or go on with inline templates. Phase 2 changes the Jobs and Settings pages heavily.
+4. **D4, D5 and D7** are untouched: Gmail read access, the LinkedIn and Indeed adapters, and `nuget.config`. D5 has to be decided before step 2.5 of Phase 2.
+5. **Group F** (npm audit, `nuget.config`, bundled fonts): do it before Phase 2, with it, or later.
+6. **R27**: should an import check the file paths in its archive and refuse those outside the data directory? That would also refuse a restore on a computer where the master resume lies elsewhere.
+7. **R20**: should the Worker log be taken out of the history? That rewrites the history of a public repository.
+8. **Phase 2**: the questions P1 to P7 in section 12.7.
+
+## 12. Phase 2: file-level plan
+
+**Not started. No Phase 2 code exists.** This section is the proposal to review before any of it is written. Phase 2 is the plan's "global discovery and explainable fit" (plan sections 4.2, 4.3 and 6). It extends `IJobDiscoverySource` and `JobDiscoveryService`; it adds no second discovery path, no new job site, no background refresh and nothing that reads a site behind a login.
+
+### 12.1 What the code does today, and what has to change
+
+Checked against the source on 25 November 2026. Line numbers are in the working tree.
+
+| Finding | Where | Consequence |
+|---|---|---|
+| Sponsorship is always required | `JobDiscoveryService.BuildRequest` passes `RequireVisaSponsorship: true` (L224) | A user who needs no sponsorship gets the same narrow search. |
+| The sponsorship classifier matches fixed phrases and reads a refusal as an offer | `EvaluateSponsorship` (L358), 16 positive and 5 negative phrases (L83–L92) | R6. "We do not provide visa sponsorship" is `MENTIONED`; relocation counts as sponsorship. |
+| Three statuses, and the evidence is one matched phrase | `Domain/Entities/JobEvidence.cs` | No snippet, no source URL, no way for the user to correct it. |
+| The Jobs list hides jobs | `JobEndpoints.cs` L17–L23 uses `IsEligible` (L354) | R5. A job added by hand without a sponsorship phrase is not listed. |
+| The skill threshold is a constant, and a posting that names fewer than three known skills scores 0% | `MinimumSkillMatchPercent = 60`, `MinimumRequiredSkillsDetected = 3` (L17–L18), `SkillCoveragePercent` (L391) | Postings are dropped without the user seeing them; one note gives the count only. |
+| Discovery works out a score and reasons and then drops them | `Rank` (L228) returns `RankedDiscoveredJob`; only the posting is stored (L151) | The user cannot see why a job was imported. |
+| The match score comes from the model | `Agents/Tools/Tools.cs` `MatchJobTool` clamps `parsed.Score` | R8. The same job can score differently on each run. The offline provider answers 50 when the analysis lists no required skill. |
+| Countries are a name list and a keyword list in code | `DefaultCountries` (L20), `CountryKeywords` (L33), `IsInTargetCountries` (L294) | A second, separate detection exists for resume conventions (`Domain/Entities/CountryProfile.cs`, `CountryProfiles.Detect`). "Remote" without a place falls back to the description. |
+| Roles are matched by shared words; there are no aliases | `RoleScore` (L246), `LooksRelevant` in each adapter (substring) | ".NET Developer" does not find "C# Engineer". |
+| Saving preferences twice merges the roles | `settings.component.ts` L448 shows them joined by commas; L477 splits on new lines when saving | R11. |
+| A failing board is logged inside the adapter and skipped | `GreenhouseJobDiscoverySource.cs` L40, `LeverJobDiscoverySource.cs` L40, `ArbeitnowJobDiscoverySource.cs` L36 | R13. `DiscoverAsync` never learns of it, so the result looks complete. |
+| Responses are read whole; boards are queried one after another; the board lists are in code | The three adapters, `SupportedCareerBoards.cs` (26 Greenhouse boards, 6 Lever accounts) | No size limit, no per-source switch, no test for any adapter. |
+| External id and posted date are parsed and then dropped | `DiscoveredJobPosting.ExternalId`, `PostedAt`; `Job` has neither | De-duplication compares the raw URL, or title, company and location (`SamePosting`, L368). Nothing marks a posting that has gone. |
+| A job's URL is stored as given | `JobService.CreateAsync`, `Job.Create` | Found in the Phase 1 review of outbound requests (section 11.5). No request is made with it unchecked, but the stored value is not canonical and need not be a web address. |
+| Texts on the Jobs page state the fixed rules as facts | `jobs.component.ts` L32, L282 ("UK, Europe, Singapore and the UAE", "at least 60% skill match") | They become wrong as soon as the rules are editable. |
+
+### 12.2 Design
+
+**Sponsorship is evidence, not a yes or no.** The five statuses of the plan: `EXPLICITLY_AVAILABLE`, `POSSIBLE_OR_CONSIDERED`, `EXPLICITLY_NOT_AVAILABLE`, `NOT_MENTIONED`, `UNKNOWN`. A deterministic classifier reads the posting sentence by sentence; a sentence that negates wins over one that offers; relocation help alone is recorded as relocation, not as sponsorship. The evidence keeps the sentence (at most 300 characters), the posting's URL, the time it was read and the classifier's version. The user can correct the status; a correction is audited and is never overwritten by a later read. No status says anything about the user's eligibility, and the page says so.
+
+Stored data: `jobs.json` holds the three old status names as text, so they must stay readable. A job whose evidence has no classifier version, or an older one, is classified again from its stored text when it is next read, unless the user corrected it. No file is rewritten at start-up.
+
+**Three filter modes, chosen by the user:** `STRICT` (only explicit availability), `RELAXED` (everything except an explicit refusal; the status is shown), `OFF` (sponsorship is not considered). The mode filters discovery and the default view of the Jobs list; it never hides a job from the list for good.
+
+**The Jobs list shows every job** that is not dismissed, each with a sponsorship badge, and offers filters for status, country, source and fit. `?all=true` stays accepted and changes nothing.
+
+**Preferences replace the constants.** `JobSearchPreferences` gains role families with aliases, countries that can each be switched on or off and marked as a priority, city or region keywords, whether remote roles count, work modes (a set), the sponsorship mode, the minimum fit to mark a job qualified, the minimum skill coverage for discovery, a freshness window, and which sources are on. Every new property is optional with a default, so an existing `job-search-preferences.json` loads unchanged. The starting values the plan names (the role families and the five priority markets) ship as configuration (`Discovery:Defaults` in `appsettings.json`), are shown in Settings as defaults, and apply only until the user saves their own. The rules of the application contain none of them.
+
+**One place decides where a job is.** A location normaliser returns the country, the city when one is named, and whether the role is remote and for which area ("Remote", "Remote - Europe", "Remote (UK)"), together with the words it decided on. It replaces both `CountryKeywords` and `CountryProfiles.Detect`. A remote role with no area stated is "remote, area not stated", not a match for every country.
+
+**The fit score is worked out, not asked for.** A new `JobFitScoringService` computes it from the stored analysis, the verified facts and the preferences. The model still reads the posting (required and preferred skills, seniority); it no longer returns a score. Proposed components and weights, version 1:
+
+| Component | Weight | Not evaluated when |
+|---|---|---|
+| Required skills covered by verified skills | 45 | The analysis lists no required skill |
+| Preferred skills covered | 10 | The analysis lists none |
+| Title against the role families and their aliases | 15 | No role family is set |
+| Location and work mode against the preferences | 15 | The posting names no place and no mode |
+| Sponsorship status against the chosen mode | 10 | The mode is `OFF` |
+| Freshness of the posting | 5 | No posted date is known |
+
+A component that cannot be evaluated is listed as such and left out of the total, so missing information neither raises nor lowers a score. The result stores each component's points, the matched and missing requirements, warnings, and the version of the rules. Two analyses of the same posting with the same facts give the same score. A match stored by an earlier version has no breakdown and says so until the job is analysed again.
+
+**Sources report what happened.** `IJobDiscoverySource.SearchAsync` returns the postings together with a status (`OK`, `PARTIAL`, `FAILED`, `DISABLED`), the errors by board, counts and the time taken. Adapters run with bounded concurrency, read at most a fixed number of bytes per response, do not follow redirects away from the provider's host, and honour cancellation. A repeat within a few minutes answers from memory and says so. Discovery still runs only when the user asks.
+
+**A job has an identity.** `Job` gains optional `SourceKey`, `ExternalId`, `CanonicalUrl`, `PostedAt`, `FirstSeenAt`, `LastSeenAt` and `LastCheckedAt`. A URL is accepted only as an absolute http or https address and is canonicalised (lower-case scheme and host, no fragment, no tracking parameters). Duplicates are found by source and external id, then canonical URL, then company, title and location compared conservatively. A posting that a source no longer lists after a successful run is marked stale and shown as such; it is not deleted, and a job with an application is never archived automatically.
+
+### 12.3 Pull requests and files
+
+Six pull-request-sized steps, in this order. Each one carries its tests and its documentation.
+
+**2.1 Sponsorship evidence and the Jobs list** (R5, R6, decision D6)
+
+| Layer | Files |
+|---|---|
+| Domain | `Entities/JobEvidence.cs`: the five statuses beside the three old names, the snippet, source URL, classifier version, and who corrected it. |
+| Application | New `Features/SponsorshipClassifier.cs`. `Features/JobDiscoveryService.cs`: the phrase lists, `EvaluateSponsorship`, `HasVisaSponsorship` and `IsEligible` go; the classifier and the filter mode take their place. `Features/ApplicationPackageService.cs` L37–L41 and L110. `Features/JobService.cs`: `SetSponsorshipAsync` with the audit event `SPONSORSHIP_CORRECTED`. |
+| Contracts, API | `Contracts/Api/Requests.cs`: `SetSponsorshipRequest`. `Api/Endpoints/JobEndpoints.cs`: `GET /api/jobs` returns every job; new `PUT /api/jobs/{id}/sponsorship`. |
+| Web | `core/models.ts`, `core/api.service.ts`, `features/jobs/jobs.component.ts` (badge, filters, texts), `features/jobs/job-detail.component.ts` (the sentence, its source, the correction). |
+| Tests | New `Application.Tests · SponsorshipClassifierTests` (offers, refusals, negations, relocation only, nothing said, both in one posting). `JobDiscoveryServiceTests`, `ApplicationPackageServiceTests`. `Domain.Tests`: an old `jobs.json` entry loads. `Api.Tests`: a job added by hand is listed; a correction is kept and audited. Vitest: the Jobs page. |
+
+**2.2 Editable preferences** (R11)
+
+| Layer | Files |
+|---|---|
+| Application | `Abstractions/IJobSearchPreferencesProvider.cs` (the model). New `Features/JobSearchPreferencesService.cs` for validation, defaults and the audit event, so that the endpoint only transports. `JobDiscoveryService.BuildRequest`. |
+| Infrastructure | `Persistence/JsonJobSearchPreferencesProvider.cs`. `Api/appsettings.json`: `Discovery:Defaults`. |
+| Contracts, API | `UpdateJobSearchPreferencesRequest` and its response gain the new optional fields. `Api/Endpoints/ReadModelEndpoints.cs`: the two preference endpoints call the service. |
+| Web | The preferences form moves out of `features/settings/settings.component.ts` into its own component with a list editor for roles and aliases. `core/models.ts`, `core/api.service.ts`. |
+| Tests | `IntegrationTests · JsonJobSearchPreferencesProviderTests`: a file from this version loads; a round trip. `Application.Tests`: validation and defaults. `Api.Tests`: the two endpoints. Vitest: saving twice keeps two roles as two roles. |
+
+**2.3 Locations and role aliases**
+
+| Layer | Files |
+|---|---|
+| Domain | New `Entities/LocationNormalizer.cs` with the country catalogue. `Entities/CountryProfile.cs`: `Detect` delegates to it. |
+| Application | `JobDiscoveryService.cs`: `IsInTargetCountries` and the role scoring use the normaliser and the aliases. The three adapters' `LooksRelevant` use the same alias matcher. |
+| Tests | `Domain.Tests`: cities, remote forms, a head office named in the description, names that are also words. `Application.Tests`: aliases (".NET" and "C#", "Full-Stack" and "Fullstack"), target countries, remote roles. |
+
+**2.4 Fit score with its breakdown** (R8)
+
+| Layer | Files |
+|---|---|
+| Domain | `Entities/Job.cs`: `JobMatch` gains an optional breakdown and the rules version. |
+| Application | New `Features/JobFitScoringService.cs`. |
+| Agents | `Tools/Tools.cs`: `MatchJobTool` no longer asks for a score. `AgentOrchestrator.cs`: the threshold comes from the preferences. `Llm/DemoLlmProvider.cs`: `MatchJob` goes. |
+| Contracts, API, Web | The job response carries the breakdown. `job-detail.component.ts`: a "Why this score?" panel. `jobs.component.ts`: the main reasons in the list. |
+| Tests | `Application.Tests · JobFitScoringServiceTests`: each component, a component that cannot be evaluated, the same input twice, the version. `Api.Tests`: a stand-in model that answers a different score each time does not change the stored score. Vitest: the panel. `Agents.Tests · ToolRobustnessTests.MatchJobTool_AcceptsDecimalAndStringScores` tests the behaviour that is removed; it is replaced, and the report will say so. |
+
+**2.5 Source status, limits and adapter tests** (R13)
+
+| Layer | Files |
+|---|---|
+| Application | `Abstractions/IJobDiscoverySource.cs`: the result type. `JobDiscoveryService.DiscoverAsync`: bounded concurrency, a status for each source, partial failure. |
+| Infrastructure | The three adapters; `Jobs/SupportedCareerBoards.cs` becomes options read from `Discovery:Greenhouse:Boards` and `Discovery:Lever:Accounts`, with today's lists as the shipped values; a shared helper for the size limit and the redirect rule; `DependencyInjection.cs`. |
+| Contracts, API, Web | `JobDiscoveryResult` becomes a contract with `sourceStatuses`; `sources` and `notes` stay. The Jobs page shows each source's status; Settings switches a source on or off. |
+| Tests | New `IntegrationTests` for each adapter with a stub handler and fixtures built in the test: a good answer, a board that is gone, malformed JSON, an answer over the limit, a timeout. `Application.Tests` and `Api.Tests`: one source fails, the others' jobs arrive, and the failure is reported. Every stub of `IJobDiscoverySource` in the tests follows the new signature. |
+
+**2.6 Job identity, duplicates and stale postings**
+
+| Layer | Files |
+|---|---|
+| Domain | `Entities/Job.cs`: the optional identity fields. New `Entities/JobUrl.cs`: the canonical form. |
+| Application | `JobDiscoveryService.cs`: `SamePosting` and `NeedsRefresh` use the identity; first and last seen; the stale mark, with `TimeProvider`. `JobService.CreateAsync`. |
+| API, Web | `JobEndpoints.cs`: a URL that is not a web address is refused with 400. The Jobs page marks duplicates and stale postings. |
+| Tests | `Domain.Tests`: the canonical form. `Application.Tests`: the same posting from two sources, a posting that disappears, a job with an application. `Api.Tests`: the URL rule. |
+
+### 12.4 The plan's acceptance tests
+
+| The plan asks for | Covered in |
+|---|---|
+| Postings with positive, negative and absent sponsorship statements | 2.1: `SponsorshipClassifierTests`, and through the API |
+| Target countries and remote jobs | 2.3: the normaliser's tests and the discovery tests |
+| Aliases | 2.3 |
+| Duplicate providers | 2.6 |
+| Partial source failure | 2.5 |
+| Ranking reasons visible in the UI | 2.4: the Vitest spec, and a run in the browser |
+
+### 12.5 Compatibility, and what Phase 2 leaves out
+
+- Every new stored property is optional. `jobs.json`, `job-search-preferences.json` and `settings.json` from this version load unchanged, and no data file is added or renamed. `Api.Tests · DataHandlingApiTests.ABackup_HoldsEveryDataFileAndNoSecret…` fails if a new data file appears without being exported.
+- `/api/jobs/discover` keeps its request and adds to its response. `GET /api/jobs` returns more jobs than before; that is the point of D6.
+- Scores change: a job scored by the model keeps that score until it is analysed again, and says that it was scored by an earlier version.
+- Left out: new job sites (candidates such as Ashby, Workable, SmartRecruiters, Recruitee and Personio would each need their public API and terms checked first), salary read from postings, the language of a role (plan 4.2 lists it; it can be a seventh step or wait for Phase 3), the ATS score (Phase 4), and any change to the LinkedIn and Indeed form adapters (decision D5).
+
+### 12.6 Risks
+
+| Risk | Detail |
+|---|---|
+| The Angular templates | Steps 2.1, 2.2 and 2.4 change the Jobs, job detail and Settings components heavily. Every one of those changes adds to the conflict with `Arvind/external-templates` (R25). Decide D2 before Phase 2 starts. |
+| The source interface changes | `IJobDiscoverySource` is implemented by three adapters and stubbed in three test files. Step 2.5 changes all of them at once. |
+| A classifier is still a reading of text | It will be wrong for some sentences. That is why the sentence is shown, the status can be corrected, and no status is called eligibility. |
+| More jobs are listed | With `RELAXED` as the default, the list grows. The filters and the fit score order it; nothing is hidden for good. |
+| Fixtures | Adapter fixtures are built in the tests from invented companies and texts. No real posting is copied into the repository. |
+
+### 12.7 Decisions needed before Phase 2
+
+| # | Question | Recommendation |
+|---|---|---|
+| P1 | The default sponsorship mode for a new install | `RELAXED`: nothing is hidden, a refusal is filtered out, the status is shown. |
+| P2 | The plan's role families and markets: shipped as editable defaults in configuration, or an empty start? | Configuration defaults, labelled as defaults in Settings. |
+| P3 | The weights in 12.2 | Start with them; they are constants in one file and versioned. |
+| P4 | The language of a role: in Phase 2 or later? | Later, unless you want it as a seventh step. |
+| P5 | D2, the branch order | Before Phase 2. |
+| P6 | D5, the LinkedIn and Indeed adapters | Before step 2.5, which adds the per-source switches. |
+| P7 | A stale posting: after how many days without being seen, and hidden by default or marked? | 14 days, marked and kept in the list. |

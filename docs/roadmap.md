@@ -50,8 +50,8 @@ The direction is the [Global Career Agent plan](GLOBAL_CAREER_AGENT_COPILOT_IMPL
 | Phase | Goal | State |
 | --- | --- | --- |
 | 0 | Rebaseline: build and test baseline, status document, documentation accuracy, CI | Done |
-| 1 | Trust and security: extracted facts are never verified automatically, safe re-import with provenance, generated content needs evidence, password recovery code, audited account changes, host filtering | In progress. Done: facts and resume import (group A in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md), sections 8 and 10). Open: groups B to F |
-| 2 | Global discovery and explainable fit: editable preferences, evidence-backed sponsorship statuses, score breakdown, source status, de-duplication, stale jobs | Planned |
+| 1 | Trust and security: extracted facts are never verified automatically, safe re-import with provenance, generated content needs evidence, password recovery code, audited account changes, host filtering | Implemented, waiting for review. Facts and resume import, generated content needs evidence, fact editing, neutral onboarding with an opt-in sample workspace, account recovery code with audited and rate-limited account requests, host filtering, a complete backup, and a notice of what is sent to an AI provider ([IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md), sections 10 and 11). Not started: the housekeeping in group F, which needs approval |
+| 2 | Global discovery and explainable fit: editable preferences, evidence-backed sponsorship statuses, score breakdown, source status, de-duplication, stale jobs | Planned in detail ([IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md), section 12). Not started |
 | 3 | Candidate profile inbox, review of pasted LinkedIn text, public GitHub and portfolio review | Planned |
 | 4 | Resume studio and ATS keyword estimate, with acceptance of individual edits | Planned |
 | 5 | Pipeline board, follow-up proposals, interview questions, offer notes | Planned |

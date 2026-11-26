@@ -44,6 +44,20 @@ Before the first change the file is copied to `backups/pre-fact-review-<time>/ca
 
 If the check fails, for example because the copy cannot be written, the error is logged and the API starts all the same. The facts in question stay unused, and the check runs again at the next start.
 
+## Account
+
+`account.json` holds the one local account: the user name, the password as a PBKDF2-SHA512 hash (210,000 iterations) with its salt, and three properties added for the recovery code: `recoveryCodeSalt`, `recoveryCodeHash` and `recoveryCodeIssuedAt`. The code itself is never stored. All three are optional, so a file written by an earlier version loads unchanged; such an account has no recovery code until the user creates one in Settings or changes the password. The file is never part of an export. Like every data file it has one backup copy, `account.json.bak`, which holds the account as it was before the last change.
+
+## Backup and restore
+
+`GET /api/data/export` returns a .zip of these files: `agent-runs.json`, `application-packages.json`, `applications.json`, `approvals.json`, `audit.json`, `candidate-facts.json`, `candidate.json`, `emails.json`, `google-oauth.json`, `job-search-preferences.json`, `jobs.json`, `receipts.json`, `resumes.json`, `settings.json` and `submissions.json`, plus a `manifest.json`.
+
+Never exported: `account.json`, `google-token.json`, `secrets.json` and the `keys/` folder. The LLM API key inside `settings.json` is blanked in the export. `google-oauth.json` holds the client id and the redirect address; the client secret is in `secrets.json`. The documents under `resumes/`, the logs and the backups are not part of the export either. A test fails when the application writes a data file that is neither exported nor one of the three secret files (`Api.Tests · DataHandlingApiTests`).
+
+`POST /api/data/import` accepts only those file names at the top level of the archive, checks that each is a JSON envelope, copies the files it is about to replace to `backups/pre-import-<time>/`, replaces them, and reloads the in-memory copies. Two things on this computer are kept. An API key that is saved here is kept, because an export has none to put in its place. And the applications in `submissions.json` that were submitted today (UTC) are kept, in place of what the archive says about them or in addition to it: each site's daily cap counts them, and an older backup would otherwise give the day's submissions back. The facts are then checked as described under "Candidate facts".
+
+A restore trusts its archive as the user's own data. Verifications, approvals and the file paths recorded in it (master resume, resume library, tailored resumes, screenshots) are taken as they are, and a path is opened when its page is shown. Restore only an export made by this application for this user.
+
 ## Limits
 
 This is single-user, local persistence. It does not support cross-process concurrent writers or transactional changes across multiple files. A database migration remains appropriate when multi-user access, high write volume, query complexity, or distributed execution becomes necessary.
