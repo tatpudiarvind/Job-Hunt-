@@ -30,7 +30,7 @@ The API also prints the log folder at startup (`Job Hunter API ready … Markdow
 
 | Time | Level | Source | Message | Correlation |
 | :--- | :--- | :--- | :--- | :--- |
-| 14:47:54.474 | ⚠️ WARN | Features.LocalAuthenticationService | Login failed for arvind: wrong password | `0bd8b6f2…` |
+| 14:47:54.474 | ⚠️ WARN | Features.LocalAuthenticationService | Login failed for jordan: wrong password | `0bd8b6f2…` |
 | 14:47:54.765 | ℹ️ INFO | Agents.AgentOrchestrator | Agent run b336… started: JobAnalysisAgent/AnalyzeAndMatch for job … (LLM Demo, DEMO mode) | `12a6af99…` |
 | 14:47:54.860 | ℹ️ INFO | Logging.RequestLoggingMiddleware | POST /api/jobs/…/analyze → 200 in 132.3 ms | `12a6af99…` |
 | 14:47:57.723 | ⚠️ WARN | Agents.AgentOrchestrator | Tool AnalyzeJobTool failed in 2046 ms (run 2817…): No connection could be made … ⤵ | `cfd9c0f4…` |

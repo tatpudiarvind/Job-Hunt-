@@ -21,10 +21,10 @@ public sealed class LoggingAndRegressionTests : IClassFixture<ApiFactory>
         var status = await client.GetFromJsonAsync<JsonElement>("/api/auth/status");
         if (!status.GetProperty("configured").GetBoolean())
         {
-            (await client.PostAsJsonAsync("/api/auth/setup", new { username = "arvind", password = Password })).EnsureSuccessStatusCode();
+            (await client.PostAsJsonAsync("/api/auth/setup", new { username = "jordan", password = Password })).EnsureSuccessStatusCode();
         }
 
-        var login = await client.PostAsJsonAsync("/api/auth/login", new { username = "arvind", password = Password });
+        var login = await client.PostAsJsonAsync("/api/auth/login", new { username = "jordan", password = Password });
         login.EnsureSuccessStatusCode();
         var session = await login.Content.ReadFromJsonAsync<JsonElement>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.GetProperty("token").GetString());
@@ -72,7 +72,7 @@ public sealed class LoggingAndRegressionTests : IClassFixture<ApiFactory>
         Assert.Contains("# 📒 Job Hunter API — log for", log);
         Assert.Contains("## ▶️ Session started", log);
         Assert.Contains("Job Hunter API ready in Development", log);
-        Assert.Contains("Login succeeded for arvind", log);
+        Assert.Contains("Login succeeded for jordan", log);
         Assert.DoesNotContain(Password, log);
         Assert.DoesNotContain(client.DefaultRequestHeaders.Authorization!.Parameter!, log);
     }
@@ -183,7 +183,7 @@ public sealed class LoggingAndRegressionTests : IClassFixture<ApiFactory>
 
         using var form = new MultipartFormDataContent();
         var file = new ByteArrayContent(TestDocuments.Docx(
-            "Arvind Tatpudi",
+            "Jordan Avery",
             "Senior .NET Engineer",
             "Skills",
             "C#, ASP.NET Core, Azure, Docker",
@@ -220,7 +220,7 @@ public sealed class LoggingAndRegressionTests : IClassFixture<ApiFactory>
         var previewResponse = await client.PostAsync("/api/candidate-profile/import/preview", null);
         previewResponse.EnsureSuccessStatusCode();
         var preview = await previewResponse.Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("Arvind Tatpudi", preview.GetProperty("profile").EnumerateArray().Single(f => f.GetProperty("field").GetString() == "NAME").GetProperty("proposed").GetString());
+        Assert.Equal("Jordan Avery", preview.GetProperty("profile").EnumerateArray().Single(f => f.GetProperty("field").GetString() == "NAME").GetProperty("proposed").GetString());
         Assert.Equal("Senior .NET Engineer", preview.GetProperty("profile").EnumerateArray().Single(f => f.GetProperty("field").GetString() == "CURRENT_ROLE").GetProperty("proposed").GetString());
         var items = preview.GetProperty("items").EnumerateArray().ToList();
         Assert.True(items.Count(i => i.GetProperty("factType").GetString() == "SKILL") >= 1);
@@ -236,7 +236,7 @@ public sealed class LoggingAndRegressionTests : IClassFixture<ApiFactory>
         confirmed.EnsureSuccessStatusCode();
 
         var profile = await client.GetFromJsonAsync<JsonElement>("/api/candidate-profile");
-        Assert.Equal("Arvind Tatpudi", profile.GetProperty("name").GetString());
+        Assert.Equal("Jordan Avery", profile.GetProperty("name").GetString());
         Assert.Equal("Senior .NET Engineer", profile.GetProperty("currentRole").GetString());
 
         var facts = await client.GetFromJsonAsync<JsonElement>("/api/candidate-profile/facts");

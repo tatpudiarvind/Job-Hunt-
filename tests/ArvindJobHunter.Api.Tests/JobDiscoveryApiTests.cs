@@ -39,7 +39,7 @@ public sealed class JobDiscoveryApiTests
     {
         var client = factory.CreateClient();
         var status = await client.GetFromJsonAsync<JsonElement>("/api/auth/status");
-        var credentials = new { username = "arvind", password = "correct-horse-battery-staple" };
+        var credentials = new { username = "jordan", password = "correct-horse-battery-staple" };
         if (!status.GetProperty("configured").GetBoolean())
         {
             (await client.PostAsJsonAsync("/api/auth/setup", credentials)).EnsureSuccessStatusCode();

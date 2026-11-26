@@ -17,7 +17,7 @@ public sealed class JobDiscoveryServiceTests
         var audit = new AuditService(auditStore, NullLogger<AuditService>.Instance);
         var jobService = new JobService(jobs, applications, audit, NullLogger<JobService>.Instance);
         var profileService = new CandidateProfileService(new InMemoryCandidateProfileRepository(
-            new CandidateProfile(CandidateProfileService.LocalCandidateId, "Arvind", "Senior .NET Engineer", null)),
+            new CandidateProfile(CandidateProfileService.LocalCandidateId, "Jordan", "Senior .NET Engineer", null)),
             NullLogger<CandidateProfileService>.Instance);
         var factService = new CandidateFactService(facts, audit, NullLogger<CandidateFactService>.Instance);
 
@@ -96,7 +96,7 @@ public sealed class JobDiscoveryServiceTests
         await jobs.UpsertAsync(Job.Create("Engineer", "C", "Austin, US", "Fake", null, "Kubernetes, Rust, Java. Visa sponsorship available."), CancellationToken.None);
         await jobs.UpsertAsync(Job.Create("Engineer", "D", "London", "Fake", null, "Kubernetes, Rust, Java. Great team."), CancellationToken.None);
         var service = new JobDiscoveryService([], new CandidateProfileService(new InMemoryCandidateProfileRepository(
-            new CandidateProfile(CandidateProfileService.LocalCandidateId, "Arvind", "Engineer", null)), NullLogger<CandidateProfileService>.Instance),
+            new CandidateProfile(CandidateProfileService.LocalCandidateId, "Jordan", "Engineer", null)), NullLogger<CandidateProfileService>.Instance),
             new CandidateFactService(facts, audit, NullLogger<CandidateFactService>.Instance),
             new StubJobSearchPreferencesProvider(new JobSearchPreferences()), jobService, audit, NullLogger<JobDiscoveryService>.Instance);
 

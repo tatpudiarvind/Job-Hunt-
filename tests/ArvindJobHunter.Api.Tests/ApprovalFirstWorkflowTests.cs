@@ -49,7 +49,7 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
     {
         var client = factory.CreateClient();
         var status = await client.GetFromJsonAsync<JsonElement>("/api/auth/status");
-        var credentials = new { username = "arvind", password = "correct-horse-battery-staple" };
+        var credentials = new { username = "jordan", password = "correct-horse-battery-staple" };
         if (!status.GetProperty("configured").GetBoolean())
         {
             var setup = await client.PostAsJsonAsync("/api/auth/setup", credentials);
@@ -96,7 +96,7 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
         using var isolatedFactory = new ApiFactory();
         var client = isolatedFactory.CreateClient();
         var status = await client.GetFromJsonAsync<JsonElement>("/api/auth/status");
-        var credentials = new { username = "arvind", password = "correct-horse-battery-staple" };
+        var credentials = new { username = "jordan", password = "correct-horse-battery-staple" };
         if (!status.GetProperty("configured").GetBoolean())
         {
             var setup = await client.PostAsJsonAsync("/api/auth/setup", credentials);
@@ -155,7 +155,7 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
         using var isolatedFactory = new ApiFactory();
         var client = isolatedFactory.CreateClient();
         var status = await client.GetFromJsonAsync<JsonElement>("/api/auth/status");
-        var credentials = new { username = "arvind", password = "correct-horse-battery-staple" };
+        var credentials = new { username = "jordan", password = "correct-horse-battery-staple" };
         if (!status.GetProperty("configured").GetBoolean())
         {
             var setup = await client.PostAsJsonAsync("/api/auth/setup", credentials);
@@ -216,7 +216,7 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
             company = "Test GmbH",
             location = "Remote",
             source = "MANUAL",
-            description = "Looking for C#, .NET, ASP.NET Core, Azure, microservices, LLMs and RAG experience. Healthcare a plus."
+            description = "Looking for C#, .NET, ASP.NET Core, Azure, microservices, LLMs and RAG experience. Kubernetes a plus."
         });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var job = await created.Content.ReadFromJsonAsync<JsonElement>();
@@ -291,24 +291,24 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
     {
         using var isolatedFactory = new ApiFactory();
         var client = isolatedFactory.CreateClient();
-        var signup = await client.PostAsJsonAsync("/api/auth/signup", new { username = "arvind", password = "correct-horse-battery-staple" });
+        var signup = await client.PostAsJsonAsync("/api/auth/signup", new { username = "jordan", password = "correct-horse-battery-staple" });
         signup.EnsureSuccessStatusCode();
 
-        var login = await client.PostAsJsonAsync("/api/auth/login", new { username = "arvind", password = "correct-horse-battery-staple" });
+        var login = await client.PostAsJsonAsync("/api/auth/login", new { username = "jordan", password = "correct-horse-battery-staple" });
         login.EnsureSuccessStatusCode();
         var session = await login.Content.ReadFromJsonAsync<JsonElement>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.GetProperty("token").GetString());
 
-        var reset = await client.PostAsJsonAsync("/api/auth/reset-password", new { username = "arvind", currentPassword = "correct-horse-battery-staple", newPassword = "new-correct-horse-battery-staple" });
+        var reset = await client.PostAsJsonAsync("/api/auth/reset-password", new { username = "jordan", currentPassword = "correct-horse-battery-staple", newPassword = "new-correct-horse-battery-staple" });
         reset.EnsureSuccessStatusCode();
 
         var oldSessionResponse = await client.GetAsync("/api/jobs");
         Assert.Equal(HttpStatusCode.Unauthorized, oldSessionResponse.StatusCode);
 
-        var oldPasswordLogin = await isolatedFactory.CreateClient().PostAsJsonAsync("/api/auth/login", new { username = "arvind", password = "correct-horse-battery-staple" });
+        var oldPasswordLogin = await isolatedFactory.CreateClient().PostAsJsonAsync("/api/auth/login", new { username = "jordan", password = "correct-horse-battery-staple" });
         Assert.Equal(HttpStatusCode.Unauthorized, oldPasswordLogin.StatusCode);
 
-        var newPasswordLogin = await isolatedFactory.CreateClient().PostAsJsonAsync("/api/auth/login", new { username = "arvind", password = "new-correct-horse-battery-staple" });
+        var newPasswordLogin = await isolatedFactory.CreateClient().PostAsJsonAsync("/api/auth/login", new { username = "jordan", password = "new-correct-horse-battery-staple" });
         newPasswordLogin.EnsureSuccessStatusCode();
     }
 
@@ -317,13 +317,13 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
     {
         using var isolatedFactory = new ApiFactory();
         var client = isolatedFactory.CreateClient();
-        var signup = await client.PostAsJsonAsync("/api/auth/signup", new { username = "arvind", password = "correct-horse-battery-staple" });
+        var signup = await client.PostAsJsonAsync("/api/auth/signup", new { username = "jordan", password = "correct-horse-battery-staple" });
         signup.EnsureSuccessStatusCode();
 
-        var reset = await client.PostAsJsonAsync("/api/auth/reset-password", new { username = "arvind", currentPassword = "wrong-current-password", newPassword = "new-correct-horse-battery-staple" });
+        var reset = await client.PostAsJsonAsync("/api/auth/reset-password", new { username = "jordan", currentPassword = "wrong-current-password", newPassword = "new-correct-horse-battery-staple" });
         Assert.Equal(HttpStatusCode.BadRequest, reset.StatusCode);
 
-        var oldPasswordLogin = await isolatedFactory.CreateClient().PostAsJsonAsync("/api/auth/login", new { username = "arvind", password = "correct-horse-battery-staple" });
+        var oldPasswordLogin = await isolatedFactory.CreateClient().PostAsJsonAsync("/api/auth/login", new { username = "jordan", password = "correct-horse-battery-staple" });
         oldPasswordLogin.EnsureSuccessStatusCode();
     }
 

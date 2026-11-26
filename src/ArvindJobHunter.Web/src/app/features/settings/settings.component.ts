@@ -251,7 +251,7 @@ import { ProgressBarModule } from 'primeng/progressbar';
               <form class="stack" (ngSubmit)="save()">
                 <div class="field">
                   <label class="field-label" for="f-resume">Path to .docx or .pdf</label>
-                  <input id="f-resume" pInputText name="resume" [(ngModel)]="form.masterResumePath" placeholder="D:\\Documents\\Arvind-Resume.docx" />
+                  <input id="f-resume" pInputText name="resume" [(ngModel)]="form.masterResumePath" placeholder="D:\\Documents\\Resume.docx" />
                 </div>
                 <div class="row end"><button pButton outlined type="submit" [disabled]="busy()">Save path</button></div>
               </form>

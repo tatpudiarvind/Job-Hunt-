@@ -82,12 +82,12 @@ public sealed class OpenXmlResumeDocumentServiceTests : IDisposable
         var output = await TailorAsync(
             new Paragraph(
                 new Run(Preserved("Portfolio for .NET work: ")),
-                new Hyperlink(new Run(new RunProperties(new RunStyle { Val = "Hyperlink" }), Preserved("github.com/arvind"))) { Id = "rId99" }),
+                new Hyperlink(new Run(new RunProperties(new RunStyle { Val = "Hyperlink" }), Preserved("github.com/jordan-avery"))) { Id = "rId99" }),
             new ResumeChange("Links", ".NET work", ".NET and Azure work", ["Job asks for Azure"]));
 
         using var result = WordprocessingDocument.Open(output, false);
         var hyperlink = Assert.Single(result.MainDocumentPart!.Document.Body!.Descendants<Hyperlink>());
-        Assert.Equal("github.com/arvind", hyperlink.InnerText);
+        Assert.Equal("github.com/jordan-avery", hyperlink.InnerText);
         Assert.Equal("Hyperlink", hyperlink.Descendants<RunStyle>().Single().Val?.Value);
         Assert.StartsWith("Portfolio for .NET and Azure work: ", result.MainDocumentPart.Document.Body.InnerText);
     }

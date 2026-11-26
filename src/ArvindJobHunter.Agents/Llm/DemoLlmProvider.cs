@@ -15,7 +15,7 @@ public sealed partial class DemoLlmProvider : ILlmProvider
 {
     private static readonly string[] KnownSkills =
     [
-        "C#", ".NET", "ASP.NET Core", "Microservices", "Azure", "AWS", "RAG", "LLMs", "LLM", "OpenAI", "Healthcare", "DICOM", "Medical Imaging",
+        "C#", ".NET", "ASP.NET Core", "Microservices", "Azure", "AWS", "RAG", "LLMs", "LLM", "OpenAI",
         "Angular", "React", "TypeScript", "WPF", "NUnit", "xUnit", "Integration Testing", "SQL", "SQL Server", "PostgreSQL", "Docker", "Kubernetes",
         "REST", "gRPC", "Entity Framework", "CI/CD", "Git", "Python", "Java", "Agile", "Scrum", "DevOps", "Terraform", "Kafka", "RabbitMQ", "Redis"
     ];

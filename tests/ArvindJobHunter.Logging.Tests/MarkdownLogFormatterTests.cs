@@ -40,7 +40,7 @@ public sealed class MarkdownLogFormatterTests
     [InlineData("/callback?state=abc&code=xyz#frag", "/callback?state=***&code=***#frag")]
     [InlineData("LlmApiKey=abc123; Model=gpt", "LlmApiKey=***; Model=gpt")]
     [InlineData("X-Worker-Secret: 0123456789ABCDEF", "X-Worker-Secret: ***")]
-    [InlineData("Password reset performed for 'arvind'", "Password reset performed for 'arvind'")]
+    [InlineData("Password reset performed for 'jordan'", "Password reset performed for 'jordan'")]
     [InlineData("Mode=LIVE; Llm=OpenAI; ClientIdLength=72", "Mode=LIVE; Llm=OpenAI; ClientIdLength=72")]
     public void Redactor_MasksSecrets_AndLeavesOrdinaryTextAlone(string input, string expected) =>
         Assert.Equal(expected, LogRedactor.Redact(input));

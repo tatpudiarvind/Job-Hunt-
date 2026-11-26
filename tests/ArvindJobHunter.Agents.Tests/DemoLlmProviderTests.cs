@@ -14,13 +14,24 @@ public sealed class DemoLlmProviderTests
     [Fact]
     public async Task JobAnalysis_ReturnsValidJsonWithDetectedSkills()
     {
-        var response = await provider.CompleteAsync(Request("JobAnalysis", "Senior engineer: C#, ASP.NET Core, Azure and Kubernetes. Healthcare domain."), CancellationToken.None);
+        var response = await provider.CompleteAsync(Request("JobAnalysis", "Senior engineer: C#, ASP.NET Core, Azure and Kubernetes. Docker a plus."), CancellationToken.None);
 
         Assert.Equal("Demo", response.Provider);
         using var doc = JsonDocument.Parse(response.Content);
         var required = doc.RootElement.GetProperty("requiredSkills").EnumerateArray().Select(e => e.GetString()).ToList();
         Assert.Contains("C#", required);
         Assert.Contains("Azure", required);
+    }
+
+    [Fact]
+    public async Task JobAnalysis_ReadsALineOfBusinessAsText_NotAsASkill()
+    {
+        // The skills the offline provider knows are general ones. They do not carry the industry of whoever wrote the list.
+        var response = await provider.CompleteAsync(Request("JobAnalysis", "Engineer for a healthcare company: C# for DICOM and medical imaging systems."), CancellationToken.None);
+
+        using var doc = JsonDocument.Parse(response.Content);
+        Assert.Equal(["C#"], Strings(doc.RootElement, "requiredSkills"));
+        Assert.Empty(Strings(doc.RootElement, "niceToHaveSkills"));
     }
 
     [Fact]
@@ -35,10 +46,10 @@ public sealed class DemoLlmProviderTests
     [Fact]
     public async Task ResumeProfile_ReturnsStructuredResumeData()
     {
-        var response = await provider.CompleteAsync(Request("ResumeProfile", "### RESUME_TEXT:\nArvind Tatpudi\nSenior .NET Engineer\nSkills: C#, ASP.NET Core, Azure, Docker\nExperience: 2021-Present Senior .NET Engineer at Contoso\nEducation: Master of Science, University of Leeds\nCertifications: Azure Developer Associate\nPreferences: Remote, UK, Europe"), CancellationToken.None);
+        var response = await provider.CompleteAsync(Request("ResumeProfile", "### RESUME_TEXT:\nJordan Avery\nSenior .NET Engineer\nSkills: C#, ASP.NET Core, Azure, Docker\nExperience: 2021-Present Senior .NET Engineer at Contoso\nEducation: Master of Science, University of Leeds\nCertifications: Azure Developer Associate\nPreferences: Remote, UK, Europe"), CancellationToken.None);
 
         using var doc = JsonDocument.Parse(response.Content);
-        Assert.Equal("Arvind Tatpudi", doc.RootElement.GetProperty("name").GetString());
+        Assert.Equal("Jordan Avery", doc.RootElement.GetProperty("name").GetString());
         Assert.Contains("C#", doc.RootElement.GetProperty("skills").EnumerateArray().Select(e => e.GetString()));
         Assert.Contains("Remote", doc.RootElement.GetProperty("preferences").EnumerateArray().Select(e => e.GetString()));
     }

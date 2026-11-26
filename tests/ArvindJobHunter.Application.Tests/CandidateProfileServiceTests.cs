@@ -16,15 +16,15 @@ public sealed class CandidateProfileServiceTests
 
         var profile = await service.UpdateAsync(
             id,
-            "Arvind Tatpudi",
+            "Jordan Avery",
             "Senior Software Engineer",
-            "Siemens Healthineers",
+            "Contoso",
             CancellationToken.None);
 
         Assert.Equal(id, profile.Id);
-        Assert.Equal("Arvind Tatpudi", profile.Name);
+        Assert.Equal("Jordan Avery", profile.Name);
         Assert.Equal("Senior Software Engineer", profile.CurrentRole);
-        Assert.Equal("Siemens Healthineers", profile.CurrentCompany);
+        Assert.Equal("Contoso", profile.CurrentCompany);
     }
 
     [Fact]
@@ -34,8 +34,8 @@ public sealed class CandidateProfileServiceTests
         var service = new CandidateProfileService(repository, NullLogger<CandidateProfileService>.Instance);
         var id = Guid.NewGuid();
 
-        await service.UpdateAsync(id, "Arvind Tatpudi", "Senior Software Engineer", "Siemens Healthineers", CancellationToken.None);
-        var updated = await service.UpdateAsync(id, "Arvind Tatpudi", "AI Software Engineer", null, CancellationToken.None);
+        await service.UpdateAsync(id, "Jordan Avery", "Senior Software Engineer", "Contoso", CancellationToken.None);
+        var updated = await service.UpdateAsync(id, "Jordan Avery", "AI Software Engineer", null, CancellationToken.None);
 
         Assert.Equal(id, updated.Id);
         Assert.Equal("AI Software Engineer", updated.CurrentRole);
