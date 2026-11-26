@@ -25,6 +25,12 @@ import { ButtonModule } from 'primeng/button';
       }
 
       @if (dashboard(); as d) {
+        @if (d.factsNeedingReview > 0) {
+          <div class="alert warn" data-testid="facts-review-prompt">
+            <span class="material-symbols-rounded">rule</span>
+            <span>{{ d.factsNeedingReview }} fact(s) read from your resume are waiting for your review. They are not used for matching or applications until you verify them. <a routerLink="/profile" [queryParams]="{ filter: 'review' }">Review them</a></span>
+          </div>
+        }
         <div class="grid-3 metrics">
           <div class="metric"><b>{{ d.jobs }}</b><span>Jobs tracked</span></div>
           <div class="metric"><b>{{ d.qualifiedJobs }}</b><span>Qualified matches</span></div>

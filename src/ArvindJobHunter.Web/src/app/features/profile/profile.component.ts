@@ -1,10 +1,13 @@
 import { Component, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, RouterLink } from '@angular/router';
 import { SelectModule } from 'primeng/select';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { ApiService } from '../../core/api.service';
-import { CandidateFact, CandidateProfile } from '../../core/models';
+import { CandidateFact, CandidateProfile, FactProvenance } from '../../core/models';
 import { describeError } from '../../core/auth.interceptor';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { LoadingSkeletonComponent } from '../../shared/loading-skeleton.component';
@@ -13,8 +16,11 @@ import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { TooltipModule } from 'primeng/tooltip';
 import { ProgressBarModule } from 'primeng/progressbar';
+import { evidenceLocation, readBy } from './fact-evidence';
 
 const FACT_TYPES = ['SKILL', 'EXPERIENCE', 'EDUCATION', 'CERTIFICATION', 'LANGUAGE', 'ACHIEVEMENT'];
+
+type FactFilter = 'ALL' | 'VERIFIED' | 'UNVERIFIED' | 'REVIEW';
 
 function blankProfile(): CandidateProfile {
   return { id: '', name: '', currentRole: '', currentCompany: null, updatedAt: '', version: '' };
@@ -23,13 +29,28 @@ function blankProfile(): CandidateProfile {
 @Component({
   selector: 'app-profile',
   standalone: true,
-  imports: [ButtonModule, InputTextModule, TooltipModule, ProgressBarModule, FormsModule, SelectModule, SelectButtonModule, PageHeaderComponent, LoadingSkeletonComponent],
+  imports: [ButtonModule, InputTextModule, TooltipModule, ProgressBarModule, FormsModule, SelectModule, SelectButtonModule, RouterLink, DatePipe, PageHeaderComponent, LoadingSkeletonComponent],
   template: `
     <div class="page">
-      <app-page-header eyebrow="Truth layer" title="Profile & verified facts" icon="person" subtitle="Only verified facts are used for matching and resume tailoring. The agent cannot invent experience you have not recorded here." />
+      <app-page-header eyebrow="Truth layer" title="Profile & verified facts" icon="person" subtitle="Only verified facts are used for matching and resume tailoring. The agent cannot invent experience you have not recorded here.">
+        <a pButton outlined routerLink="/profile/import"><span class="material-symbols-rounded">upload_file</span>Add facts from resume</a>
+      </app-page-header>
 
       @if (busy()) { <p-progressbar mode="indeterminate" styleClass="busy-bar" /> }
       @if (error()) { <div class="alert error"><span class="material-symbols-rounded">error</span><span>{{ error() }}</span></div> }
+      @if (reviewCount() > 0) {
+        <div class="alert warn" data-testid="review-banner">
+          <span class="material-symbols-rounded">rule</span>
+          <div class="banner">
+            <b>{{ reviewCount() }} fact(s) read from your resume need your review.</b>
+            <span>They are not used for matching, resumes, emails or application forms until you mark them verified. Check each one against its source and delete what is wrong.</span>
+            @if (earlierVersionCount() > 0) {
+              <span data-testid="earlier-version-note">{{ earlierVersionCount() }} of them were read by an earlier version of this app, which marked resume facts verified without asking. They are unverified again until you review them.</span>
+            }
+            @if (filter() !== 'REVIEW') { <button pButton text type="button" (click)="filter.set('REVIEW')">Show only these</button> }
+          </div>
+        </div>
+      }
 
       <div class="layout">
         <div class="stack">
@@ -70,10 +91,15 @@ function blankProfile(): CandidateProfile {
             <div class="item fact">
               <div class="main">
                 <div class="row"><span class="chip">{{ f.factType }}</span><b>{{ f.name }}</b>
-                  @if (f.isVerified) { <span class="chip success">verified</span> } @else { <span class="chip warn">unverified</span> }
+                  @if (f.isVerified) { <span class="chip success">verified</span> }
+                  @else if (f.needsReview) { <span class="chip warn">needs review</span> }
+                  @else { <span class="chip warn">unverified</span> }
                 </div>
-                <span>{{ f.value }}</span>
-                @if (f.sourceReference) { <span class="muted small">Source: {{ f.sourceReference }}</span> }
+                @if (f.value !== f.name) { <span>{{ f.value }}</span> }
+                @if (latestSource(f); as source) {
+                  <span class="muted small evidence" data-testid="fact-evidence">From {{ source.documentName }}@if (where(source)) { · {{ where(source) }}}@if (source.excerpt) {: “{{ source.excerpt }}”}</span>
+                  <span class="muted small">Read by {{ reader(source) }} on {{ source.importedAt | date:'mediumDate' }}@if (f.provenance.length > 1) { · found in {{ f.provenance.length }} documents}</span>
+                } @else if (f.sourceReference) { <span class="muted small">Source: {{ f.sourceReference }}</span> }
               </div>
               <div class="row side">
                 @if (!f.isVerified) { <button pButton outlined [disabled]="busy()" (click)="verify(f)">Mark verified</button> }
@@ -93,9 +119,11 @@ function blankProfile(): CandidateProfile {
     .layout { display: grid; gap: 1.5rem; grid-template-columns: minmax(300px, 380px) 1fr; align-items: start; }
     .toolbar { margin-bottom: .75rem; }
     .no-mb { margin-bottom: 0; }
-    .fact { display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; }
-    .fact .main { display: grid; gap: .3rem; min-width: 0; }
+    .fact { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem 1rem; align-items: flex-start; }
+    .fact .main { display: grid; gap: .3rem; min-width: 0; flex: 1 1 16rem; }
     .fact .side { flex: none; }
+    .evidence { font-style: italic; overflow-wrap: anywhere; }
+    .banner { display: grid; gap: .35rem; justify-items: start; }
     @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
     @media (max-width: 640px) { .fact { flex-direction: column; } }
   `]
@@ -103,23 +131,39 @@ function blankProfile(): CandidateProfile {
 export class ProfileComponent {
   private readonly api = inject(ApiService);
   private readonly notify = inject(NotifyService);
+  private readonly route = inject(ActivatedRoute);
   readonly types = FACT_TYPES;
   readonly profile = signal<CandidateProfile | null>(null);
   readonly facts = signal<CandidateFact[]>([]);
   readonly error = signal('');
   readonly busy = signal(false);
   readonly loaded = signal(false);
-  readonly filter = signal<'ALL' | 'VERIFIED' | 'UNVERIFIED'>('ALL');
+  readonly filter = signal<FactFilter>('ALL');
   readonly verifiedCount = computed(() => this.facts().filter(f => f.isVerified).length);
+  /** Facts read from a document that the user has not verified. They are not used anywhere until verified. */
+  readonly reviewCount = computed(() => this.facts().filter(f => f.needsReview).length);
+  /** Of those, the ones with no recorded evidence: an earlier version imported them and marked them verified by itself. */
+  readonly earlierVersionCount = computed(() => this.facts().filter(f => f.needsReview && f.provenance.length === 0).length);
   readonly filterOptions = computed(() => [
     { label: 'All', value: 'ALL' },
     { label: `Verified (${this.verifiedCount()})`, value: 'VERIFIED' },
-    { label: `Unverified (${this.facts().length - this.verifiedCount()})`, value: 'UNVERIFIED' }
+    { label: `Unverified (${this.facts().length - this.verifiedCount()})`, value: 'UNVERIFIED' },
+    ...(this.reviewCount() > 0 || this.filter() === 'REVIEW' ? [{ label: `Needs review (${this.reviewCount()})`, value: 'REVIEW' }] : [])
   ]);
-  readonly visible = computed(() => { const f = this.filter(); return this.facts().filter(x => f === 'ALL' || (f === 'VERIFIED') === x.isVerified); });
+  readonly visible = computed(() => {
+    const f = this.filter();
+    return this.facts().filter(x => f === 'ALL' || (f === 'REVIEW' ? x.needsReview : (f === 'VERIFIED') === x.isVerified));
+  });
   fact = { factType: 'SKILL', name: '', value: '', sourceReference: '' };
 
-  constructor() { void this.load(); }
+  constructor() {
+    this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe(params => { if (params.get('filter') === 'review') this.filter.set('REVIEW'); });
+    void this.load();
+  }
+
+  latestSource(fact: CandidateFact): FactProvenance | null { return fact.provenance.length ? fact.provenance[fact.provenance.length - 1] : null; }
+  where(source: FactProvenance): string { return evidenceLocation(source.documentName, source.section, source.paragraph); }
+  reader(source: FactProvenance): string { return readBy(source.method, source.llmProvider, source.llmModel); }
 
   async load(): Promise<void> {
     try {

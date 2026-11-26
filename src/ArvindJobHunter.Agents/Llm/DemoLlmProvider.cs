@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ArvindJobHunter.Application.Abstractions;
+using ArvindJobHunter.Application.Features;
 
 namespace ArvindJobHunter.Agents.Llm;
 
@@ -17,7 +18,7 @@ public sealed partial class DemoLlmProvider : ILlmProvider
         "REST", "gRPC", "Entity Framework", "CI/CD", "Git", "Python", "Java", "Agile", "Scrum", "DevOps", "Terraform", "Kafka", "RabbitMQ", "Redis"
     ];
 
-    public string Name => "Demo";
+    public string Name => LlmProviders.Demo;
     public bool IsConfigured => true;
 
     public Task<LlmResponse> CompleteAsync(LlmRequest request, CancellationToken cancellationToken)
@@ -119,28 +120,28 @@ public sealed partial class DemoLlmProvider : ILlmProvider
         return JsonSerializer.Serialize(new { subject = $"Regarding {s.GetValueOrDefault("JOB_TITLE", "the role")} at {s.GetValueOrDefault("COMPANY", "your company")}", body });
     }
 
+    /// <summary>
+    /// Answers with the same rules the application uses when no model is configured: every value is a piece of the
+    /// resume text, nothing is filled in when it is missing, and certifications and preferences come only from a
+    /// section with that heading.
+    /// </summary>
     private static string ResumeProfile(string input)
     {
         var text = ParseSections(input).GetValueOrDefault("RESUME_TEXT", input);
-        var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var name = lines.FirstOrDefault(l => l.Length is > 3 and < 80 && !l.Contains('@') && !Regex.IsMatch(l, "\\d{3,}")) ?? "Candidate";
-        var currentRole = lines.Skip(1).FirstOrDefault(l => l.Length is > 3 and < 120 && !l.Contains('@')) ?? "Software Engineer";
-        var skills = KnownSkills.Where(s => text.Contains(s, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).Take(8).ToList();
-        var experience = lines.Where(l => Regex.IsMatch(l, @"\b(20\d{2}|19\d{2}|present|current)\b", RegexOptions.IgnoreCase) || l.Contains(" at ", StringComparison.OrdinalIgnoreCase)).Take(4).ToList();
-        var education = lines.Where(l => l.Contains("Bachelor", StringComparison.OrdinalIgnoreCase) || l.Contains("Master", StringComparison.OrdinalIgnoreCase) || l.Contains("University", StringComparison.OrdinalIgnoreCase)).Take(3).ToList();
-        var certifications = lines.Where(l => l.Contains("cert", StringComparison.OrdinalIgnoreCase) || l.Contains("azure", StringComparison.OrdinalIgnoreCase) || l.Contains("aws", StringComparison.OrdinalIgnoreCase)).Take(3).ToList();
-        var preferences = new[] { "Remote", "Hybrid", "UK", "Europe", "Visa Sponsorship", "Relocation" }
-            .Where(p => text.Contains(p, StringComparison.OrdinalIgnoreCase)).ToList();
+        // An instruction that follows the resume in the prompt is not part of the resume.
+        var resumeLines = text.Split('\n').TakeWhile(line => !line.TrimStart().StartsWith("Return JSON", StringComparison.OrdinalIgnoreCase));
+        var extracted = ResumeTextExtractor.Extract(ResumeTextExtractor.ReadLines(resumeLines));
+        List<string> Of(string factType) => extracted.Items.Where(i => i.FactType == factType).Select(i => i.Text).ToList();
         return JsonSerializer.Serialize(new
         {
-            name,
-            currentRole,
-            currentCompany = (string?)null,
-            skills,
-            experience,
-            education,
-            certifications,
-            preferences
+            name = extracted.Name?.Text,
+            currentRole = extracted.CurrentRole?.Text,
+            currentCompany = extracted.CurrentCompany?.Text,
+            skills = Of("SKILL"),
+            experience = Of("EXPERIENCE"),
+            education = Of("EDUCATION"),
+            certifications = Of("CERTIFICATION"),
+            preferences = Of("PREFERENCE")
         });
     }
 

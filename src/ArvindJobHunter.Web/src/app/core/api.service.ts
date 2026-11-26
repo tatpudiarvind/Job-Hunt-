@@ -3,9 +3,9 @@ import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../environments/environment';
 import {
-  AgentRun, ApplicationPackage, ApplicationReview, ApprovalRequest, AuditEvent, CandidateFact, CandidateProfile, Dashboard, EmailDraft, ExecutionReceipt,
-  GoogleOAuthSettings, GoogleStatus, InterviewPrepPlan, Job, JobApplication, JobDiscoveryResult, JobPipelineResult, JobPostingDraft, JobSearchPreferences, ResumePreview, ResumeVersion, Settings,
-  SkillDemandReport, CountryProfile, SubmissionPackage, SiteSetting
+  AgentRun, ApplicationPackage, ApplicationReview, ApprovalRequest, AuditEvent, CandidateFact, CandidateProfile, ConfirmResumeImportRequest, Dashboard, DataImportResult, EmailDraft, ExecutionReceipt,
+  GoogleOAuthSettings, GoogleStatus, InterviewPrepPlan, Job, JobApplication, JobDiscoveryResult, JobPipelineResult, JobPostingDraft, JobSearchPreferences, MasterResumeUploadResult,
+  ResumeImportPreview, ResumeImportResult, ResumePreview, ResumeVersion, Settings, SkillDemandReport, CountryProfile, SubmissionPackage, SiteSetting
 } from './models';
 
 @Injectable({ providedIn: 'root' })
@@ -28,6 +28,11 @@ export class ApiService {
   invalidateFact(id: string) { return this.post<CandidateFact>(`/candidate-profile/facts/${id}/invalidate`); }
   deleteFact(id: string) { return this.delete(`/candidate-profile/facts/${id}`); }
 
+  /** Reads the master resume and returns what it would add. Nothing is saved. */
+  previewResumeImport() { return this.post<ResumeImportPreview>('/candidate-profile/import/preview'); }
+  /** Saves only what the request lists; every fact it stores is unverified. */
+  confirmResumeImport(body: ConfirmResumeImportRequest) { return this.post<ResumeImportResult>('/candidate-profile/import/confirm', body); }
+
   jobs(all = false) { return this.get<Job[]>(all ? '/jobs?all=true' : '/jobs'); }
   job(id: string) { return this.get<Job>(`/jobs/${id}`); }
   createJob(body: { title: string; company: string; location: string | null; source: string | null; url: string | null; description: string }) { return this.post<Job>('/jobs', body); }
@@ -36,7 +41,7 @@ export class ApiService {
   discoverJobs(maxResults = 20) { return this.post<JobDiscoveryResult>('/jobs/discover', { maxResults }); }
   interviewPrep(jobId: string) { return this.get<InterviewPrepPlan>(`/jobs/${jobId}/interview-prep`); }
   exportData() { return firstValueFrom(this.http.get(`${environment.apiBaseUrl}/api/data/export`, { responseType: 'blob' })); }
-  importData(file: File) { const form = new FormData(); form.append('file', file, file.name); return firstValueFrom(this.http.post<{ importedFiles: string[]; skippedEntries: string[]; backupDirectory: string }>(`${environment.apiBaseUrl}/api/data/import`, form)); }
+  importData(file: File) { const form = new FormData(); form.append('file', file, file.name); return firstValueFrom(this.http.post<DataImportResult>(`${environment.apiBaseUrl}/api/data/import`, form)); }
   analyzeJob(id: string) { return this.post<JobPipelineResult>(`/jobs/${id}/analyze`); }
   prepareJob(id: string) { return this.post<JobPipelineResult>(`/jobs/${id}/prepare`); }
   recruiterEmail(id: string, recipient: string | null) { return this.post<EmailDraft>(`/jobs/${id}/recruiter-email`, { recipient }); }
@@ -101,7 +106,7 @@ export class ApiService {
   updateJobSearchPreferences(body: { preferredCountries: string[]; linkedInProfileUrl: string | null; preferredRoles: string[]; workMode: string | null; salaryExpectation: string | null; workAuthorization: string | null }) { return this.put<JobSearchPreferences>('/settings/job-search-preferences', body); }
   googleOAuthSettings() { return this.get<GoogleOAuthSettings>('/settings/google-oauth'); }
   updateGoogleOAuthSettings(body: { clientId: string; clientSecret: string | null; redirectUri: string }) { return this.put<GoogleOAuthSettings>('/settings/google-oauth', body); }
-  uploadMasterResume(file: File, country?: string) { const form = new FormData(); form.append('file', file, file.name); const query = country ? `?country=${encodeURIComponent(country)}` : ''; return firstValueFrom(this.http.post<{ masterResumePath: string; fileName: string; size: number }>(`${environment.apiBaseUrl}/api/settings/master-resume${query}`, form)); }
+  uploadMasterResume(file: File, country?: string) { const form = new FormData(); form.append('file', file, file.name); const query = country ? `?country=${encodeURIComponent(country)}` : ''; return firstValueFrom(this.http.post<MasterResumeUploadResult>(`${environment.apiBaseUrl}/api/settings/master-resume${query}`, form)); }
   removeCountryResume(country: string) { return firstValueFrom(this.http.delete<void>(`${environment.apiBaseUrl}/api/settings/country-resumes/${encodeURIComponent(country)}`)); }
   googleStatus() { return this.get<GoogleStatus>('/integrations/google/status'); }
   googleAuthorizeUrl() { return this.get<{ url: string }>('/integrations/google/authorize'); }

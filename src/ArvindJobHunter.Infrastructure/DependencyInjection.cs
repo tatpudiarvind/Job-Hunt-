@@ -34,7 +34,8 @@ public static class DependencyInjection
         AddStore<SecretStoreDocument>(services, dataDirectory, "secrets.json");
         AddStore<RuntimeSettings>(services, dataDirectory, "settings.json");
         AddStore<JobSearchPreferences>(services, dataDirectory, "job-search-preferences.json");
-        AddListRepository<CandidateFact>(services, dataDirectory, "candidate-facts.json", f => f.Id);
+        AddListRepository<CandidateFact>(services, dataDirectory, JsonCandidateFactBackup.FactsFileName, f => f.Id);
+        services.AddSingleton<ICandidateFactBackup>(new JsonCandidateFactBackup(dataDirectory));
         AddListRepository<Job>(services, dataDirectory, "jobs.json", j => j.Id);
         AddListRepository<JobApplication>(services, dataDirectory, "applications.json", a => a.Id);
         AddListRepository<ApprovalRequest>(services, dataDirectory, "approvals.json", a => a.Id);

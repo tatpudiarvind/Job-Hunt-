@@ -33,7 +33,7 @@ Merged between 14 and 24 October 2026 (pull requests #4 to #14). Each item is tr
 - LLM API key and Google client secret moved into the protected secret store
 - First-run seeding of a profile removed; a fresh install starts empty
 - Job discovery on request from the public Greenhouse, Lever and Arbeitnow APIs; skill-demand summary of the stored jobs
-- Master resume upload as `.docx` or `.pdf`, with facts extracted from it (see Phase 1 below: they are currently marked verified automatically)
+- Master resume upload as `.docx` or `.pdf`, with facts extracted from it. Those versions marked the facts verified automatically; Phase 1 below replaced that with a review
 - Sponsorship evidence and recruiter contact recorded on a job; frozen application packages with consistency checks
 - Country resume conventions, an optional master resume per country, and a keyword-matched resume library
 - Resume preview with a template check; cover letters generated as Word and PDF after approval
@@ -50,7 +50,7 @@ The direction is the [Global Career Agent plan](GLOBAL_CAREER_AGENT_COPILOT_IMPL
 | Phase | Goal | State |
 | --- | --- | --- |
 | 0 | Rebaseline: build and test baseline, status document, documentation accuracy, CI | Done |
-| 1 | Trust and security: extracted facts are never verified automatically, safe re-import with provenance, generated content needs evidence, password recovery code, audited account changes, host filtering | Next. Task list in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md), section 8 |
+| 1 | Trust and security: extracted facts are never verified automatically, safe re-import with provenance, generated content needs evidence, password recovery code, audited account changes, host filtering | In progress. Done: facts and resume import (group A in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md), sections 8 and 10). Open: groups B to F |
 | 2 | Global discovery and explainable fit: editable preferences, evidence-backed sponsorship statuses, score breakdown, source status, de-duplication, stale jobs | Planned |
 | 3 | Candidate profile inbox, review of pasted LinkedIn text, public GitHub and portfolio review | Planned |
 | 4 | Resume studio and ATS keyword estimate, with acceptance of individual edits | Planned |

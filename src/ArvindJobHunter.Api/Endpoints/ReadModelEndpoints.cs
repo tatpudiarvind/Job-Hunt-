@@ -38,7 +38,8 @@ public static class ReadModelEndpoints
                 (await executions.ListAsync(ct)).Count(r => r.Mode == ExecutionMode.LIVE),
                 (await facts.ListVerifiedAsync(ct)).Count,
                 current.Mode.ToString(),
-                (await llm.ResolveAsync(ct)).Name);
+                (await llm.ResolveAsync(ct)).Name,
+                await facts.CountNeedingReviewAsync(ct));
         }).WithTags("Dashboard");
 
         api.MapGet("/settings", async (IRuntimeSettingsProvider settings, OpenAiOptions openAi, CancellationToken ct) =>
@@ -165,7 +166,7 @@ public static class ReadModelEndpoints
             return Results.Ok(new GoogleOAuthSettingsResponse(updated.ClientId, updated.RedirectUri, true, true));
         }).WithTags("Settings");
 
-        api.MapPost("/settings/master-resume", async Task<IResult> (HttpRequest request, string? country, ClaimsPrincipal user, IRuntimeSettingsProvider settings, ResumeAnalysisService analysis, AuditService audit, CancellationToken ct) =>
+        api.MapPost("/settings/master-resume", async Task<IResult> (HttpRequest request, string? country, ClaimsPrincipal user, IRuntimeSettingsProvider settings, AuditService audit, CancellationToken ct) =>
         {
             var countryCode = CountryProfiles.Normalize(country);
             if (!string.IsNullOrWhiteSpace(country) && countryCode is null)
@@ -207,11 +208,12 @@ public static class ReadModelEndpoints
                 return Results.Ok(new { masterResumePath = targetPath, country = countryCode, fileName = file.FileName, size = file.Length, warning = MasterResumeLayout.WarningFor(targetPath) });
             }
             // Only the path changes; LLM provider, model and API key must survive a resume upload.
+            // The upload stores the file and nothing else: facts, profile and LinkedIn URL change only through the
+            // import preview, after the user accepts them (POST /api/candidate-profile/import/preview and /confirm).
             var updated = current with { MasterResumePath = targetPath };
             await settings.SaveAsync(updated, ct);
-            var summary = await analysis.AnalyzeAndSaveAsync(targetPath, user.UserId(), ct);
             await audit.RecordAsync(user.UserId(), "MASTER_RESUME_UPLOADED", "RuntimeSettings", "local", "SUCCESS", $"{file.FileName} ({file.Length} bytes) -> {targetPath}", ct);
-            return Results.Ok(new { masterResumePath = targetPath, fileName = file.FileName, size = file.Length, analysis = summary, warning = MasterResumeLayout.WarningFor(targetPath) });
+            return Results.Ok(new { masterResumePath = targetPath, fileName = file.FileName, size = file.Length, importReviewAvailable = true, warning = MasterResumeLayout.WarningFor(targetPath) });
         }).WithTags("Settings").DisableAntiforgery();
 
         api.MapDelete("/settings/country-resumes/{country}", async Task<IResult> (string country, ClaimsPrincipal user, IRuntimeSettingsProvider settings, AuditService audit, CancellationToken ct) =>
@@ -232,25 +234,42 @@ public static class ReadModelEndpoints
             return Results.File(bytes, "application/zip", $"arvind-job-hunter-{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}.zip");
         }).WithTags("Data");
 
-        api.MapPost("/data/import", async Task<IResult> (HttpRequest request, ClaimsPrincipal user, DataPortabilityService portability, IEnumerable<ICacheInvalidatable> caches, AuditService audit, CancellationToken ct) =>
+        api.MapPost("/data/import", async Task<IResult> (HttpRequest request, ClaimsPrincipal user, DataPortabilityService portability, IEnumerable<ICacheInvalidatable> caches, AutoVerifiedFactMigration factReview, AuditService audit, ILoggerFactory loggers, CancellationToken ct) =>
         {
+            var logger = loggers.CreateLogger("ArvindJobHunter.Api.DataImport");
             if (!request.HasFormContentType || request.Form.Files.Count != 1)
             {
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["file"] = ["Upload exactly one .zip export file."] });
             }
 
+            DataPortabilityService.ImportResult result;
             try
             {
                 await using var stream = request.Form.Files[0].OpenReadStream();
-                var result = await portability.ImportAsync(stream, ct);
+                result = await portability.ImportAsync(stream, ct);
                 foreach (var cache in caches) cache.Invalidate();
-                await audit.RecordAsync(user.UserId(), "DATA_IMPORTED", "DataDirectory", "local", "SUCCESS", $"Files: {string.Join(", ", result.ImportedFiles)}; backup: {result.BackupDirectory}", ct);
-                return Results.Ok(result);
             }
             catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or System.Text.Json.JsonException)
             {
                 return Results.BadRequest(new { error = ex.Message });
             }
+
+            // An export made by an earlier version can bring back resume facts that were verified without asking.
+            // The files are already replaced, so this runs to the end even if the client goes away, and a failure
+            // does not undo the import: such facts are unused in any case and are tidied up at the next start.
+            var factsReset = 0;
+            try
+            {
+                factsReset = (await factReview.RunAsync(user.UserId(), CancellationToken.None)).Reset;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "The imported candidate facts could not be checked for verification the user never gave. Such facts stay unused; the check runs again at the next start");
+            }
+
+            await audit.RecordAsync(user.UserId(), "DATA_IMPORTED", "DataDirectory", "local", "SUCCESS",
+                $"Files: {string.Join(", ", result.ImportedFiles)}; backup: {result.BackupDirectory}; facts reset for review: {factsReset}", CancellationToken.None);
+            return Results.Ok(new { result.ImportedFiles, result.SkippedEntries, result.BackupDirectory, FactsResetForReview = factsReset });
         }).WithTags("Data").DisableAntiforgery();
 
         var google = endpoints.MapGroup("/api/integrations/google").WithTags("Integrations");

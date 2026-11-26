@@ -115,6 +115,7 @@ app.MapGet("/health", () => Results.Ok(new { status = "ok", phase = "phase-3-app
 app.MapAuthEndpoints();
 app.MapCandidateProfileEndpoints();
 app.MapCandidateFactEndpoints();
+app.MapResumeImportEndpoints();
 app.MapJobEndpoints();
 app.MapApprovalEndpoints();
 app.MapApplicationEndpoints();
@@ -125,9 +126,28 @@ app.MapReadModelEndpoints(dataDirectory);
 app.MapClientLogEndpoints();
 if (app.Environment.IsDevelopment()) app.MapOpenApi();
 
+await ResetFactsVerifiedWithoutTheUserAsync(app.Services);
 await LogStartupSummaryAsync(app.Services, dataDirectory);
 
 app.Run();
+
+// Earlier versions marked every fact read from a resume as verified without asking. Those facts are put back to
+// unverified before the first request is served; facts the user verified or typed in are left alone.
+// A failure here does not stop the application: a document fact whose verification names no user is not used in any
+// case (CandidateFact.IsTrusted), so the only loss is that the stored data is tidied up at a later start.
+static async Task ResetFactsVerifiedWithoutTheUserAsync(IServiceProvider services)
+{
+    await using var scope = services.CreateAsyncScope();
+    try
+    {
+        await scope.ServiceProvider.GetRequiredService<AutoVerifiedFactMigration>().RunAsync(LocalUser.Id, CancellationToken.None);
+    }
+    catch (Exception ex)
+    {
+        services.GetRequiredService<ILoggerFactory>().CreateLogger("ArvindJobHunter.Api.Startup")
+            .LogError(ex, "The candidate facts could not be checked for verification the user never gave. Such facts stay unused and show as needing review; the check runs again at the next start");
+    }
+}
 
 static async Task LogStartupSummaryAsync(IServiceProvider services, string dataDirectory)
 {

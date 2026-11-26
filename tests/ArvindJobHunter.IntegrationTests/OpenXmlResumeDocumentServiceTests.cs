@@ -93,6 +93,70 @@ public sealed class OpenXmlResumeDocumentServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Reading_GivesAParagraphWithItsTabsAndLineBreaks_BesideTheTextThatResumeEditsMatch()
+    {
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "read.docx");
+        using (var doc = WordprocessingDocument.Create(path, DocumentFormat.OpenXml.WordprocessingDocumentType.Document))
+        {
+            var main = doc.AddMainDocumentPart();
+            main.Document = new Document(new Body(
+                new Paragraph(new Run(Preserved("Jordan Avery"))),
+                new Paragraph(
+                    new Run(new RunProperties(new Bold()), Preserved("Engineer at Contoso")),
+                    new Run(new TabChar()),
+                    new Run(Preserved("2021 - Present"), new Break(), Preserved("Built the billing platform")),
+                    new Run(new CarriageReturn(), Preserved("Led five engineers")))));
+            main.Document.Save();
+        }
+
+        var document = await new OpenXmlResumeDocumentService().ReadAsync(path, CancellationToken.None);
+
+        Assert.Equal(2, document.Paragraphs.Count);
+        Assert.Equal("Jordan Avery", document.Paragraphs[0].Text);
+        Assert.Null(document.Paragraphs[0].DisplayText);
+
+        var job = document.Paragraphs[1];
+        // Word keeps a tab and a line break as elements, so its own text runs the words together. That text stays
+        // as it is, because resume edits are matched against it.
+        Assert.Equal("Engineer at Contoso2021 - PresentBuilt the billing platformLed five engineers", job.Text);
+        Assert.Equal("Engineer at Contoso\t2021 - Present\nBuilt the billing platform\nLed five engineers", job.DisplayText);
+    }
+
+    [Fact]
+    public async Task Reading_LeavesOutOfTheDisplayedText_WhatTheReaderOfTheDocumentDoesNotSee()
+    {
+        Directory.CreateDirectory(directory);
+        var path = Path.Combine(directory, "tracked.docx");
+        using (var doc = WordprocessingDocument.Create(path, DocumentFormat.OpenXml.WordprocessingDocumentType.Document))
+        {
+            var main = doc.AddMainDocumentPart();
+            main.Document = new Document(new Body(
+                // "fifty" was replaced by "five" with change tracking on, and the change was never accepted.
+                new Paragraph(
+                    new Run(Preserved("Led a team of ")),
+                    new DeletedRun(new Run(new DeletedText("fifty") { Space = DocumentFormat.OpenXml.SpaceProcessingModeValues.Preserve })),
+                    new InsertedRun(new Run(Preserved("five"))),
+                    new Run(Preserved(" engineers"))),
+                // A hyperlink field: its instruction is not what the page shows.
+                new Paragraph(
+                    new Run(new FieldChar { FieldCharType = FieldCharValues.Begin }),
+                    new Run(new FieldCode(" HYPERLINK \"https://example.com/portfolio\" ")),
+                    new Run(new FieldChar { FieldCharType = FieldCharValues.Separate }),
+                    new Run(Preserved("Portfolio")),
+                    new Run(new FieldChar { FieldCharType = FieldCharValues.End }))));
+            main.Document.Save();
+        }
+
+        var document = await new OpenXmlResumeDocumentService().ReadAsync(path, CancellationToken.None);
+
+        Assert.Equal("Led a team of fiftyfive engineers", document.Paragraphs[0].Text);
+        Assert.Equal("Led a team of five engineers", document.Paragraphs[0].DisplayText);
+        Assert.Equal(" HYPERLINK \"https://example.com/portfolio\" Portfolio", document.Paragraphs[1].Text);
+        Assert.Equal("Portfolio", document.Paragraphs[1].DisplayText);
+    }
+
+    [Fact]
     public async Task TabSeparatedLine_KeepsTabAndDateFormatting()
     {
         var output = await TailorAsync(

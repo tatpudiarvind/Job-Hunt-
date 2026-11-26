@@ -7,6 +7,7 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 | Baseline commit | `808da83` on `main` ("Arvind/analyze all jobs (#14)") |
 | Measured | 21–23 November 2026 on Windows 11, .NET SDK 10.0.402, Node 24.18.1, npm 11.16.0 |
 | Scope | 10 source projects, 7 test projects, the Angular app, scripts and docs |
+| Since the baseline | Phase 1, PR 1 (candidate facts and resume import trust) is implemented and described in [section 10](#10-phase-1-pr-1-candidate-facts-and-resume-import-trust). Sections 2 to 9 describe the baseline unless a line says otherwise. |
 
 **Reading the references.** Code paths are relative to `src/ArvindJobHunter.<Project>/`, so `Application/Features/JobService.cs` means `src/ArvindJobHunter.Application/Features/JobService.cs`. Tests are written `Suite · Class.Method`, where the suite is a project under `tests/` (`Api.Tests` is `tests/ArvindJobHunter.Api.Tests`). Line numbers (`L92`) refer to the baseline commit.
 
@@ -21,7 +22,7 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 
 1. **The baseline is green.** 312 .NET tests and 28 Vitest tests pass, and the full solution builds, including the Worker and the Angular app. The only build failure is caused by a NuGet feed configured on the development machine, not by the repository (section 2.2).
 2. **The approval-first kernel is implemented and well tested.** Approvals are bound to a payload hash, an action, a mode and an expiry. They are consumed once, and every execution goes through `ExecuteApprovedActionCommand` and `ExternalActionGuard`.
-3. **The trust gap named in the plan is real, and wider than one line.** CV import marks extracted facts verified, overwrites the profile, deletes earlier CV facts, and turns keywords found in the CV into verified preferences. A nine-line sample CV produced ten verified facts, two of them certifications the CV does not contain (section 6).
+3. **The trust gap named in the plan is real, and wider than one line.** CV import marks extracted facts verified, overwrites the profile, deletes earlier CV facts, and turns keywords found in the CV into verified preferences. A nine-line sample CV produced ten verified facts, two of them certifications the CV does not contain (section 6). **Closed by Phase 1, PR 1 (section 10).**
 4. **Generated resume text is not required to carry evidence.** On a fresh install with no verified facts, "Prepare application" proposed a resume change with an empty evidence list and the invented phrase "verified experience in modern .NET technologies", and requested approval for it (R3).
 5. **Job discovery and browser apply exist.** The README and roadmap said they did not. Discovery is hard-wired for a sponsorship-required search: sponsorship is always required, the 60% skill threshold is a constant, and the default Jobs list hides every job that does not mention sponsorship, including jobs the user adds by hand (R5). The sponsorship check itself can read a refusal as an offer (R6).
 6. **Missing entirely:** LinkedIn profile audit, GitHub and portfolio review, ATS keyword estimate, per-edit accept/reject, Kanban board, offer tracker, funnel analytics.
@@ -76,13 +77,14 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 
 ### 3.1 API endpoints
 
-96 endpoints in `Api/Endpoints/*.cs` and `Api/Program.cs`. 87 require a session token; 9 are anonymous. The OpenAPI document is served in Development only.
+96 endpoints in `Api/Endpoints/*.cs` and `Api/Program.cs` at the baseline. 87 require a session token; 9 are anonymous. The OpenAPI document is served in Development only. Phase 1, PR 1 adds two that require a token (98 in total), marked below.
 
 | Group | Count | Endpoints |
 |---|---|---|
 | `/api/auth` (anonymous) | 6 | `GET status`, `POST setup`, `POST signup`, `POST reset-password`, `POST login`, `POST logout`. `signup`, `reset-password` and `login` are limited to 10 requests a minute per address; `setup` is not. |
 | `/api/candidate-profile` | 2 | `GET`, `PUT` |
 | `/api/candidate-profile/facts` | 5 | `GET`, `POST`, `POST {id}/verify`, `POST {id}/invalidate`, `DELETE {id}` |
+| `/api/candidate-profile/import` (PR 1) | 2 | `POST preview`, `POST confirm` |
 | `/api/jobs` | 15 | `GET` (`?all=true` for every job), `GET skill-demand`, `GET {id}`, `POST`, `POST import-preview`, `POST discover`, `POST {id}/analyze`, `POST {id}/prepare`, `POST {id}/recruiter-email`, `PUT {id}/recruiter-contact`, `GET {id}/interview-prep`, `PUT {id}/country`, `GET {id}/country-profile`, `POST {id}/dismiss`, `DELETE {id}` |
 | `/api/approvals` | 6 | `GET`, `GET {id}`, `POST {id}/approve`, `POST {id}/reject`, `POST {id}/execute`, `GET receipts` |
 | `/api/applications` | 11 | `GET`, `GET {id}`, `POST {id}/transition`, `GET {id}/review`, `GET {id}/packages`, `POST {id}/packages`, `GET statuses`, `GET follow-ups/due`, `PUT {id}/follow-up`, `DELETE {id}/follow-up`, `POST {id}/follow-up-email` |
@@ -128,25 +130,28 @@ All three are always registered (`Infrastructure/DependencyInjection.cs`). There
 
 ### 3.5 Web routes
 
-`Web/src/app/app.routes.ts`: `login`, `signup`, `forgot-password`, and behind the session guard `dashboard`, `jobs`, `jobs/:id`, `jobs/:id/interview-prep`, `interview-prep`, `approvals`, `applications`, `emails`, `profile`, `activity`, `help`, `settings`.
+`Web/src/app/app.routes.ts`: `login`, `signup`, `forgot-password`, and behind the session guard `dashboard`, `jobs`, `jobs/:id`, `jobs/:id/interview-prep`, `interview-prep`, `approvals`, `applications`, `emails`, `profile`, `profile/import` (PR 1), `activity`, `help`, `settings`.
 
 ### 3.6 Data files
 
-Under the data directory: `account.json`, `candidate.json`, `candidate-facts.json`, `jobs.json`, `applications.json`, `approvals.json`, `receipts.json`, `resumes.json`, `emails.json`, `agent-runs.json`, `application-packages.json`, `submissions.json`, `audit.json`, `settings.json`, `job-search-preferences.json`, `google-oauth.json`, `google-token.json`, `secrets.json`, and the folders `keys/`, `logs/`, `resumes/` and `backups/`.
+Under the data directory: `account.json`, `candidate.json`, `candidate-facts.json`, `jobs.json`, `applications.json`, `approvals.json`, `receipts.json`, `resumes.json`, `emails.json`, `agent-runs.json`, `application-packages.json`, `submissions.json`, `audit.json`, `settings.json`, `job-search-preferences.json`, `google-oauth.json`, `google-token.json`, `secrets.json`, and the folders `keys/`, `logs/`, `resumes/` and `backups/`. `backups/` holds a `pre-import-<time>` folder for each data import and, since PR 1, a `pre-fact-review-<time>` folder with the facts file as it was before automatically verified facts were reset (section 10.4).
 
 ## 4. Capability matrix
 
 ### 4.1 Candidate profile and evidence (plan 4.1)
 
+Status after Phase 1, PR 1. Rows marked PR 1 changed since the baseline; section 10 has the details.
+
 | Capability | Status | Evidence | Gap |
 |---|---|---|---|
 | Profile: name, role, company | Implemented | `Application/Features/CandidateProfileService.cs`, `Api/Endpoints/CandidateProfileEndpoints.cs`. `Application.Tests · CandidateProfileServiceTests` | Timestamps are not persisted and `Version` is always empty (`Infrastructure/Persistence/CandidateProfileDocument.cs`). |
-| Manual facts: add, verify, revoke, delete, each audited | Implemented | `Domain/Entities/CandidateFact.cs`, `Application/Features/CandidateFactService.cs`, `Api/Endpoints/CandidateFactEndpoints.cs`. Exercised by `Api.Tests · ApprovalFirstWorkflowTests.FullPipeline_RequiresApprovalBeforeExecution_AndIsIdempotent` | No edit, reject or merge. `CandidateFactService` has no tests of its own. |
-| Only verified facts reach matching, discovery, tailoring and form answers | Implemented | `CandidateFactService.ListVerifiedAsync` is the only source used by `Agents/AgentOrchestrator.cs` (L78, L200), `JobDiscoveryService.cs` (L97, L322) and `ApplicationSubmissionService.cs` (L110) | No test asserts that an unverified fact is ignored. |
-| CV import from DOCX and PDF | **Risky** | `Application/Features/ResumeAnalysisService.cs`. `Api.Tests · LoggingAndRegressionTests.MasterResumeUpload_KeepsTheConfiguredLlmProviderAndApiKey` | Auto-verifies, overwrites the profile, deletes earlier CV facts. See section 6. |
-| Provenance for each fact | Partial | `CandidateFact.SourceType` (`MANUAL` or `RESUME`) and `SourceReference` (file name or free text) | No document identity, location, excerpt, extraction method or source history. |
-| Import preview, duplicate merge, conflict handling | Missing | | |
-| LinkedIn content as a profile source | Missing | Only a profile URL is stored (`JobSearchPreferences.LinkedInProfileUrl`); it is used as a form answer. | |
+| Manual facts: add, verify, revoke, delete, each audited | Implemented | `Domain/Entities/CandidateFact.cs`, `Application/Features/CandidateFactService.cs`, `Api/Endpoints/CandidateFactEndpoints.cs`. `Application.Tests · CandidateFactServiceTests` (PR 1), `Api.Tests · ApprovalFirstWorkflowTests.FullPipeline_RequiresApprovalBeforeExecution_AndIsIdempotent` | No edit, reject or merge. |
+| Only verified facts reach matching, discovery, tailoring and form answers | Implemented | `CandidateFactService.ListVerifiedAsync` is the only source used by `Agents/AgentOrchestrator.cs`, `JobDiscoveryService.cs` and `ApplicationSubmissionService.cs`. PR 1: it returns only facts for which `CandidateFact.IsTrusted()` holds, so a document fact that a file marks verified without naming a user is left out as well (`Application.Tests · CandidateFactServiceTests.ADocumentFactMarkedVerifiedWithoutAUser_IsNotUsed_WhetherOrNotTheMigrationHasRun`). `Api.Tests · ResumeImportApiTests.ImportedFacts_StayOutOfMatchingDiscoveryAndFormAnswers_UntilTheUserVerifiesThem`; `Application.Tests · FactVerificationGuardTests` fails the build if any code outside `CandidateFactService` verifies a fact. | |
+| CV import from DOCX and PDF | Implemented (PR 1; was **Risky**) | `Application/Features/ResumeAnalysisService.cs` (`PreviewAsync`, `ConfirmAsync`), `ResumeTextExtractor.cs`, `ResumeEvidenceLocator.cs`, `Api/Endpoints/ResumeImportEndpoints.cs`. `Application.Tests · ResumeAnalysisServiceTests`, `ResumeTextExtractorTests`, `ResumeEvidenceLocatorTests`; `Api.Tests · ResumeImportApiTests` (Word and PDF) | A PDF is read as text lines, so a resume laid out in columns can give lines in an odd order and coarser proposals. A proposed item cannot be edited before it is accepted. |
+| Provenance for each fact | Implemented (PR 1; was Partial) | `Domain/Entities/FactProvenance.cs`; `CandidateFact.Provenance` keeps the last 10 source documents. `Domain.Tests · CandidateFactTests` | Facts typed in by hand and facts imported by earlier versions have none. |
+| Import preview, duplicate detection, conflict handling | Implemented (PR 1; was Missing) | `ResumeAnalysisService.cs`, `Web/src/app/features/profile/resume-import.component.ts` | A duplicate is the same fact type and name (ignoring case and spacing). Near-duplicates such as "ASP.NET" and "ASP.NET Core" are not merged. |
+| Review of facts imported by earlier versions | Implemented (PR 1) | `Application/Features/AutoVerifiedFactMigration.cs`. `Application.Tests · AutoVerifiedFactMigrationTests`, `IntegrationTests · CandidateFactStoreCompatibilityTests`, `Api.Tests · ResumeImportApiTests.Start_PutsFactsVerifiedWithoutTheUserBackToUnverified_AndLeavesEverythingElseAlone` and `WhenTheStoredFactsCannotBeTidiedUp_TheApplicationStillStarts_AndUsesNoFactTheUserDidNotVerify` | Decision D1 was applied as recommended; confirm it. |
+| LinkedIn content as a profile source | Missing | Only a profile URL is stored (`JobSearchPreferences.LinkedInProfileUrl`); it is used as a form answer. Since PR 1, a URL found in the CV is stored only when the user accepts it in the import review. | |
 | GitHub and portfolio as a profile source | Missing | | |
 | Neutral first run | Implemented | No seeding code. `Api.Tests · ApprovalFirstWorkflowTests.FirstRun_StartsWithoutProfileOrVerifiedFacts` | Author-specific strings remain (R21). |
 
@@ -238,10 +243,10 @@ Both are **Missing**. There is no code that reads, scores or rewrites LinkedIn p
 | Backup and restore | Partial | `Infrastructure/Persistence/DataPortabilityService.cs`. `IntegrationTests · DataPortabilityServiceTests` | Two data files are left out (R15). |
 | Logging and correlation ids | Implemented | `src/ArvindJobHunter.Logging`. `Logging.Tests` (42 tests) | |
 | LLM providers: offline Demo and any OpenAI-compatible endpoint | Partial | `Agents/Llm/*`. `Agents.Tests · DemoLlmProviderTests` | No retries, no schema-validated output, no prompt versions, no token or cost record on the run. |
-| Untrusted content in prompts | Partial | `Tools.cs` `Prompts.Guardrail`; matched skills are filtered against verified facts. | Free text returned by the model is not validated. |
-| Personal data sent to the LLM | Partial | `ResumeAnalysisService.cs` L107, `Tools.cs` L87–L90 | R14. |
+| Untrusted content in prompts | Partial | `Tools.cs` `Prompts.Guardrail`; matched skills are filtered against verified facts. PR 1: resume import uses a model's answer only to find text in the resume and proposes that text (`ResumeEvidenceLocator.cs`), so nothing a model writes can be stored. | Free text returned by the model for resume edits and letters is not validated. |
+| Personal data sent to the LLM | Partial | `ResumeAnalysisService.cs` (`ExtractWithModelAsync`), `Tools.cs` L87–L90 | R14. Since PR 1 nothing is sent on upload; the import page names the provider before the user starts the read. |
 | API conventions | Partial | Authentication on all but 9 endpoints; OpenAPI in Development | Three error shapes; data annotations on contracts are not enforced; several endpoints return domain records. |
-| Deterministic time | Missing | Only the logger uses `TimeProvider`. | |
+| Deterministic time | Missing | Only the logger and, since PR 1, the import preview store (`ResumeImportPreviewStore.cs`) use `TimeProvider`. | |
 | Health and diagnostics | Partial | `GET /health` returns a fixed payload. | No dependency checks. |
 | CI | Added in Phase 0 | `.github/workflows/ci.yml` | `main` is a protected branch on GitHub. No workflow existed, so no check could be required; make the new ones required once they have run. |
 | Packaging | Missing | Launcher scripts start three development processes. | |
@@ -252,9 +257,9 @@ Ordered by impact on the product's promise that nothing untrue or unapproved lea
 
 ### High
 
-**R1. CV import marks extracted facts verified.** `ResumeAnalysisService.cs` L92 calls `SetVerification(true)` on every fact produced by the LLM or by heuristics. Those facts immediately feed matching, discovery, tailoring and application forms. With the default Demo provider, some of them are wrong (section 6). Phase 1.
+**R1. CV import marks extracted facts verified.** `ResumeAnalysisService.cs` L92 calls `SetVerification(true)` on every fact produced by the LLM or by heuristics. Those facts immediately feed matching, discovery, tailoring and application forms. With the default Demo provider, some of them are wrong (section 6). **Fixed in Phase 1, PR 1** (section 10).
 
-**R2. CV import overwrites the profile and replaces earlier CV facts.** It writes the extracted name, role and company over the saved profile (L49) and deletes every fact whose source is `RESUME` before creating new ones (L52–L55). Observed: a fact the user had marked unverified came back verified on the next upload, and a hand-edited profile was overwritten. Phase 1.
+**R2. CV import overwrites the profile and replaces earlier CV facts.** It writes the extracted name, role and company over the saved profile (L49) and deletes every fact whose source is `RESUME` before creating new ones (L52–L55). Observed: a fact the user had marked unverified came back verified on the next upload, and a hand-edited profile was overwritten. **Fixed in Phase 1, PR 1** (section 10).
 
 **R3. Resume edits without evidence are accepted, and the Demo provider invents text.** `CustomizeResumeTool` removes evidence references that do not name a verified fact but keeps the edit even when none remain (`Tools.cs` L93–L96). `DemoLlmProvider.ProposeResumeChanges` writes "verified experience in modern .NET technologies" when there are no matched skills (L87). When the resume has no paragraph longer than 60 characters, it rewrites a stock sentence or the prompt's own instruction line instead (L86). Observed on an empty install: one proposed edit with no evidence whose text began with the prompt instruction, an approval requested for it, and a cover letter reading "My verified experience includes , which aligns directly with your requirements". Phase 1 for the guard, Phase 4 for the full evidence map.
 
@@ -277,7 +282,7 @@ Ordered by impact on the product's promise that nothing untrue or unapproved lea
 
 A job classified `MENTIONED` is imported by discovery and shown in the Jobs list. Phase 2.
 
-**R7. Preferences and certifications are guessed from keywords.** `DetectPreferences` (`ResumeAnalysisService.cs` L229–L235) creates a preference fact for each of "Remote", "UK", "Europe", "Visa Sponsorship", "Relocation" and others that appears anywhere in the CV. `IsCertificationLine` (L257) treats up to three lines that mention "cert", "aws", "azure" or "scrum" as certifications. Both fill in when the model returns none, and R1 then verifies them. Phase 1.
+**R7. Preferences and certifications are guessed from keywords.** `DetectPreferences` (`ResumeAnalysisService.cs` L229–L235) creates a preference fact for each of "Remote", "UK", "Europe", "Visa Sponsorship", "Relocation" and others that appears anywhere in the CV. `IsCertificationLine` (L257) treats up to three lines that mention "cert", "aws", "azure" or "scrum" as certifications. Both fill in when the model returns none, and R1 then verifies them. **Fixed in Phase 1, PR 1** (section 10): both scans are gone, and a certification or preference is proposed only from a section with that heading.
 
 **R8. The match score is produced by the LLM.** `MatchJobTool` asks the model for the score and clamps it (`Tools.cs` L50). With a real provider the same job can score differently on each run. Phase 2.
 
@@ -291,7 +296,7 @@ A job classified `MENTIONED` is imported by discovery and shown in the Jobs list
 
 **R13. Discovery failures are invisible and adapters are untested.** Each adapter catches a failing board, logs it and continues, so the result looks complete. Responses are read whole with no size limit. Phase 2.
 
-**R14. CV text goes to the configured LLM without notice.** The first 8,000 characters, including contact details, are sent on upload (`ResumeAnalysisService.cs` L104–L114), and each "Prepare application" sends the text of every paragraph of the master resume (`Tools.cs` L87–L90). The provider is chosen independently of the execution mode, so with a cloud provider this text leaves the machine in DEMO and DRY_RUN as well. Phase 1: say so before upload and offer heuristics only.
+**R14. CV text goes to the configured LLM without notice.** The first 8,000 characters, including contact details, are sent on upload (`ResumeAnalysisService.cs` L104–L114), and each "Prepare application" sends the text of every paragraph of the master resume (`Tools.cs` L87–L90). The provider is chosen independently of the execution mode, so with a cloud provider this text leaves the machine in DEMO and DRY_RUN as well. Phase 1: say so before upload and offer heuristics only. **Partly addressed in PR 1:** an upload no longer sends anything, and the import page says which provider will read the resume before the user starts the read. Still open: the same notice before "Prepare application", and a switch to read with the built-in rules only while a provider is configured (task 21).
 
 **R15. Backups omit two data files.** `DataPortabilityService.ExportableFiles` (L21) lacks `job-search-preferences.json` and `submissions.json`. Phase 1.
 
@@ -307,7 +312,7 @@ A job classified `MENTIONED` is imported by discovery and shown in the Jobs list
 
 **R20.** A Worker log file is tracked in this public repository: `src/ArvindJobHunter.Worker/logs/jobhunter-worker-2026-10-09.md` contains a machine name and local paths. `.gitignore` already excludes `**/logs/`; the file predates the rule.
 
-**R21.** Author-specific strings remain: "Healthcare", "DICOM" and "Medical Imaging" in the Demo provider's skill list (`DemoLlmProvider.cs` L15), the fallback sentences in R3, the owner's name and LinkedIn URL in test fixtures (`Application.Tests · ResumeAnalysisServiceTests`, `Api.Tests · LoggingAndRegressionTests`), and the placeholder `Arvind-Resume.docx` (`settings.component.ts` L246).
+**R21.** Author-specific strings remain: "Healthcare", "DICOM" and "Medical Imaging" in the Demo provider's skill list (`DemoLlmProvider.cs` L15), the fallback sentences in R3, the owner's name and LinkedIn URL in test fixtures (`Api.Tests · LoggingAndRegressionTests`, `Agents.Tests · DemoLlmProviderTests`, `Application.Tests · CandidateProfileServiceTests`, `IntegrationTests · JsonJobSearchPreferencesProviderTests`), and the placeholder `Arvind-Resume.docx` (`settings.component.ts`). PR 1 rewrote `Application.Tests · ResumeAnalysisServiceTests` with a fictional candidate, and the Demo provider no longer answers "Candidate" and "Software Engineer" when a resume gives no name or title.
 
 **R22.** `audit.json` is rewritten in full for every event and never trimmed (`Infrastructure/Persistence/JsonAuditStore.cs`).
 
@@ -320,6 +325,8 @@ A job classified `MENTIONED` is imported by discovery and shown in the Jobs list
 **R26.** The web app loads its text font and its icons from Google Fonts at run time (`Web/src/styles.scss` L6). Every page load therefore contacts Google, and without a connection the icons render as their names. Bundling the two fonts removes both effects.
 
 ## 6. `ResumeAnalysisService`: current behaviour and the Phase 1 fix
+
+> **Status: fixed in Phase 1, PR 1.** "What happens today" and "What that produces" describe the baseline and are kept as the record of the defect. Section 10 describes what replaced it and where the implementation differs from the design below.
 
 ### What happens today
 
@@ -394,15 +401,15 @@ Where a historical record disagrees with this document, this document is current
 
 Phase 1 is the plan's "trust and security foundation". Each group below is one pull-request-sized change.
 
-**A. Facts are verified only by the user**
+**A. Facts are verified only by the user.** Done in PR 1 (section 10), except the fact-editing endpoint in item 4.
 
-1. `Domain/Entities/CandidateFact.cs`: add the optional `Provenance` record.
-2. `Application/Features/ResumeAnalysisService.cs`: replace `AnalyzeAndSaveAsync` with `PreviewAsync` and `ConfirmAsync` as designed in section 6; remove the automatic verification, the delete loop, the profile overwrite and the keyword scans.
-3. `Contracts/Api`: add `ResumeImportPreviewResponse`, `ConfirmResumeImportRequest` and a `CandidateFactResponse` that includes provenance.
-4. `Api/Endpoints/ReadModelEndpoints.cs`: the upload returns the preview. `Api/Endpoints/CandidateFactEndpoints.cs`: add the confirm endpoint and `PUT {id}` to edit a fact, which resets its verification.
-5. Migration for facts verified by earlier versions, according to decision D1.
-6. Web: after an upload, `settings.component.ts` shows what was proposed and links to the review; `profile.component.ts` shows source and excerpt and adds a "needs review" filter; `models.ts` and `api.service.ts` follow the contracts.
-7. The tests listed in section 6, plus Vitest specs for the two components.
+1. `Domain/Entities/CandidateFact.cs`: add the optional `Provenance` record. *Done.*
+2. `Application/Features/ResumeAnalysisService.cs`: replace `AnalyzeAndSaveAsync` with `PreviewAsync` and `ConfirmAsync` as designed in section 6; remove the automatic verification, the delete loop, the profile overwrite and the keyword scans. *Done.*
+3. `Contracts/Api`: add `ResumeImportPreviewResponse`, `ConfirmResumeImportRequest` and a `CandidateFactResponse` that includes provenance. *Done.*
+4. `Api/Endpoints/ReadModelEndpoints.cs`: the upload returns the preview. `Api/Endpoints/CandidateFactEndpoints.cs`: add the confirm endpoint and `PUT {id}` to edit a fact, which resets its verification. *Done differently: the upload only stores the file, and preview and confirm are two endpoints under `/api/candidate-profile/import`. `PUT {id}` is not part of PR 1.*
+5. Migration for facts verified by earlier versions, according to decision D1. *Done, following the recommendation.*
+6. Web: after an upload, `settings.component.ts` shows what was proposed and links to the review; `profile.component.ts` shows source and excerpt and adds a "needs review" filter; `models.ts` and `api.service.ts` follow the contracts. *Done; the review is its own page, `profile/import`.*
+7. The tests listed in section 6, plus Vitest specs for the two components. *Done.*
 
 **B. Generated content needs evidence**
 
@@ -443,11 +450,207 @@ Phase 1 is done when no extracted fact can become verified without a user action
 
 | # | Question | Recommendation |
 |---|---|---|
-| D1 | Facts that earlier versions verified automatically: reset them to unverified, or leave them? | Reset them and show a review prompt. Leaving them keeps unconfirmed claims in use. |
-| D2 | Should Phase 1 build on `main` or on `Arvind/external-templates`? | Merge `Arvind/external-templates` into `main` first, then branch from `main`. |
+| D1 | Facts that earlier versions verified automatically: reset them to unverified, or leave them? | Reset them and show a review prompt. Leaving them keeps unconfirmed claims in use. **PR 1 was built on this recommendation** (section 10.4); say so if you want the other option. |
+| D2 | Should Phase 1 build on `main` or on `Arvind/external-templates`? | Merge `Arvind/external-templates` into `main` first, then branch from `main`. **Not decided yet.** PR 1 was built on the Phase 0 branch, which has inline templates, and changes three components that the other branch also changes (section 10.6). |
 | D3 | Sample data for trying the app: none, or an explicit "load sample workspace" action? | An explicit action whose facts are labelled as samples. Never loaded automatically. |
 | D4 | Gmail read access (`gmail.readonly` and four endpoints): remove it, or keep it for reply tracking in Phase 5? | Remove it now and request it again when a feature needs it. |
 | D5 | LinkedIn and Indeed form adapters, typing that imitates a person, and saved searches on their result pages: keep, restrict or remove? | Remove the two adapters and the typing imitation, and stop recommending those sites for saved searches. Keep the generic adapter for company career sites. |
 | D6 | Show every job in the Jobs list with sponsorship as a badge and a filter: now or in Phase 2? | Phase 1. It is a small change and jobs currently disappear. |
 | D7 | Add `<clear />` and package source mapping to `nuget.config`? | Yes, unless a private feed is required for this repository. |
 | D8 | Password recovery: one-time recovery code, or current password only? | Recovery code, shown once at sign-up. |
+
+## 10. Phase 1, PR 1: candidate facts and resume import trust
+
+Implemented on the branch `arvind-tatpudi-global-career-agent` between 23 and 25 November 2026. It covers group A of section 8 and nothing else. Groups B to F are untouched. Two independent code reviews were run, one on the first version and one on its fixes. Together they found ten defects. All are fixed, and 10.5 lists each one with its tests.
+
+### 10.1 The rule
+
+**A fact is used only when the signed-in user has marked it verified.** Nothing read from a resume, by a model or by the built-in rules, is ever stored as verified, and nothing is stored at all until the user has seen it and accepted it.
+
+The rule is enforced in six places:
+
+| Where | What it guarantees |
+|---|---|
+| `Domain/Entities/CandidateFact.cs` | `Create` and `CreateImported` always return an unverified fact. `SetVerification(true, userId)` records who verified. Replacing a fact's value with a document's wording withdraws its verification. `IsTrusted()` says whether a fact may be used: it must be verified, and a fact read from a document must also name the user who verified it. |
+| `Application/Features/CandidateFactService.cs` | `SetVerificationAsync` is the only method that verifies. It is reached only from `POST facts/{id}/verify` and `POST facts/{id}/invalidate`, and it writes `FACT_VERIFIED` or `FACT_INVALIDATED`. `ListVerifiedAsync`, which matching, discovery, tailoring, emails and form answers all read, returns trusted facts only. A document fact that the file marks verified without a user is therefore not used, whether or not the migration below has run. |
+| `Agents/AgentOrchestrator.cs` | A job keeps the skills it was matched on. Before that stored match is used for a resume change, a cover letter or an email, it is checked against the facts as they are now; if it names a skill that is no longer verified, the job is matched again first (`MatchIsOutOfDateAsync`). |
+| `Application/Features/CandidateFactMapper.cs` | The API reports `isVerified` from `IsTrusted()`, so every page shows a fact the way the application treats it. |
+| `Application/Features/AutoVerifiedFactMigration.cs` | At every start and after a data import, it makes the stored data agree with that. A document fact that is marked verified without naming a user is set back to unverified, unless the audit trail shows that the user verified it (10.4). |
+| `Application.Tests · FactVerificationGuardTests` | Reads the production source and fails if a file other than the fact service verifies a fact (the migration may only withdraw a verification), if any file assigns `IsVerified` or `VerifiedBy` or constructs a `CandidateFact` directly, if code other than the migration reads the stored `IsVerified` flag instead of asking `IsTrusted()`, or if the verifying service method is called from anywhere but the two routes. It is a tripwire for the ways this went wrong before, not a proof. |
+
+### 10.2 The import flow
+
+1. **Upload** (`POST /api/settings/master-resume`) stores the file and sets the master resume path. It reads nothing, sends nothing to a model, and changes no profile, fact or preference.
+2. **Preview** (`POST /api/candidate-profile/import/preview`) reads the master resume and returns what it would add. It writes nothing; the endpoint records one `RESUME_IMPORT_PREVIEWED` audit event. The preview is kept in memory for two hours (`ResumeImportPreviewStore.cs`).
+3. **Confirm** (`POST /api/candidate-profile/import/confirm`) names the preview and lists what the user accepted. Only those items are stored, as unverified facts with their source.
+
+What a preview contains:
+
+| Part | Content |
+|---|---|
+| Items | Each proposed fact with its type, the text, the section, the paragraph and the source line (at most 300 characters), and a status: `NEW`, `DUPLICATE` (the profile has a fact with the same type, name and value) or `CONFLICT` (same type and name, different value). |
+| Profile | Name, current role and current company as the resume gives them, beside the saved values: `NEW`, `SAME`, `CONFLICT`, or `NONE` when none was found. |
+| LinkedIn | The address written in the resume, beside the one the user entered and the one accepted from an earlier resume. |
+| Unsupported | Text a model returned that the resume does not support as it stands, each with the reason. It has no id and cannot be confirmed. |
+| Imported earlier, not in this document | Facts from an earlier resume that this one does not contain word for word. For information only; nothing is deleted. |
+| Warnings | For example that the AI provider failed and the built-in rules were used, that it returned no facts, that the resume was longer than the 8,000 characters sent, or that a line was too long to store as one fact. |
+
+How text becomes a proposal:
+
+- **Every proposed fact is the resume's own text.** When a model is used, each value it returns is looked up in the document (`ResumeEvidenceLocator.cs`), and what is proposed is what the document says, never what the model said.
+  - *Names.* A skill, and the profile's name, role and company, are names. A name is proposed only when it stands word for word within one line, and in that line's spelling. Words that meet only across a line break ("Azure" ending one line and "DevOps" starting the next), or as separate items of a list, are not a name.
+  - *Sentences.* Experience, education, certifications and preferences are sentences. The proposal is the whole line the sentence stands in, never a part of it. A part can say something else than the line does: "visa sponsorship required" is a part of "No visa sponsorship required". If the model reworded a line, or put a sentence together from up to three consecutive lines, those lines are proposed one by one, provided the model's wording accounts for at least 60% of their words. Lines are never joined into a new text. If fewer than 75% of the value's words are found together, the value is listed as unsupported.
+  - *Lists.* A preference line that is a plain list ("Remote, UK, Europe") is proposed item by item, by the built-in rules and after a model alike. A line with a label in front ("Locations: UK, Europe"), one that rules something out, or one with a part that is only a number stays whole. A comma inside brackets or inside a number separates nothing: "Salary expectation £60,000" is one item, and so is "Kubernetes (1,000+ nodes)".
+  - *Ruling out.* A line that rules something out says "no", "not", "without", "except" or the like (the words are in `ResumeTextExtractor.cs`, `RulingOutRegex`; "no-code" and "non-profit" do not count). Such a line is never taken apart and is not evidence for a name. "Java" is not proposed as a skill from "No Java experience", "Paris" not as a preference from "Anywhere except London, Paris", and "Contoso" not as the current company from "Not at Contoso since 2020". The same holds for what such a line announces: under "Not open to:", the lines that follow are not read until the next heading or the next line that announces something, because where the list ends cannot be told. A heading or a label that rules something out ("Certifications (not completed)", "Skills (not used professionally): Rust, Go") does not start a section of facts. A model's value that is written only in such a place is listed as unsupported with that reason.
+- **A certification or a preference needs its own section.** Both the built-in rules and the check on a model's answer accept one only from a part of the resume under a "Certifications" or "Preferences" heading (or one of the synonyms listed in `ResumeTextExtractor.cs`). The words "remote", "Azure" or "UK" elsewhere in the resume produce nothing.
+- **How the built-in rules read a resume.** A heading is a line of at most 40 characters that names a known section; a short remark in brackets after it ("Work Experience (10+ years)") is not part of the name. Headings for facts start a section; other known headings ("Languages Known", "Personal Details", "Projects" and so on) end the section above them, and what stands under them is not read as facts. Every line of a section that has a letter in it is proposed; there is no cap per section. "Skills: C#, Azure" on one line labels that line; in a resume that has no heading on a line of its own, such a label starts a section instead, and a label for something else ("Languages: English, German") ends it. A short line that only announces what follows ("Tools:") is not a fact. Under "Experience", "Responsibilities" and "Key achievements:" are labels inside a job and do not end the section; "Projects" or "Achievements" without a colon is a section of its own. Without an Experience or Education section, at most four dated lines and three lines naming a degree are proposed, and only from the part before the first heading. Without a Skills section, a skill is proposed only where one of a fixed list of names is written as a word. A current company is taken only from a line whose dates say that the job goes on ("2021 - Present", "since 2021"); the word "current" elsewhere in a line is not enough.
+- **Nothing is filled in.** An empty answer from a model stays empty, and the preview says that the provider returned no facts instead of showing an empty result as if it described the resume. The Demo provider no longer invents a name or a role. When no model is configured, or the configured one fails or answers with something other than the requested JSON, the built-in rules read the resume and the preview says so.
+- **A Word paragraph is read as it shows on the page.** Word stores a tab and a line break as elements, so the paragraph's plain text runs the words together ("Engineer at Contoso", a tab, "2021" reads "Engineer at Contoso2021"). The reader now also returns the paragraph as displayed (`ResumeParagraph.DisplayText`): a tab becomes a space and a line break starts a new line with the same paragraph number. Text deleted with change tracking on, the instructions of a field, and the paragraphs of a text box (which are read as paragraphs of their own) are left out of it. The plain text is unchanged, because resume edits are matched against it.
+- **The resume is data in the prompt.** The instruction comes first, the resume sits between two markers, and lines in the resume that look like a marker are neutralised. The offline Demo provider is not called at all; the built-in rules are used directly and the method is recorded as `HEURISTIC`.
+
+What a confirmation does, in this order:
+
+1. Refuses with 409 when the preview is unknown or expired, or when the resume file no longer has the hash the preview was made from.
+2. Refuses with 400 when an item id or profile field was not proposed, when nothing is selected, when the LinkedIn URL is accepted but none was found, when the accepted fields would leave a profile without a name or a current role, or when a chosen item has no text. All of this is checked, and the evidence for every chosen item is built, before the first write. A refused request therefore stores nothing.
+3. From the first write on, the request runs to the end even if the browser goes away, so an import is not left half done.
+4. For each accepted item, compared with the facts as they are now: a new fact is stored unverified with its source; a fact that already exists with the same value gains the resume as a source (or is skipped if that resume is already recorded); a fact with a different value is replaced only when its id is in `replaceValueItemIds`, and is otherwise kept and reported as skipped.
+5. Updates only the accepted profile fields, and stores the LinkedIn URL only when accepted. A URL the user entered in Settings is never overwritten.
+6. Writes `FACT_CREATED`, `FACT_SOURCE_ADDED`, `FACT_VALUE_REPLACED`, `PROFILE_UPDATED_FROM_IMPORT`, `LINKEDIN_URL_ACCEPTED_FROM_IMPORT` as they apply, and one `RESUME_IMPORT_CONFIRMED`.
+
+Confirming the same preview twice, or importing the same file again, stores nothing twice. Confirmations run one at a time. No path in the import deletes a fact.
+
+### 10.3 Changes by layer
+
+| Layer | Change |
+|---|---|
+| Domain | New `FactProvenance` (document name, SHA-256, section, paragraph, excerpt, method, provider, model, time). `CandidateFact` gains `Provenance` (source history, last 10 documents), `VerifiedBy`, `CreateImported`, `WithSource`, `ReplaceValue`, `IsTrusted()`, `NeedsReview()` and `WithVerifier`. Both new stored properties are optional, so existing files load unchanged. |
+| Application | `ResumeAnalysisService` rewritten as `PreviewAsync` and `ConfirmAsync`; `AnalyzeAndSaveAsync` and `ResumeAnalysisSummary` removed. New `ResumeTextExtractor`, `ResumeEvidenceLocator`, `ResumeImportPreviewStore`, `AutoVerifiedFactMigration`, `CandidateFactMapper`, `ICandidateFactBackup`, `ResumeImportUnavailableException`, `ResumeImportSelectionException`. `CandidateFactService` gains `AddImportedAsync`, `AddSourceAsync`, `ReplaceValueFromSourceAsync`, `CountNeedingReviewAsync`, and `ListVerifiedAsync` now returns trusted facts. `ResumeParagraph` gains the optional `DisplayText`. |
+| Agents | `DemoLlmProvider.ResumeProfile` uses the same rules as the application: no invented name or role, no keyword guesses, and an instruction after the resume is not read as part of it. `AgentOrchestrator` matches a job again before "Prepare application" or a recruiter email when its stored match names a skill that is no longer verified. |
+| ResumeAutomation | `OpenXmlResumeDocumentService.ReadAsync` fills `DisplayText` for a paragraph that does not read as its plain text: one with a tab, a line break, tracked deletions, a field or a text box. Writing a tailored resume is unchanged. |
+| Infrastructure | `JsonCandidateFactBackup` copies the facts file before the migration changes it. |
+| Contracts | New `ResumeImportContracts.cs`: `CandidateFactResponse` (adds `needsReview` and `provenance`), `ResumeImportPreviewResponse`, `ConfirmResumeImportRequest`, `ResumeImportResultResponse` and their parts. `DashboardResponse` gains `factsNeedingReview`. |
+| API | New `ResumeImportEndpoints.cs`. The fact endpoints return `CandidateFactResponse`. The upload no longer analyses. `POST /api/data/import` runs the migration and reports `factsResetForReview`. `Program.cs` runs the migration before the first request. |
+| Web | New page `profile/import` (`resume-import.component.ts`): an explicit "Find facts in this resume" step that names who reads the resume, then a review in which nothing is ticked in advance. Profile: source, excerpt and reader for each imported fact, a "Needs review" filter and a banner. Dashboard: a prompt while facts are waiting. Settings: says after an upload that nothing was added, and no longer puts a resume's LinkedIn URL into the field for the user's own. |
+
+Two response shapes changed for existing endpoints. `POST /api/settings/master-resume` no longer returns `analysis`; it returns `importReviewAvailable`. The fact endpoints return the same properties as before plus `needsReview` and `provenance`, and `isVerified` is now true only for a fact that is in use (10.1).
+
+### 10.4 Existing data
+
+Decision D1 was applied as recommended: reset and prompt.
+
+Earlier versions verified every fact they read from a resume. Such a fact looks like this in `candidate-facts.json`: read from a document (`sourceType` other than `MANUAL`), `isVerified: true`, and no `verifiedBy`, a property that did not exist then. This version does not use such a fact, whatever else happens (10.1). `AutoVerifiedFactMigration` then makes the file say so. For each one it looks at the latest audit event that records a decision about the fact's verification (`FACT_VERIFIED`, `FACT_INVALIDATED`, `FACT_VALUE_REPLACED` or `FACT_VERIFICATION_RESET`):
+
+| The latest decision | Result |
+|---|---|
+| `FACT_VERIFIED`. Only the user's own action ever wrote that event, so the user verified the fact and has not withdrawn it since. | Stays verified. `verifiedBy` is filled in from the event. |
+| Anything else, or no event at all | Set to unverified. A `FACT_VERIFICATION_RESET` event is written. |
+
+Before the first change, `candidate-facts.json` is copied byte for byte to `backups/pre-fact-review-<time>/`. If the store found that file damaged and read its own last good copy (`candidate-facts.json.bak`) instead, that copy is the one kept. One `AUTO_VERIFIED_FACTS_RESET` event records how many facts were reset, how many were kept, and where the copy is.
+
+Never changed: facts the user typed in (`MANUAL`), facts that are already unverified, the profile in `candidate.json`, preferences, and any other file. No fact is deleted, and no value, name, source or timestamp of a kept fact changes.
+
+It runs at every start, before the first request is served, and after a data import, so an older export cannot bring automatically verified facts back. After an import it runs to the end even if the browser goes away. A second run finds nothing to do and takes no second copy. After the first run it no longer depends on the audit trail, because verification now records the user on the fact itself.
+
+If it fails, for example because the copy cannot be written, the error is logged and the application starts or the import completes all the same. Nothing is lost by that: the facts in question are unused and show as needing review in any case, and the check runs again at the next start. Until it has run, a fact the user verified in an earlier version also shows as needing review, because nothing in the file names who verified it yet.
+
+For the user: the Dashboard and the Profile page show how many facts need review, and say when they come from an earlier version. Matching, discovery and form answers use fewer facts until the review is done. That is the intended effect of D1.
+
+Measured on a data directory in the earlier format with five facts (three verified automatically, one verified by the user, one typed in): three reset, one kept, one untouched, profile unchanged, and the copy had the same SHA-256 as the original file.
+
+### 10.5 Verification
+
+| Command | Result |
+|---|---|
+| `dotnet build ArvindJobHunter.slnx --no-restore --no-incremental` | Passed. 0 errors. The only compiler warnings are the two from the baseline (`CS8604`, `CA1416`). |
+| `dotnet test ArvindJobHunter.slnx --no-build` | **562 passed**, 0 failed, 0 skipped (312 at the baseline). Domain 98, Application 277, Agents 18, Integration 60, Logging 42, Api 47, Worker 20. |
+| The same with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` | **562 passed.** |
+| `npm test -- --watch=false` | **48 passed** in 11 spec files (28 in 7 at the baseline). |
+| `npm run build` | Passed. Initial bundle unchanged at 789 kB raw; the import page is a 22 kB lazy chunk. |
+| `scripts/smoke-test.ps1` against an empty data directory | Passed. |
+| Live run in a browser against a throw-away API | On the final code, with the offline provider: upload, preview, confirm, review and verify in the browser, then a job matched on the verified skill, the verification withdrawn, and the application prepared. The resume was a Word file with a tab, a line break, a number with a thousands separator, a hyphenated employer, a three-letter certification and a "Not open to:" block; the preview read each of them as 10.2 describes. Nothing was ticked in advance, 14 facts were stored unverified, and the prepared letter did not name the skill whose verification had been withdrawn. An earlier run on the first version also covered a second resume, a restart and a data directory in the earlier format. |
+| Deliberate defects | 24 defects were put into the production code one at a time and removed again. Examples: listing facts by the stored flag, matching a name across lines, proposing a part of a line, reading what "Not open to:" announces, splitting a number at its comma, counting any earlier verification, letting a confirmation be cancelled midway, stopping the start when the check fails, using a stored match as it stands. The tests failed for every one. |
+
+One existing test changed. `Api.Tests · LoggingAndRegressionTests.MasterResumeUpload_KeepsTheConfiguredLlmProviderAndApiKey` asserted the defect: that an upload returns an analysis and creates a profile and facts. Its assertions about the LLM settings are unchanged. The others now assert that the upload creates nothing and that the same resume reaches the profile through preview and confirmation, unverified. `Application.Tests · ResumeAnalysisServiceTests` was rewritten because the method it tested no longer exists; its one earlier case continues as `Confirm_StoresTheResumeLinkedInUrl_OnlyWhenAccepted_WithoutOverwritingTheManualOne`.
+
+The regression tests required by section 6, item 7:
+
+| Required | Test |
+|---|---|
+| Import never creates a verified fact | `Application.Tests · ResumeAnalysisServiceTests.Confirm_StoresOnlyTheAcceptedFacts_AndNeverVerifiesThem`, `ImportedFacts_AreNotUsed_UntilTheUserVerifiesThem` |
+| Re-import keeps manual and verified facts | `…Reimport_KeepsManualAndVerifiedFacts_AndDeletesNothing` |
+| A fact the user unverified does not return verified | `…Reimport_AFactTheUserUnverified_DoesNotComeBackVerified` |
+| An existing profile is not overwritten | `…Confirm_DoesNotChangeTheProfile_UnlessAFieldIsAccepted`, `Preview_ShowsProfileFieldsBesideTheSavedProfile_WithoutChangingIt` |
+| A differing value is reported as a conflict | `…Preview_TellsNewFactsFromOnesAlreadyOnTheProfile_AndFromOnesWithADifferentValue`, `Confirm_LeavesADifferentExistingValueAlone_UnlessTheUserChoosesTheResumeValue` |
+| Duplicates are not created twice | `…Confirm_DoesNotStoreAFactTwice_AndRecordsTheResumeAsASourceInstead`, `Confirm_ImportingTheSameResumeAgain_CreatesNothingNew`, `Confirm_SentTwiceAtTheSameTime_StoresEachFactOnce` |
+| Provenance is recorded | `…Preview_ProposesEachFactWithTheLineItWasReadFrom`, `Confirm_OfAFactExtractedByAModel_RecordsTheProviderAndModel_AndCapsTheExcerpt` |
+| A keyword does not create a preference or a certification | `…Preview_AKeywordInTheResume_DoesNotBecomeAPreferenceOrACertification`, `Preview_WithAModel_DoesNotTakeACertificationOrPreferenceFromOutsideItsSection`; `Agents.Tests · DemoLlmProviderTests.ResumeProfile_DoesNotTurnWordsInTheResumeIntoCertificationsOrPreferences` |
+| An empty answer from the model is not replaced by guesses | `…Preview_WithAModel_AnEmptyAnswerIsNotReplacedByGuesses`, `Preview_WithAModelThatAnswersNothing_SaysSo_AndFillsNothingIn` |
+| After an upload no fact is verified and the dashboard's verified count is unchanged | `Api.Tests · ResumeImportApiTests.Upload_StoresTheResume_AndAddsNothingToTheProfile`, `Confirm_SavesOnlyWhatWasAccepted_AsUnverifiedFactsWithTheirSource` |
+| An unverified CV fact does not appear in a match, a discovery request or a form answer set | `Api.Tests · ResumeImportApiTests.ImportedFacts_StayOutOfMatchingDiscoveryAndFormAnswers_UntilTheUserVerifiesThem`. It also checks that each of the three uses the fact once the user verifies it. |
+| `CandidateFact.Create` is unverified | `Domain.Tests · CandidateFactTests.Create_IsNeverVerified_WhateverTheSource` |
+| Provenance survives a JSON round trip | `Domain.Tests · CandidateFactTests.Fact_WithProvenance_SurvivesAJsonRoundTrip` |
+| A file without provenance still loads | `Domain.Tests · CandidateFactTests.Fact_WrittenByAnEarlierVersion_LoadsWithoutProvenanceOrVerifier`; through the real store in `IntegrationTests · CandidateFactStoreCompatibilityTests` |
+
+The defects the first code review found, and the tests that now hold each fix:
+
+| Finding | Fix | Tests |
+|---|---|---|
+| 1. A name could be matched across two lines: "Azure" ending one line and "DevOps" starting the next gave the skill "Azure DevOps". | A name must stand within one line. | `Application.Tests · ResumeEvidenceLocatorTests.AName_IsNotPutTogetherFromWordsOnDifferentLines`, `AName_IsNotPutTogetherFromSeparateItemsOfOneLine`; `ResumeAnalysisServiceTests.Preview_WithAModel_ASkillIsNotPutTogetherFromTwoLines_OrTakenFromALineThatRulesItOut` |
+| 2. A part of a line could be stored without the "no" beside it: "No visa sponsorship required" gave the preference "visa sponsorship required". | A sentence is proposed as the whole line. A line that rules something out is never taken apart and is not evidence for a name. | `…ResumeEvidenceLocatorTests.ASentence_ComesBackAsTheWholeLine_NeverAsAPartOfIt`, `ALineThatRulesSomethingOut_IsNotEvidenceForAName`; `ResumeAnalysisServiceTests.Preview_WithAModel_ASentenceIsProposedAsTheWholeLine_SoWhatStandsBesideItIsNotLost`; `ResumeTextExtractorTests.OnlyAPlainListIsTakenItemByItem`, `ALineThatRulesSomethingOut_IsNeverTakenApart` |
+| 3. Word paragraphs lost their tabs and line breaks, so words ran together ("Contoso2021"). | The reader returns the paragraph as it shows on the page. | `IntegrationTests · OpenXmlResumeDocumentServiceTests.Reading_GivesAParagraphWithItsTabsAndLineBreaks_BesideTheTextThatResumeEditsMatch`; `Api.Tests · ResumeImportApiTests.AWordResume_IsReadWithItsTabsAndLineBreaks_SoWordsDoNotRunTogether`; `Application.Tests · ResumeTextExtractorTests.ALineBreakInsideAParagraph_StartsANewLine_WithTheSameParagraphNumber` |
+| 4. A proposal without text made a confirmation fail after it had already stored other items, and the failure was reported as a bad request. | A preview proposes no item without text. A confirmation checks everything before the first write, and cannot be cancelled after it. Selection errors have their own exception type. | `Application.Tests · ResumeAnalysisServiceTests.Confirm_OfAnItemThatCannotBeStored_IsRefusedBeforeAnythingIsWritten`, `Confirm_OnceItHasStartedWriting_WritesEverything_EvenWhenTheRequestIsCancelled`, `Confirm_OfARequestThatWasCancelledBeforeItStarted_WritesNothing`; `ResumeTextExtractorTests.Clean_RemovesBulletsAndExtraSpace_AndCleaningAgainChangesNothing` |
+| 5. After a data import the reset could be skipped (the browser went away, or a write failed) while the imported facts stayed in use as verified. | Trust is decided when facts are read (`IsTrusted`), so it does not depend on the migration having run. After an import the migration is not cancellable. | `Application.Tests · CandidateFactServiceTests.ADocumentFactMarkedVerifiedWithoutAUser_IsNotUsed_WhetherOrNotTheMigrationHasRun`; `Domain.Tests · CandidateFactTests.IsTrusted_NeedsAVerifiedFact_AndForAFactReadFromADocumentTheUserWhoVerifiedIt`; `Api.Tests · ResumeImportApiTests.WhenTheStoredFactsCannotBeTidiedUp_TheApplicationStillStarts_AndUsesNoFactTheUserDidNotVerify` |
+
+The first review's smaller notes that led to a change: the migration counts only the latest decision (`Application.Tests · AutoVerifiedFactMigrationTests.AVerificationThatWasWithdrawnLater_IsNotTheUsersDecisionAnyMore`, `TheLatestDecisionCounts_InWhateverOrderTheAuditTrailHoldsThem`); the copy is taken from the store's last good file when the facts file was damaged (`IntegrationTests · CandidateFactStoreCompatibilityTests.Migration_WhenTheFactsFileWasDamagedAndTheStoreReadItsLastGoodCopy_KeepsACopyOfThatOne`); a failed check no longer stops the start (the API test in row 5); more headings end a section (`Application.Tests · ResumeTextExtractorTests.AnyOtherHeading_EndsACertificationsSection`); an empty answer from a model is reported as such (`ResumeAnalysisServiceTests.Preview_WithAModelThatAnswersNothing_SaysSo_AndFillsNothingIn`, and the import page spec); the guard tests cover `VerifiedBy`, `WithVerifier` and reads of the stored flag.
+
+The defects the second review found in the fixed version, two of medium and three of low severity:
+
+| Finding | Fix | Tests |
+|---|---|---|
+| 6. A job keeps the skills it was matched on. After a fact was reset, or the user withdrew a verification, "Prepare application" and recruiter emails still used that stored match, so the skill reached the prompts. | The stored match is checked against the facts as they are now, and the job is matched again first when it names a skill that is no longer verified. | `Api.Tests · ResumeImportApiTests.AJobMatchedOnAFactThatIsNoLongerVerified_IsMatchedAgain_BeforeItsSkillsAreUsed` |
+| 7. The check for "no" and "not" looked at one line only and at a short list of words. "Not open to:" followed by "Relocation, Night shifts" gave both as preferences, "Skills (not used professionally): Rust, Go" gave both as skills, and "Anywhere except London, Paris" gave "Paris". | What a line that rules something out announces is not read. A label or heading that rules something out starts no section of facts. The words now include "without", "except", "excluding", "other than", "avoid", "lacking" and "none". | `Application.Tests · ResumeTextExtractorTests.WhatALineSuchAsNotOpenToAnnounces_IsNotReadAtAll`, `ALabelOrAHeadingThatRulesSomethingOut_DoesNotStartAFactSection`, `RulesSomethingOut_FindsALineThatSaysNoNotWithoutOrExcept`; `ResumeEvidenceLocatorTests.WhatALineSuchAsNotOpenToAnnounces_IsNoEvidence` |
+| 8. A number was split at its thousands separator: "Salary expectation £60,000" gave "Salary expectation £60" and "000". | A comma between two digits or inside brackets separates nothing, and a part without a letter is not an item. | `…ResumeTextExtractorTests.ANumberOrBracketedText_IsNotSplitAtItsComma_AndASingleLetterCanBeASkill`, `OnlyAPlainListIsTakenItemByItem` |
+| 9. The built-in current company was cut at a hyphen ("Hewlett" from "Hewlett-Packard") and could come from a past job whose line contained the word "current". | The name ends at a dash only when the dash stands between spaces. The line's dates must say that the job goes on. | `…ResumeTextExtractorTests.ACurrentCompany_KeepsAHyphenInItsName_AndEndsAtADashBetweenSpaces`, `ACurrentCompany_IsTakenOnlyFromALineWhoseDatesSayTheJobGoesOn_AndThatRulesNothingOut` |
+| 10. "Projects" and "Achievements" after "Experience" did not end it, and in a resume without headings on their own line "Languages: English, German" was read as skills. | Those two are labels inside a job only when written with a colon. A label for something else ends the section. | `…ResumeTextExtractorTests.ProjectsOrAchievementsWithoutAColon_IsASectionOfItsOwn_AfterExperienceToo`, `InAResumeWithoutHeadingsOnTheirOwnLine_ALabelForSomethingElseEndsTheSkills` |
+
+The second review's notes that led to a change: section lines of three characters or fewer ("PMP", "UK") and one-letter skills ("C", "R") are proposed (`…ResumeTextExtractorTests.AShortLineInASection_IsProposed_AndALineWithoutALetterIsNot`); a job line that ends with a colon is content (`AJobLineThatEndsWithAColon_IsContent`); brackets that hold a list are content, not a remark on a heading (`BracketsThatHoldAList_AreContent_NotARemarkOnAHeading`); text deleted with change tracking on and field instructions are not read (`IntegrationTests · OpenXmlResumeDocumentServiceTests.Reading_LeavesOutOfTheDisplayedText_WhatTheReaderOfTheDocumentDoesNotSee`).
+
+Beyond these lists: the rest of the migration (`Application.Tests · AutoVerifiedFactMigrationTests`, and through the running API in `Api.Tests · ResumeImportApiTests.Start_PutsFactsVerifiedWithoutTheUserBackToUnverified_AndLeavesEverythingElseAlone` and `DataImport_OfAnExportFromAnEarlierVersion_ResetsTheFactsItVerifiedWithoutTheUser`), the extraction rules and the evidence lookup (`Application.Tests · ResumeTextExtractorTests`, `ResumeEvidenceLocatorTests`), the model path through the API with a stand-in model (`Api.Tests · ResumeImportApiTests.Preview_KeepsOnlyWhatAModelReturnedThatTheResumeSays_AndRecordsWhichModelReadIt`), and Vitest specs for the import page, the Profile page, the Dashboard prompt, the Settings notices and the two API calls.
+
+### 10.6 Differences from the design, open risks and decisions
+
+Where the implementation differs from section 6:
+
+- **The upload does not return a preview.** It stores the file only, and the preview is a separate request that the user starts. Otherwise the resume would still go to a model at upload, before the user is told (R14).
+- **Model wording is never stored.** Section 6 said extracted items are stored with an excerpt. The implementation goes further: the stored text is the resume's, not the model's.
+- **Provenance is a history**, not one record: a fact found in two resumes lists both.
+- **Trust is decided when facts are read**, not only by the migration (10.1).
+- **`PUT facts/{id}` is not included.** A fact still cannot be edited; a wrong one is deleted and added again. It is the remaining part of task 4.
+
+Open risks:
+
+| Risk | Detail |
+|---|---|
+| Matching uses fewer facts after the update | The intended effect of D1. An install whose facts all came from a resume starts with none verified until the review is done. |
+| Facts seeded by versions before #6 | Those versions created a default profile as `MANUAL` facts and wrote `FACT_VERIFIED` events for them, so they are indistinguishable from facts the user typed in and are not reset. Group C (neutral onboarding) is the place to deal with them. |
+| A profile and a LinkedIn URL written by an upload in an earlier version | The reset covers facts only. A name, role and company that an earlier upload wrote to the profile, and a LinkedIn URL it stored, are left in place. The URL is still used as a form answer when the user has entered none. Both were copied from the user's own resume and are shown on the Profile page and in Settings; there is no button to remove the stored URL yet. |
+| Evidence is a match of words, not of meaning | A model's value is accepted when its words stand in a line. A short name can stand there by coincidence ("C" in "John C. Smith", "Go" in "Go to market"). With a model, the "current" in "current company" is the model's reading: "Contoso" is accepted from "Previously at Contoso (2015-2019)", where the built-in rules would propose nothing. The line is shown beside every proposal for that reason, nothing is ticked in advance, and nothing is used before the user verifies it. |
+| The strict rules can leave true things out | A certification written outside a "Certifications" section, a line a model summarised heavily, a skill named only where the resume rules something out ("Migrated to Kubernetes without downtime"), and everything under a line such as "Not open to:" up to the next heading is not proposed. The user can add it by hand. The thresholds (75% and 60%) are constants in `ResumeEvidenceLocator.cs`; the ruling-out words are English only. |
+| Built-in rules are simple | They read sections by heading and split skills on commas. A heading they do not know does not end the section above it, so its lines are proposed under that section's type; a heading such as "Technologies" on its own line inside a job starts a skills section; the name and the role are simply the first lines before any heading. An unusual layout gives fewer or coarser proposals for review, never unverified claims in use. |
+| PDF resumes in columns | A PDF is read as text lines (`Api.Tests · ResumeImportApiTests.APdfResume_IsReadLineByLine_AndImportedTheSameWay`). A layout in columns can give the lines in an odd order, so sections and proposals may be coarser. Every proposal is still a piece of the text and still waits for review. |
+| A LinkedIn address behind a link | Only an address written in the text is found. Where the page shows "LinkedIn" and the address is the target of the link, nothing is detected; the user enters it in Settings. |
+| Stored matches and drafts are snapshots | A job's score and matched skills are from the time it was analysed. They are worked out again before an application is prepared or a recruiter email is drafted, and when the job is analysed again; until then the Jobs pages show the earlier values. Resume changes, cover letters and emails drafted while a fact still counted as verified keep their text; each still needs the user's approval before anything is written or sent. |
+| Tailoring still reads the plain text of a Word paragraph | The import reads a paragraph as it shows on the page. "Prepare application" reads the stored text, in which a tab is missing and text deleted with change tracking on is still present. That was so before PR 1 and belongs to group B. |
+| Previews are in memory | A preview is lost when the API restarts and after two hours; the user starts the read again. Nothing was saved, so nothing is lost. |
+| A data export is trusted as the user's own | Restoring an export restores its facts with the verifications recorded in it. An archive edited by hand to name a verifier would be accepted as verified. This is inherent to a restore; the import already replaces every data file. |
+| The guard tests are a tripwire | They match source text, so code written to get round them would pass. They catch the mistakes that are likely, and the behaviour tests cover what they cannot. |
+| R14 is only partly closed | No switch yet to read with the built-in rules while a provider is configured, and no notice before "Prepare application" (task 21). |
+| Pre-existing display defects were found | A filled `<a pButton>` shows its label in the link colour on the button colour, so "Add a job" on the Dashboard is unreadable. The "Invalid PrimeUI License" badge covers the bottom-right corner of every page. Neither is changed here; the new pages use outlined link buttons and have no bar fixed to the bottom of the window. |
+
+Decisions for you:
+
+1. **D1**: confirm reset-and-review, which PR 1 implements.
+2. **D2**: PR 1 changed `profile.component.ts`, `settings.component.ts` and `dashboard.component.ts` with inline templates and added `resume-import.component.ts`. Merging `Arvind/external-templates` later means moving these templates too. Decide the order before more Angular work.
+3. **The profile and the resume LinkedIn URL written by uploads in earlier versions**: keep them as they are, or clear the stored URL so that it has to be accepted in an import review?
+4. **Fact editing** (`PUT facts/{id}`): include it in the next PR, or leave it out of Phase 1?
+5. **Strictness**: keep the section rule for certifications and preferences, the whole-line rule and the ruling-out rule as they are, or relax one of them? Each leaves some true statements for the user to add by hand; relaxing one shows more proposals, still unverified and still for review. In the other direction: with a model, should a current company be proposed only from a line whose dates say that the job goes on, as the built-in rules require?

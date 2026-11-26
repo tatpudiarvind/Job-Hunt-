@@ -29,4 +29,23 @@ describe('ApiService', () => {
     http.expectOne(`${environment.apiBaseUrl}/api/emails/draft-1/request-approval?send=false`).flush({ id: 'approval-2', actionType: 'CREATE_EMAIL_DRAFT' });
     expect((await pending).actionType).toBe('CREATE_EMAIL_DRAFT');
   });
+
+  it('previewResumeImport asks for a preview without sending any selection', async () => {
+    const pending = api.previewResumeImport();
+    const req = http.expectOne(`${environment.apiBaseUrl}/api/candidate-profile/import/preview`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({});
+    req.flush({ previewId: 'preview-1', items: [] });
+    expect((await pending).previewId).toBe('preview-1');
+  });
+
+  it('confirmResumeImport sends exactly the selection it was given', async () => {
+    const selection = { previewId: 'preview-1', acceptedItemIds: ['i1'], replaceValueItemIds: [], acceptedProfileFields: ['NAME', 'CURRENT_ROLE'], acceptLinkedInUrl: false };
+    const pending = api.confirmResumeImport(selection);
+    const req = http.expectOne(`${environment.apiBaseUrl}/api/candidate-profile/import/confirm`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual(selection);
+    req.flush({ created: [{ id: 'fact-1', isVerified: false }], sourceAdded: [], valueReplaced: [], updatedProfileFields: ['NAME', 'CURRENT_ROLE'], linkedInUrlAccepted: false, skipped: [] });
+    expect((await pending).created[0].isVerified).toBe(false);
+  });
 });

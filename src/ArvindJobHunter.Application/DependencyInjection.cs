@@ -18,7 +18,9 @@ public static class DependencyInjection
         services.AddScoped<ApplicationService>();
         services.AddScoped<ApplicationPackageService>();
         services.AddScoped<ResumeService>();
+        services.AddSingleton<ResumeImportPreviewStore>();
         services.AddScoped<ResumeAnalysisService>();
+        services.AddScoped<AutoVerifiedFactMigration>();
         services.AddScoped<EmailDraftService>();
         services.AddScoped<AgentRunService>();
         services.AddScoped(sp => ActivatorUtilities.CreateInstance<ExecuteApprovedActionCommand>(sp,

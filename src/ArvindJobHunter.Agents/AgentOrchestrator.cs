@@ -70,7 +70,7 @@ public sealed class AgentOrchestrator(
         ApprovalRequest? approval = null;
         try
         {
-            if (job.Analysis is null || job.Match is null)
+            if (job.Analysis is null || await MatchIsOutOfDateAsync(job, cancellationToken))
             {
                 job = await AnalyzeAndMatchCoreAsync(job, session, userId, cancellationToken);
             }
@@ -136,7 +136,7 @@ public sealed class AgentOrchestrator(
         var session = await StartAsync("EmailAgent", "DraftRecruiterEmail", job, userId, cancellationToken);
         try
         {
-            if (job.Match is null) job = await AnalyzeAndMatchCoreAsync(job, session, userId, cancellationToken);
+            if (await MatchIsOutOfDateAsync(job, cancellationToken)) job = await AnalyzeAndMatchCoreAsync(job, session, userId, cancellationToken);
             var profile = await profiles.GetCurrentAsync(cancellationToken);
             var email = await InvokeAsync<GenerateEmailInput, GeneratedEmail>(session, "GenerateCoverLetterTool",
                 new GenerateEmailInput(job, job.Match!, profile?.Name ?? "Candidate", "RECRUITER", recipient), cancellationToken);
@@ -189,6 +189,21 @@ public sealed class AgentOrchestrator(
         var (result, run) = await ToolInvoker.InvokeAsync(tools.Get<TInput, TOutput>(toolName), input, session.Context, cancellationToken, logger);
         session.Run = run;
         return result;
+    }
+
+    /// <summary>
+    /// A stored match names the skills that were verified when the job was matched. Once one of them is no longer
+    /// verified (the user withdrew it, or it was set back for review), the match is out of date: used as it stands,
+    /// it would carry that claim into a resume change, a cover letter or an email.
+    /// </summary>
+    private async Task<bool> MatchIsOutOfDateAsync(Job job, CancellationToken cancellationToken)
+    {
+        if (job.Match is null) return true;
+        var verifiedSkills = (await facts.ListVerifiedAsync(cancellationToken))
+            .Where(f => f.FactType == "SKILL")
+            .Select(f => f.Name)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return job.Match.MatchedSkills.Any(skill => !verifiedSkills.Contains(skill));
     }
 
     private async Task<Job> AnalyzeAndMatchCoreAsync(Job job, AgentSession session, Guid userId, CancellationToken cancellationToken)

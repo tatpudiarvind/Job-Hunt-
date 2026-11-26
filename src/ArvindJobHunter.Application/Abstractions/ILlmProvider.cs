@@ -18,3 +18,9 @@ public interface ILlmProviderResolver
 {
     Task<ILlmProvider> ResolveAsync(CancellationToken cancellationToken);
 }
+
+public static class LlmProviders
+{
+    /// <summary>The offline provider. It answers from fixed rules and never contacts a network; it is not a language model.</summary>
+    public const string Demo = "Demo";
+}

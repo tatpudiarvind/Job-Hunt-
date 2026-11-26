@@ -97,7 +97,8 @@ public sealed record DashboardResponse(
     int ExternalActions,
     int VerifiedFacts,
     string Mode,
-    string LlmProvider);
+    string LlmProvider,
+    int FactsNeedingReview = 0);
 
 // Browser auto-apply: API <-> Worker and API <-> Web.
 public sealed record FillFieldDto(string Label, string? Value, bool Required, string Source);

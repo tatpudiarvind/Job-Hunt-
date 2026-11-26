@@ -6,14 +6,65 @@ export interface Session { token: string; expiresAt: string; userId: string; }
 export interface Dashboard {
   jobs: number; qualifiedJobs: number; applications: number; pendingApprovals: number;
   agentRuns: number; externalActions: number; verifiedFacts: number; mode: ExecutionMode; llmProvider: string;
+  /** Facts read from a document that the user has not verified yet. */
+  factsNeedingReview: number;
 }
 
 export interface CandidateProfile { id: string; name: string; currentRole: string; currentCompany: string | null; updatedAt: string; version: string; }
 
+/** Where an imported fact was found. It is evidence only and does not say the fact is true. */
+export interface FactProvenance {
+  documentName: string; documentHash: string; section: string | null; paragraph: number | null; excerpt: string | null;
+  method: string; llmProvider: string | null; llmModel: string | null; importedAt: string;
+}
+
 export interface CandidateFact {
   id: string; factType: string; name: string; value: string; sourceType: string; sourceReference: string;
-  isVerified: boolean; verifiedAt: string | null; createdAt: string;
+  isVerified: boolean; verifiedAt: string | null; createdAt: string; updatedAt: string;
+  /** True for a fact read from a document that the user has not verified. */
+  needsReview: boolean;
+  provenance: FactProvenance[];
 }
+
+export type ResumeImportItemStatus = 'NEW' | 'DUPLICATE' | 'CONFLICT';
+export type ResumeImportFieldStatus = 'NONE' | 'SAME' | 'NEW' | 'CONFLICT';
+
+export interface ResumeImportItem {
+  id: string; factType: string; name: string; value: string; status: ResumeImportItemStatus;
+  section: string | null; paragraph: number; excerpt: string;
+  existingFactId: string | null; existingValue: string | null; existingIsVerified: boolean | null; existingSourceType: string | null;
+  sourceAlreadyRecorded: boolean;
+}
+export interface ResumeImportProfileField {
+  field: string; current: string | null; proposed: string | null; status: ResumeImportFieldStatus;
+  section: string | null; paragraph: number | null; excerpt: string | null;
+}
+export interface ResumeImportLinkedInUrl {
+  detected: string | null; manual: string | null; stored: string | null; status: ResumeImportFieldStatus;
+  paragraph: number | null; excerpt: string | null;
+}
+export interface ResumeImportUnsupportedItem { factType: string; text: string; reason: string; }
+
+/** What a resume would add to the profile. Nothing in it has been saved. */
+export interface ResumeImportPreview {
+  previewId: string; documentName: string; documentHash: string; method: string; llmProvider: string | null; llmModel: string | null;
+  extractedAt: string; expiresAt: string;
+  profile: ResumeImportProfileField[]; linkedIn: ResumeImportLinkedInUrl; items: ResumeImportItem[];
+  unsupported: ResumeImportUnsupportedItem[]; importedEarlierNotInDocument: CandidateFact[]; warnings: string[];
+}
+export interface ConfirmResumeImportRequest {
+  previewId: string; acceptedItemIds: string[]; replaceValueItemIds: string[]; acceptedProfileFields: string[]; acceptLinkedInUrl: boolean;
+}
+export interface ResumeImportResult {
+  created: CandidateFact[]; sourceAdded: CandidateFact[]; valueReplaced: CandidateFact[];
+  updatedProfileFields: string[]; linkedInUrlAccepted: boolean; skipped: string[];
+}
+export interface MasterResumeUploadResult {
+  masterResumePath: string; fileName: string; size: number; country?: string;
+  /** Set for the default master resume: its facts can be reviewed and added from the import page. */
+  importReviewAvailable?: boolean; warning?: string | null;
+}
+export interface DataImportResult { importedFiles: string[]; skippedEntries: string[]; backupDirectory: string; factsResetForReview: number; }
 
 export interface JobAnalysis { requiredSkills: string[]; niceToHaveSkills: string[]; seniorityLevel: string; summary: string; responsibilities: string[]; }
 export interface JobMatch { score: number; matchedSkills: string[]; missingSkills: string[]; reason: string; matchedAt: string; }

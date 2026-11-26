@@ -1,8 +1,6 @@
 using System.Net;
-using System.IO.Compression;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using System.Security;
 using System.Text.Json;
 using ArvindJobHunter.Application.Abstractions;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -184,7 +182,7 @@ public sealed class LoggingAndRegressionTests : IClassFixture<ApiFactory>
         })).EnsureSuccessStatusCode();
 
         using var form = new MultipartFormDataContent();
-        var file = new ByteArrayContent(CreateResumeDocx(
+        var file = new ByteArrayContent(TestDocuments.Docx(
             "Arvind Tatpudi",
             "Senior .NET Engineer",
             "Skills",
@@ -212,11 +210,30 @@ public sealed class LoggingAndRegressionTests : IClassFixture<ApiFactory>
         Assert.DoesNotContain("upload-test-key", await File.ReadAllTextAsync(Path.Combine(isolated.DataDirectory, "settings.json")));
         Assert.DoesNotContain("upload-test-key", await File.ReadAllTextAsync(Path.Combine(isolated.DataDirectory, "secrets.json")));
 
-        var analysis = uploadBody.GetProperty("analysis");
-        Assert.Equal("Arvind Tatpudi", analysis.GetProperty("name").GetString());
-        Assert.Equal("Senior .NET Engineer", analysis.GetProperty("currentRole").GetString());
-        Assert.True(analysis.GetProperty("skillFacts").GetInt32() >= 1);
-        Assert.True(analysis.GetProperty("totalFacts").GetInt32() >= 4);
+        // The upload stores the file and nothing else: it used to analyse the resume, write the profile and create
+        // verified facts on its own. Now the resume reaches the profile only through preview and confirmation.
+        Assert.False(uploadBody.TryGetProperty("analysis", out _));
+        Assert.True(uploadBody.GetProperty("importReviewAvailable").GetBoolean());
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/candidate-profile")).StatusCode);
+        Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>("/api/candidate-profile/facts")).GetArrayLength());
+
+        var previewResponse = await client.PostAsync("/api/candidate-profile/import/preview", null);
+        previewResponse.EnsureSuccessStatusCode();
+        var preview = await previewResponse.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Arvind Tatpudi", preview.GetProperty("profile").EnumerateArray().Single(f => f.GetProperty("field").GetString() == "NAME").GetProperty("proposed").GetString());
+        Assert.Equal("Senior .NET Engineer", preview.GetProperty("profile").EnumerateArray().Single(f => f.GetProperty("field").GetString() == "CURRENT_ROLE").GetProperty("proposed").GetString());
+        var items = preview.GetProperty("items").EnumerateArray().ToList();
+        Assert.True(items.Count(i => i.GetProperty("factType").GetString() == "SKILL") >= 1);
+        Assert.True(items.Count >= 4);
+        Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>("/api/candidate-profile/facts")).GetArrayLength());
+
+        var confirmed = await client.PostAsJsonAsync("/api/candidate-profile/import/confirm", new
+        {
+            previewId = preview.GetProperty("previewId").GetGuid(),
+            acceptedItemIds = items.Select(i => i.GetProperty("id").GetString()).ToList(),
+            acceptedProfileFields = new[] { "NAME", "CURRENT_ROLE" }
+        });
+        confirmed.EnsureSuccessStatusCode();
 
         var profile = await client.GetFromJsonAsync<JsonElement>("/api/candidate-profile");
         Assert.Equal("Arvind Tatpudi", profile.GetProperty("name").GetString());
@@ -224,6 +241,12 @@ public sealed class LoggingAndRegressionTests : IClassFixture<ApiFactory>
 
         var facts = await client.GetFromJsonAsync<JsonElement>("/api/candidate-profile/facts");
         Assert.Contains(facts.EnumerateArray(), f => f.GetProperty("sourceType").GetString() == "RESUME" && f.GetProperty("factType").GetString() == "SKILL");
+        Assert.All(facts.EnumerateArray(), f => Assert.False(f.GetProperty("isVerified").GetBoolean()));
+
+        // The LLM settings also survive the preview and the confirmation.
+        var settingsAfterImport = await client.GetFromJsonAsync<JsonElement>("/api/settings");
+        Assert.Equal("OpenAI", settingsAfterImport.GetProperty("llmProvider").GetString());
+        Assert.True(settingsAfterImport.GetProperty("llmConfigured").GetBoolean());
     }
 
     [Fact]
@@ -254,39 +277,5 @@ public sealed class LoggingAndRegressionTests : IClassFixture<ApiFactory>
 
         var log = await WaitForLogAsync(isolated.DataDirectory, "Tool AnalyzeJobTool failed", $"Agent run {runId} FAILED", $"POST /api/jobs/{jobId}/analyze → 502");
         Assert.DoesNotContain("test-key", log);
-    }
-
-    private static byte[] CreateResumeDocx(params string[] paragraphs)
-    {
-        using var stream = new MemoryStream();
-        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            WriteEntry(archive, "[Content_Types].xml",
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" +
-                "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">" +
-                "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
-                "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
-                "<Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/>" +
-                "</Types>");
-            WriteEntry(archive, "_rels/.rels",
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>" +
-                "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
-                "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/>" +
-                "</Relationships>");
-            WriteEntry(archive, "word/document.xml",
-                "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>" +
-                "<w:document xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:body>" +
-                string.Concat(paragraphs.Select(text => $"<w:p><w:r><w:t>{SecurityElement.Escape(text)}</w:t></w:r></w:p>")) +
-                "</w:body></w:document>");
-        }
-
-        return stream.ToArray();
-    }
-
-    private static void WriteEntry(ZipArchive archive, string name, string content)
-    {
-        var entry = archive.CreateEntry(name, CompressionLevel.NoCompression);
-        using var writer = new StreamWriter(entry.Open());
-        writer.Write(content);
     }
 }

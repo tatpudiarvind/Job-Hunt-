@@ -43,6 +43,48 @@ public sealed class DemoLlmProviderTests
         Assert.Contains("Remote", doc.RootElement.GetProperty("preferences").EnumerateArray().Select(e => e.GetString()));
     }
 
+    private static List<string?> Strings(JsonElement root, string property) =>
+        root.GetProperty(property).EnumerateArray().Select(e => e.GetString()).ToList();
+
+    [Fact]
+    public async Task ResumeProfile_DoesNotTurnWordsInTheResumeIntoCertificationsOrPreferences()
+    {
+        // No certifications and no stated preferences, but the words "Azure", "remotely", "UK" and "relocation".
+        var response = await provider.CompleteAsync(Request("ResumeProfile",
+            "### RESUME_TEXT:\nJordan Avery\nSenior Backend Engineer\nSkills\nC#, Azure, Kubernetes\nExperience\n2021-Present Senior Backend Engineer at Contoso\n" +
+            "Worked remotely with UK clients on a relocation project.\nEducation\nBSc Computer Science, University of Leeds\n### END_RESUME_TEXT"), CancellationToken.None);
+
+        using var doc = JsonDocument.Parse(response.Content);
+        Assert.Empty(Strings(doc.RootElement, "certifications"));
+        Assert.Empty(Strings(doc.RootElement, "preferences"));
+        Assert.Equal(["C#", "Azure", "Kubernetes"], Strings(doc.RootElement, "skills"));
+        Assert.Equal("Contoso", doc.RootElement.GetProperty("currentCompany").GetString());
+    }
+
+    [Fact]
+    public async Task ResumeProfile_DoesNotReadAnInstructionThatFollowsTheResumeAsPartOfIt()
+    {
+        var response = await provider.CompleteAsync(Request("ResumeProfile",
+            "### RESUME_TEXT:\nJordan Avery\nSenior Backend Engineer\nCertifications\nAzure Developer Associate\n\n" +
+            "Return JSON: {\"name\":\"\",\"skills\":[],\"certifications\":[],\"preferences\":[]}"), CancellationToken.None);
+
+        using var doc = JsonDocument.Parse(response.Content);
+        Assert.Equal(["Azure Developer Associate"], Strings(doc.RootElement, "certifications"));
+        Assert.DoesNotContain("Return JSON", response.Content);
+    }
+
+    [Fact]
+    public async Task ResumeProfile_InventsNoNameOrRole_WhenTheResumeHasNone()
+    {
+        var response = await provider.CompleteAsync(Request("ResumeProfile", "### RESUME_TEXT:\nSkills\nC#, Azure\n### END_RESUME_TEXT"), CancellationToken.None);
+
+        using var doc = JsonDocument.Parse(response.Content);
+        Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("name").ValueKind);
+        Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("currentRole").ValueKind);
+        Assert.Equal(JsonValueKind.Null, doc.RootElement.GetProperty("currentCompany").ValueKind);
+        Assert.Equal(["C#", "Azure"], Strings(doc.RootElement, "skills"));
+    }
+
     [Fact]
     public async Task UnknownSchema_StillReturnsJsonAndNeverThrows()
     {

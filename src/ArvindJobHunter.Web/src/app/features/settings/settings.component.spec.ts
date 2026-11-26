@@ -1,0 +1,83 @@
+import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { providePrimeNG } from 'primeng/config';
+import { ApiService } from '../../core/api.service';
+import { JobSearchPreferences, Settings } from '../../core/models';
+import { NotifyService } from '../../shared/notify.service';
+import { SettingsComponent } from './settings.component';
+
+const settings: Settings = {
+  mode: 'DEMO', llmProvider: 'Demo', llmDisplayName: 'Demo', llmBaseUrl: 'https://api.openai.com/v1/', llmConfigured: false, llmModel: 'gpt-4o-mini',
+  openAiConfigured: false, masterResumePath: 'C:\\data\\resumes\\master-Resume.docx', masterResumeExists: true, dataDirectory: 'C:\\data'
+};
+
+const preferences: JobSearchPreferences = {
+  preferredCountries: [], linkedInProfileUrl: null, resumeLinkedInProfileUrl: 'https://www.linkedin.com/in/asha-verma',
+  effectiveLinkedInProfileUrl: 'https://www.linkedin.com/in/asha-verma', preferredRoles: [], workMode: null, salaryExpectation: null, workAuthorization: null
+};
+
+describe('SettingsComponent', () => {
+  let api: Record<string, ReturnType<typeof vi.fn>>;
+  let notify: { success: ReturnType<typeof vi.fn>; info: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn>; confirm: ReturnType<typeof vi.fn> };
+  let fixture: ComponentFixture<SettingsComponent>;
+  let page: HTMLElement;
+
+  async function settle(): Promise<void> {
+    await new Promise(resolve => setTimeout(resolve));
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+  }
+
+  beforeEach(async () => {
+    api = {
+      settings: vi.fn().mockResolvedValue(settings),
+      jobSearchPreferences: vi.fn().mockResolvedValue(preferences),
+      googleStatus: vi.fn().mockResolvedValue({ configured: false, connected: false }),
+      googleOAuthSettings: vi.fn().mockResolvedValue({ clientId: '', redirectUri: 'http://localhost:5228/api/integrations/google/callback', clientSecretConfigured: false, configured: false }),
+      sites: vi.fn().mockResolvedValue([]),
+      uploadMasterResume: vi.fn(),
+      importData: vi.fn(),
+      updateJobSearchPreferences: vi.fn().mockResolvedValue(preferences)
+    };
+    notify = { success: vi.fn(), info: vi.fn(), error: vi.fn(), confirm: vi.fn().mockResolvedValue(true) };
+    TestBed.configureTestingModule({
+      imports: [SettingsComponent],
+      providers: [provideRouter([]), providePrimeNG(), { provide: ApiService, useValue: api }, { provide: NotifyService, useValue: notify }]
+    });
+    fixture = TestBed.createComponent(SettingsComponent);
+    page = fixture.nativeElement as HTMLElement;
+    await settle();
+  });
+
+  it('says after an upload that nothing was added to the profile, and links to the review', async () => {
+    api['uploadMasterResume'].mockResolvedValue({ masterResumePath: settings.masterResumePath, fileName: 'Resume.docx', size: 1024, importReviewAvailable: true });
+    expect(page.querySelector('[data-testid="resume-uploaded-notice"]')).toBeNull();
+
+    fixture.componentInstance.resumeFile = new File(['resume'], 'Resume.docx');
+    await fixture.componentInstance.uploadResume();
+    await settle();
+
+    const notice = page.querySelector('[data-testid="resume-uploaded-notice"]')!;
+    expect(notice.textContent).toContain('Nothing was added to your profile or facts.');
+    expect(notice.querySelector('a[href="/profile/import"]')).not.toBeNull();
+    expect(notify.success).toHaveBeenCalledWith('Master resume uploaded: Resume.docx. Nothing was added to your profile.');
+  });
+
+  it('does not put the LinkedIn URL from a resume into the field for the one the user enters', async () => {
+    expect(fixture.componentInstance.jobSearchForm.linkedInProfileUrl).toBe('');
+
+    await fixture.componentInstance.saveJobSearchPreferences();
+
+    expect(api['updateJobSearchPreferences']).toHaveBeenCalledWith(expect.objectContaining({ linkedInProfileUrl: null }));
+  });
+
+  it('reports the facts a data import put back to unverified', async () => {
+    api['importData'].mockResolvedValue({ importedFiles: ['candidate-facts.json'], skippedEntries: [], backupDirectory: 'C:\\data\\backups\\pre-import-1', factsResetForReview: 2 });
+
+    fixture.componentInstance.importFile = new File(['zip'], 'export.zip');
+    await fixture.componentInstance.importData();
+
+    expect(notify.info).toHaveBeenCalledWith(expect.stringContaining('2 resume fact(s) in the import had been marked verified without your review'));
+  });
+});

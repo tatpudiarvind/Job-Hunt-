@@ -85,6 +85,8 @@ The workflow states in the code are:
 
 Workflow transitions are validated and audited. Any approval-sensitive change to payload, recipient, attachment, or generated content invalidates the prior approval and returns the flow to an approval-required state.
 
+A candidate fact has its own small lifecycle: it is created unverified, by hand or from a document, and it becomes verified only when the user marks it so. `CandidateFactService.SetVerificationAsync` is the single place that changes this, it is reached only from the verify and invalidate endpoints, and a test fails the build if other code tries. A fact is used only while `CandidateFact.IsTrusted()` holds: it is verified and, if it was read from a document, names the user who verified it. Every consumer reads facts through `CandidateFactService.ListVerifiedAsync`, which applies that test, so a fact that a data file marks verified without a user is not used. A job stores the skills it was matched on; before that match is used for a resume change, a cover letter or an email, the orchestrator checks it against the facts as they are now and matches the job again if a skill is no longer verified. A fact read from a document also records where it was found (`FactProvenance`). Resume import is two steps: a preview that reads the resume and saves nothing, and a confirmation that stores only what the user accepted, unverified. Text a model returns is never stored: it is only used to find the resume's own text, which is what is proposed.
+
 ---
 
 ## 6. API Boundary
@@ -93,7 +95,7 @@ The API is organized around product use cases rather than provider-specific impl
 
 Key areas include:
 
-- candidate profile management
+- candidate profile management, facts, and resume import (preview, then confirm)
 - jobs, discovery, import, analysis, and matching
 - resumes and resume changes
 - applications, application packages, and follow-up workflows

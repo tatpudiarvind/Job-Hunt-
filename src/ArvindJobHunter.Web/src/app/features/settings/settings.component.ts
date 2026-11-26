@@ -1,7 +1,7 @@
 import { Component, inject, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AccordionModule } from 'primeng/accordion';
 import { SelectModule } from 'primeng/select';
 import { MultiSelectModule } from 'primeng/multiselect';
@@ -23,7 +23,7 @@ import { ProgressBarModule } from 'primeng/progressbar';
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [ButtonModule, InputTextModule, TextareaModule, TooltipModule, ProgressBarModule, DecimalPipe, FormsModule, AccordionModule, SelectModule, MultiSelectModule, RadioButtonModule, PageHeaderComponent, StatusChipComponent, LoadingSkeletonComponent],
+  imports: [ButtonModule, InputTextModule, TextareaModule, TooltipModule, ProgressBarModule, DecimalPipe, FormsModule, RouterLink, AccordionModule, SelectModule, MultiSelectModule, RadioButtonModule, PageHeaderComponent, StatusChipComponent, LoadingSkeletonComponent],
   template: `
     <div class="page">
       <app-page-header eyebrow="Configuration" title="Settings" icon="settings" subtitle="Control how far the assistant is allowed to go. Changes take effect immediately." />
@@ -155,7 +155,7 @@ import { ProgressBarModule } from 'primeng/progressbar';
               <div class="field">
                 <label class="field-label" for="f-linkedInProfileUrl">LinkedIn profile URL</label>
                 <input id="f-linkedInProfileUrl" pInputText name="linkedInProfileUrl" [(ngModel)]="jobSearchForm.linkedInProfileUrl" placeholder="https://www.linkedin.com/in/..." />
-                <small class="field-hint">Manual URL takes priority; if your resume contains LinkedIn, this field is prefilled automatically.</small>
+                <small class="field-hint">A URL you enter here always takes priority. A LinkedIn URL written in your resume is used only after you accept it in the resume import review.</small>
               </div>
 
               @if (preferences(); as p) {
@@ -164,7 +164,7 @@ import { ProgressBarModule } from 'primeng/progressbar';
                   <span>
                     Effective LinkedIn URL: <span class="mono">{{ p.effectiveLinkedInProfileUrl || 'not available yet' }}</span>
                     @if (p.resumeLinkedInProfileUrl) {
-                      <span class="muted small"> · Resume-detected: <span class="mono">{{ p.resumeLinkedInProfileUrl }}</span></span>
+                      <span class="muted small"> · From your resume: <span class="mono">{{ p.resumeLinkedInProfileUrl }}</span></span>
                     }
                   </span>
                 </div>
@@ -211,6 +211,14 @@ import { ProgressBarModule } from 'primeng/progressbar';
             </div>
             @if (s.masterResumeWarning) {
               <div class="alert warn mt"><span class="material-symbols-rounded">warning</span><span>{{ s.masterResumeWarning }}</span></div>
+            }
+            @if (resumeUploaded()) {
+              <div class="alert info mt" data-testid="resume-uploaded-notice">
+                <span class="material-symbols-rounded">info</span>
+                <span>The resume is stored. Nothing was added to your profile or facts. <a routerLink="/profile/import">Review what this resume adds</a> and choose what to keep.</span>
+              </div>
+            } @else if (s.masterResumeExists) {
+              <p class="muted small mt">Uploading does not change your profile. <a routerLink="/profile/import">Add facts from this resume</a> when you are ready to review them.</p>
             }
 
             <div class="dropzone mt" [class.drag]="dragging()" (dragover)="onDragOver($event)" (dragleave)="dragging.set(false)" (drop)="onDrop($event)" (click)="resumeInput.click()">
@@ -378,6 +386,8 @@ export class SettingsComponent {
   importFile: File | null = null;
   resumeFile: File | null = null;
   readonly dragging = signal(false);
+  /** Set after the default master resume is uploaded, to say that the upload itself added nothing to the profile. */
+  readonly resumeUploaded = signal(false);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
@@ -428,7 +438,8 @@ export class SettingsComponent {
       this.form = { mode: s.mode, llmProvider: s.llmProvider, llmDisplayName: s.llmDisplayName, llmBaseUrl: s.llmBaseUrl, llmApiKey: '', llmModel: s.llmModel, masterResumePath: s.masterResumePath };
       this.jobSearchForm = {
         preferredCountries: [...p.preferredCountries],
-        linkedInProfileUrl: p.linkedInProfileUrl ?? p.resumeLinkedInProfileUrl ?? '',
+        // Only the URL the user entered belongs in this field; saving the form must not turn a resume's URL into theirs.
+        linkedInProfileUrl: p.linkedInProfileUrl ?? '',
         preferredRolesText: p.preferredRoles.join(', '),
         workMode: p.workMode ?? '',
         salaryExpectation: p.salaryExpectation ?? '',
@@ -517,7 +528,8 @@ export class SettingsComponent {
       const result = await this.api.uploadMasterResume(this.resumeFile!, this.resumeCountry || undefined);
       this.resumeFile = null;
       this.settings.set(await this.api.settings());
-      this.notify.success(`${this.resumeCountry ? this.resumeCountry + ' resume' : 'Master resume'} uploaded: ${result.fileName}.`);
+      this.resumeUploaded.set(result.importReviewAvailable === true);
+      this.notify.success(`${this.resumeCountry ? this.resumeCountry + ' resume' : 'Master resume'} uploaded: ${result.fileName}.${result.importReviewAvailable ? ' Nothing was added to your profile.' : ''}`);
     });
   }
 
@@ -538,6 +550,9 @@ export class SettingsComponent {
       const result = await this.api.importData(this.importFile!);
       this.importFile = null;
       this.notify.success(`Imported ${result.importedFiles.length} file(s). Previous files backed up to ${result.backupDirectory}.`);
+      if (result.factsResetForReview > 0) {
+        this.notify.info(`${result.factsResetForReview} resume fact(s) in the import had been marked verified without your review. They are unverified now; review them on the Profile page.`);
+      }
     });
   }
 

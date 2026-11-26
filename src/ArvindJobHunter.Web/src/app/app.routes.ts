@@ -21,6 +21,7 @@ export const routes: Routes = [
       { path: 'emails', loadComponent: () => import('./features/emails/emails.component').then(m => m.EmailsComponent) },
       { path: 'help', loadComponent: () => import('./features/help/help.component').then(m => m.HelpComponent) },
       { path: 'profile', loadComponent: () => import('./features/profile/profile.component').then(m => m.ProfileComponent) },
+      { path: 'profile/import', loadComponent: () => import('./features/profile/resume-import.component').then(m => m.ResumeImportComponent) },
       { path: 'activity', loadComponent: () => import('./features/activity/activity.component').then(m => m.ActivityComponent) },
       { path: 'settings', loadComponent: () => import('./features/settings/settings.component').then(m => m.SettingsComponent) }
     ]

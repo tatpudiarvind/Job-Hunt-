@@ -29,6 +29,7 @@ The agent analyzes jobs, matches them against your *verified* facts, proposes re
 ## Features
 
 - **Human-in-the-loop by design** — every side effect becomes a hash-bound, time-limited, single-use `ApprovalRequest`; a single audited command executes it.
+- **Facts you verify, with their source** — facts read from your resume are proposed in the resume's own words with the line they came from, stored unverified, and used only after you mark each one verified.
 - **Job analysis & matching** against verified candidate facts with a configurable qualification threshold.
 - **Job discovery** from public career APIs (Greenhouse, Lever, Arbeitnow), from a posting URL, or from the page open in the visible browser. It runs only when you ask.
 - **Resume tailoring** via Open XML — the master `.docx` is never modified; every output is a copy.
@@ -56,16 +57,16 @@ The agent analyzes jobs, matches them against your *verified* facts, proposes re
 
 | Layer | Status |
 | --- | --- |
-| **Domain** | Job, JobApplication (16-state validated state machine), ApprovalRequest (payload-hash bound, TTL, one-shot consume), ResumeVersion, EmailDraft, AgentRun, CandidateFact, ExecutionReceipt, ApplicationPackage, SubmissionPackage, CountryProfile, sponsorship evidence, recruiter contact |
-| **Application** | Local auth (PBKDF2, 8 h sessions, logout), Approval service, `ExecuteApprovedActionCommand` (the only side-effect path; idempotent, receipted, audited), job/application/resume/email/fact services, job discovery, CV analysis, application packages, browser submission packages, `ExternalActionGuard` |
+| **Domain** | Job, JobApplication (16-state validated state machine), ApprovalRequest (payload-hash bound, TTL, one-shot consume), ResumeVersion, EmailDraft, AgentRun, CandidateFact with the documents it was found in (FactProvenance), ExecutionReceipt, ApplicationPackage, SubmissionPackage, CountryProfile, sponsorship evidence, recruiter contact |
+| **Application** | Local auth (PBKDF2, 8 h sessions, logout), Approval service, `ExecuteApprovedActionCommand` (the only side-effect path; idempotent, receipted, audited), job/application/resume/email/fact services, job discovery, resume import (preview, then confirm; it never verifies a fact), application packages, browser submission packages, `ExternalActionGuard` |
 | **Agents** | Explicit tool registry (high-risk tools cannot be invoked by the agent), `AgentOrchestrator` (analyze → match → prepare → draft), Demo LLM (offline, deterministic), optional OpenAI-compatible provider |
 | **Infrastructure** | Versioned JSON persistence with atomic writes/backup/quarantine/recovery audit, runtime settings, protected secret store, Google OAuth (refresh, DataProtection-encrypted tokens), Gmail draft/send adapter, job discovery adapters (Greenhouse, Lever, Arbeitnow), posting fetcher that refuses private addresses |
 | **ResumeAutomation** | Open XML service; the master resume is opened read-only and every tailored resume is a copy; PDF text extraction, cover-letter documents, template check, optional PDF export |
 | **Worker** | Loopback-only worker with shared secret: document handling with idempotent apply receipts, and a visible Playwright browser for filling application forms, capturing the open page and listing job links |
-| **API** | Minimal APIs, bearer auth handler, rate-limited auth, string enums, dashboard/settings/audit/runs/Google integration endpoints (96 endpoints, listed in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)) |
-| **Web** | Angular 22 routed app with PrimeNG: sign-up, login, dashboard, jobs, job detail, interview prep, approvals + receipts, applications, emails, profile/facts, activity, help, settings; global error handler that reports browser errors to the API log |
+| **API** | Minimal APIs, bearer auth handler, rate-limited auth, string enums, dashboard/settings/audit/runs/Google integration endpoints (98 endpoints, listed in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md)) |
+| **Web** | Angular 22 routed app with PrimeNG: sign-up, login, dashboard, jobs, job detail, interview prep, approvals + receipts, applications, emails, profile/facts, resume import review, activity, help, settings; global error handler that reports browser errors to the API log |
 | **Logging** | Markdown file logger (daily files, size roll-over, retention, collapsible exceptions, secret masking), per-request log line + `X-Correlation-Id`, correlation ids on audit events, structured logs across services |
-| **Tests** | 312 .NET tests (domain, application incl. execution gateway, agents, integration, API pipeline, logger, worker) and 28 Vitest tests at the Phase 0 baseline |
+| **Tests** | 562 .NET tests (domain, application incl. execution gateway and resume import, agents, integration, API pipeline, logger, worker) and 48 Vitest tests |
 
 What is implemented, partial, missing or known to be wrong is tracked with file and test references in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md).
 
@@ -161,8 +162,9 @@ Secrets belong in user-secrets or environment variables, not in the repo.
 5. Execution is idempotent per key and produces an `ExecutionReceipt`; the approval is consumed exactly once.
 6. Job descriptions and emails are passed to the LLM as untrusted data, never as instructions.
 7. An application form is submitted only by executing an approved `SUBMIT_APPLICATION` action in LIVE mode. The executor also requires the site to be switched on, the daily cap not to be reached, and the resume file and every filled field to match what was approved.
+8. A fact is trusted only after you mark it verified yourself. Uploading a resume stores the file and nothing else. Reading it shows what it says without saving anything; what you then accept is stored unverified, in the resume's own words, with the line it came from. Text an AI provider returns is never stored: it is only used to find the resume's own text. A fact read from a document that a data file marks verified without naming who verified it is not used.
 
-Known gaps in this model are listed in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md), section 5. The most important one: uploading a master resume currently marks the facts extracted from it as verified without asking you. Review the **Profile** page after every upload until that is fixed.
+Known gaps in this model are listed in [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md), section 5. The most important open one: a proposed resume edit is not yet rejected when it cites no verified fact (R3), so read every proposed change before you approve it.
 
 ## Documentation
 

@@ -44,7 +44,7 @@ Open **Settings** from the menu and work through these cards:
 |---|---|
 | **Execution mode** | Start in **DEMO**. See the table below. |
 | **Job search preferences** | Target countries and roles, work mode, salary expectation, work authorisation and your LinkedIn profile URL. Click **Save job preferences**. Job discovery always looks for postings that mention visa sponsorship; that cannot be switched off yet. |
-| **Master resume** | Click **Upload resume** and choose your `.docx` or `.pdf`. All tailored resumes are based on this file. The upload also fills in your profile and creates facts from the resume; check them as described in section 5. |
+| **Master resume** | Click **Upload resume** and choose your `.docx` or `.pdf`. All tailored resumes are based on this file. The upload only stores the file: your profile and facts do not change. To add facts from it, follow the link shown after the upload, or use **Add facts from resume** on the Profile page (section 5). |
 | **Google** | *(Optional)* Click **Connect Google** to send emails through Gmail. See [GOOGLE_OAUTH_CONFIGURATION_GUIDE.md](GOOGLE_OAUTH_CONFIGURATION_GUIDE.md). |
 | **Browser auto-apply sites** | *(Optional)* Turn sites on or off and set a daily limit for each. Click **Save sites**. |
 | **Backup & restore** | Click **Download export** now and then to keep a copy of your data. The export does not yet include your job search preferences or browser submissions. |
@@ -61,11 +61,32 @@ Stay in DEMO or DRY_RUN until you are comfortable with the flow.
 
 ## 5. Build your profile
 
-Open **Profile**. The app only uses facts that are marked **verified** for matching, resumes and forms.
+Open **Profile**. The app only uses facts that are marked **verified** for matching, resumes and forms. A fact becomes verified in one way only: you click **Mark verified** on it.
 
-**Check what the resume upload created.** Uploading a master resume creates facts from it and, for now, marks them verified without asking you. It can also replace the name, role and company on your profile. Extraction makes mistakes: it can list a certification you do not hold, or record "Remote" as a preference because the word appears somewhere in the resume. After every upload, read each fact on this page, click **Mark unverified** or delete anything that is wrong, and correct the profile. Uploading again recreates the facts, so repeat the check. This behaviour is being changed; see [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md), section 6.
+### Add facts from your resume
 
-To add facts yourself:
+1. Upload your master resume in **Settings**, then open **Profile** and click **Add facts from resume**.
+2. The page says who will read the resume. With the Demo provider it is read on your computer by built-in rules. With an AI provider, the resume text (up to 8,000 characters, contact details included) is sent to that provider. Click **Find facts in this resume** to start. Nothing is sent or read before you click.
+3. The app shows what it found. **Nothing has been saved at this point**, and nothing is ticked for you. Each item shows the line of the resume it was taken from.
+   - **Profile**: name, current role and current company as the resume gives them, beside what your profile says now. Tick a field to use the resume's value.
+   - **LinkedIn URL**: tick it to use the address written in the resume on application forms. An address you typed in Settings always takes priority.
+   - **New facts**: tick the ones you want to add.
+   - **Different from your profile**: you already have this fact with other wording. Yours is kept unless you tick the row.
+   - **Already on your profile**: not added again. Ticking a row records the resume as one more source for the fact.
+   - **Left out**: text the AI provider returned that your resume does not support as it stands, each with the reason: for example it is not written in the resume, it is written but not under a Certifications heading, or the resume names it only where it rules something out ("no", "not", "without"). These cannot be added from this page. If one is true, add it yourself (see "Add facts yourself" below).
+   - **Imported earlier, not in this resume**: facts from an earlier resume that this one does not contain word for word. Nothing is deleted; decide on the Profile page.
+4. Click **Add selected as unverified**. The facts are stored with their source and are **unverified**.
+5. Click **Review and verify**. For each fact, compare it with the source line shown under it, then click **Mark verified** if it is right or delete it if it is not.
+
+Every fact is stored in the resume's own words. A skill is taken as it is spelled in one line of the resume. A job, a degree, a certification or a preference is taken as the whole line, so that nothing beside it is lost: "No visa sponsorship required" is never shortened to "visa sponsorship required". A certification or a preference is proposed only when the resume has a section with that heading, so a word such as "remote" in a job description does not become a preference. Uploading a new resume and importing again never deletes or changes what you already have.
+
+The page can show fewer items than you expect. The built-in rules read a resume by its headings, with an AI provider only text that is found in the resume is kept, and what the resume rules out is not read: a line with "no", "not" or "without" in it is kept whole or left out, and the lines under one such as "Not open to:" are skipped. Anything that is missing you can add yourself.
+
+If you later mark a fact unverified, a job that was matched on it is matched again the next time you prepare an application or draft a recruiter email for it. Until then the Jobs pages still show the earlier score.
+
+**If you used an earlier version.** Earlier versions marked every fact read from a resume as verified without asking. When this version first starts, it sets those facts back to unverified and keeps a copy of the earlier file under `backups/pre-fact-review-<time>` in the data folder. Facts you verified yourself, facts you typed in and your profile are not changed. The Dashboard and the Profile page tell you how many facts are waiting; matching and discovery use them again as you verify them.
+
+### Add facts yourself
 
 1. Under **Add a fact**, add your skills, jobs, education, certifications and so on, with where the fact comes from (for example "Resume, 2024"), and click **Add as unverified**.
 2. Click **Mark verified** on each fact you are happy with. Unverified facts are not used in resumes, matching or forms.
@@ -172,7 +193,7 @@ Open **Applications** to see every application and its status (Applied, Recruite
 
 1. Start the app and sign up.
 2. In **Settings**, keep **DEMO** mode, set your job preferences and upload your master resume.
-3. In **Profile**, add at least 10 facts about yourself and mark them verified.
+3. In **Profile**, click **Add facts from resume**, choose what to add, then check each fact and mark it verified. Add anything the resume does not say yourself.
 4. In **Jobs**, add one job you are interested in.
 5. Open the job, review the match and resume changes, and click **Prepare application**.
 6. Approve and execute it on **Approvals** (nothing real happens in DEMO).
@@ -190,5 +211,7 @@ Open **Applications** to see every application and its status (Applied, Recruite
 | Submit is blocked | The site may be turned off, its daily limit reached, or the app is not in LIVE mode. Check **Settings**. |
 | The Worker was restarted | Open browser sessions are lost. Prepare the application again before submitting. |
 | Emails are not sent | Connect Google in **Settings**, and make sure the app is in LIVE mode. |
+| "This preview is no longer available" or "The resume file changed after this preview was made" when adding facts from a resume | A preview is kept for two hours and is lost when the app restarts or the resume file is replaced. Click **Find facts in this resume** again. Nothing was saved. |
+| Matching or discovery finds less than before after an update | Resume facts that an earlier version marked verified by itself are unverified again. Open **Profile**, review them and mark the correct ones verified (section 5). |
 
 For more detail, see [STARTUP_GUIDE.md](STARTUP_GUIDE.md), [approval-engine.md](approval-engine.md) and [BROWSER_AUTO_APPLY.md](BROWSER_AUTO_APPLY.md).
