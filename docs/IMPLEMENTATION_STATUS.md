@@ -7,7 +7,7 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 | Baseline commit | `808da83` on `main` ("Arvind/analyze all jobs (#14)") |
 | Measured | 21–23 November 2026 on Windows 11, .NET SDK 10.0.402, Node 24.18.1, npm 11.16.0 |
 | Scope | 10 source projects, 7 test projects, the Angular app, scripts and docs |
-| Since the baseline | Phase 1 is implemented, has been reviewed and verified (sections 10.5 and 11.6), and waits for approval; nothing of it is committed. It consists of PR 1, candidate facts and resume import trust ([section 10](#10-phase-1-pr-1-candidate-facts-and-resume-import-trust)), and the rest of the phase ([section 11](#11-phase-1-the-rest-of-the-phase)). [Section 12](#12-phase-2-file-level-plan) is the proposed plan for Phase 2; none of it is built. Sections 2 to 9 describe the baseline unless a line says otherwise. |
+| Since the baseline | Phase 1 is implemented, has been reviewed and verified (sections 10.5 and 11.6), and is committed on the branch `arvind-tatpudi-global-career-agent`, one commit per step. It consists of PR 1, candidate facts and resume import trust ([section 10](#10-phase-1-pr-1-candidate-facts-and-resume-import-trust)), and the rest of the phase ([section 11](#11-phase-1-the-rest-of-the-phase)). [Section 12](#12-phase-2-file-level-plan) is the proposed plan for Phase 2; none of it is built. Sections 2 to 9 describe the baseline unless a line says otherwise. |
 
 **Reading the references.** Code paths are relative to `src/ArvindJobHunter.<Project>/`, so `Application/Features/JobService.cs` means `src/ArvindJobHunter.Application/Features/JobService.cs`. Tests are written `Suite · Class.Method`, where the suite is a project under `tests/` (`Api.Tests` is `tests/ArvindJobHunter.Api.Tests`). Line numbers (`L92`) refer to the baseline commit.
 
@@ -665,7 +665,7 @@ Decisions for you:
 
 ## 11. Phase 1: the rest of the phase
 
-Implemented on the branch `arvind-tatpudi-global-career-agent` on 25 November 2026, on top of PR 1 (section 10). It covers groups B to E of section 8 and the fact-editing endpoint that was left over from group A. Four independent code reviews then read the result, and a run in the browser followed; what they found and what was done about it is in 11.6, and the descriptions in 11.1 to 11.5 are of the code after those fixes. Group F is not started. Nothing is committed: PR 1, the five steps below and the review fixes are in the working tree, and each was recorded as a patch against the Phase 0 commit, so that each can still become a commit of its own.
+Implemented on the branch `arvind-tatpudi-global-career-agent` on 25 November 2026, on top of PR 1 (section 10). It covers groups B to E of section 8 and the fact-editing endpoint that was left over from group A. Four independent code reviews then read the result, and a run in the browser followed; what they found and what was done about it is in 11.6, and the descriptions in 11.1 to 11.5 are of the code after those fixes. Group F is not started. PR 1, the five steps below, the review fixes and this documentation are one commit each on that branch, in that order.
 
 ### 11.1 Generated content needs evidence (group B)
 
@@ -868,7 +868,7 @@ The web app follows all of these. A script or another client that called `setup`
 
 **Decisions for you.**
 
-1. **Commit and push.** Nothing of Phase 1 is committed. It can become one commit per step (PR 1, group B, fact editing, group C, group D, group E, review fixes) or one commit, on the branch `arvind-tatpudi-global-career-agent`, and then a pull request. Say which, or that it should stay local.
+1. **Commit and push.** Decided on 26 November 2026: Phase 1 is one commit per step (PR 1, group B, fact editing, group C, group D, group E, the review fixes, the documentation) on the branch `arvind-tatpudi-global-career-agent`, which is to be pushed as it is. No pull request is opened yet.
 2. **D1, D3 and D8** were built as recommended (reset and review; sample data as a script; a recovery code). Confirm them, or say what should change.
 3. **D2**, the web templates branch: merge it before Phase 2, or go on with inline templates. Phase 2 changes the Jobs and Settings pages heavily.
 4. **D4, D5 and D7** are untouched: Gmail read access, the LinkedIn and Indeed adapters, and `nuget.config`. D5 has to be decided before step 2.5 of Phase 2.
