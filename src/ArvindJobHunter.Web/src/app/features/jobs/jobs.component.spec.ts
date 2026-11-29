@@ -35,8 +35,12 @@ function preferences(sponsorshipMode: SponsorshipMode): JobSearchPreferences {
   return {
     preferredCountries: [], priorityCountries: [], linkedInProfileUrl: null, resumeLinkedInProfileUrl: null, effectiveLinkedInProfileUrl: null, preferredRoles: [], roleFamilies: [],
     workMode: null, workModes: [], salaryExpectation: null, workAuthorization: null, sponsorshipMode, minimumSkillCoveragePercent: null,
+    includeRemoteWithoutArea: null, locationKeywords: [], knownCountries: [],
     defaults: { roleFamilies: [], countries: [], priorityCountries: [], minimumSkillCoveragePercent: 60 },
-    effective: { roleFamilies: [], rolesAreDefaults: false, countries: [], countriesAreDefaults: false, priorityCountries: [], workModes: [], minimumSkillCoveragePercent: 60, minimumSkillCoverageIsDefault: true }
+    effective: {
+      roleFamilies: [], rolesAreDefaults: false, countries: [], countriesAreDefaults: false, priorityCountries: [], workModes: [], minimumSkillCoveragePercent: 60, minimumSkillCoverageIsDefault: true,
+      includeRemoteWithoutArea: true, locationKeywords: [], countriesMatchedByNameOnly: []
+    }
   };
 }
 

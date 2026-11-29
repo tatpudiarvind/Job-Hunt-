@@ -109,7 +109,7 @@ public sealed class JobSearchPreferencesApiTests
         // The starting values are configuration. They are not copied into the user's file.
         Assert.DoesNotContain("Applied AI Engineer", file);
         var entry = Assert.Single(await ListAsync(client, "/api/audit-logs"), e => e.GetProperty("action").GetString() == "JOB_SEARCH_PREFERENCES_UPDATED");
-        Assert.Equal("Countries=2; Priority=1; Roles=2; Aliases=2; WorkModes=Remote+Hybrid; Sponsorship=STRICT; MinimumSkillMatch=45%; LinkedIn=missing", entry.GetProperty("details").GetString());
+        Assert.Equal("Countries=2; Priority=1; Roles=2; Aliases=2; WorkModes=Remote+Hybrid; Sponsorship=STRICT; MinimumSkillMatch=45%; LinkedIn=missing; Places=0; RemoteWithoutArea=(not decided)", entry.GetProperty("details").GetString());
     }
 
     [Fact]
@@ -255,6 +255,77 @@ public sealed class JobSearchPreferencesApiTests
     }
 
     [Fact]
+    public async Task RemoteRolesWithoutAPlace_AndPlacesTheUserLists_AreTheUsersSettings_AndDiscoveryFollowsThem()
+    {
+        using var factory = new PreferencesApiFactory(
+        [
+            At("berlin", "Berlin GmbH", "Berlin, Germany"), At("nowhere", "Nowhere Ltd", "Remote"), At("tokyo", "Tokyo KK", "Tokyo"),
+            At("emea", "Area Ltd", "Remote - EMEA"), At("austin", "Austin Inc", "Austin, TX")
+        ]);
+        var client = await SignedInClientAsync(factory);
+        foreach (var skill in new[] { "C#", ".NET", "Azure" })
+        {
+            var created = await client.PostAsJsonAsync("/api/candidate-profile/facts", new { factType = "SKILL", name = skill, value = skill, sourceReference = "Test setup" });
+            created.EnsureSuccessStatusCode();
+            (await client.PostAsync($"/api/candidate-profile/facts/{(await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid()}/verify", null)).EnsureSuccessStatusCode();
+        }
+
+        // A new install: the user has decided nothing, such roles count, and the answer says both.
+        var untouched = await client.GetFromJsonAsync<JsonElement>(Url);
+        Assert.Equal(JsonValueKind.Null, untouched.GetProperty("includeRemoteWithoutArea").ValueKind);
+        Assert.True(untouched.GetProperty("effective").GetProperty("includeRemoteWithoutArea").GetBoolean());
+        Assert.Equal(0, untouched.GetProperty("locationKeywords").GetArrayLength());
+        Assert.Equal(0, untouched.GetProperty("effective").GetProperty("countriesMatchedByNameOnly").GetArrayLength());
+        // The countries the form offers are the ones the app can tell from a location.
+        var known = Strings(untouched.GetProperty("knownCountries"));
+        Assert.Contains("Germany", known);
+        Assert.Contains("United States", known);
+        Assert.Contains("Other European Countries", known);
+
+        var saved = await client.PutAsJsonAsync(Url, new
+        {
+            preferredCountries = new[] { "Germany", "Japan" }, roleFamilies = new[] { new { name = "Backend Engineer" } },
+            includeRemoteWithoutArea = false, locationKeywords = new[] { " Tokyo ", "tokyo" }
+        });
+        saved.EnsureSuccessStatusCode();
+        var answer = await saved.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(answer.GetProperty("includeRemoteWithoutArea").GetBoolean());
+        Assert.False(answer.GetProperty("effective").GetProperty("includeRemoteWithoutArea").GetBoolean());
+        Assert.Equal(["Tokyo"], Strings(answer.GetProperty("locationKeywords")));
+        Assert.Equal(["Japan"], Strings(answer.GetProperty("effective").GetProperty("countriesMatchedByNameOnly")));
+        var file = File.ReadAllText(Path.Combine(factory.DataDirectory, "job-search-preferences.json"));
+        Assert.Contains("\"includeRemoteWithoutArea\": false", file);
+        Assert.Contains("\"locationKeywords\"", file);
+
+        var discovery = await DiscoverAsync(client);
+        // In Germany, in an area Germany lies in, and in a place the user listed. Not the remote role without a place, and not Austin.
+        Assert.Equal(["Area Ltd", "Berlin GmbH", "Tokyo KK"], Companies(discovery));
+        var notes = Strings(discovery.GetProperty("notes"));
+        Assert.Contains("1 posting(s) were left out because they are remote and do not say from where. You can count such postings in Settings.", notes);
+        Assert.Contains(notes, note => note.StartsWith("Japan is not among the countries this app can tell from a city or another name"));
+
+        // A page of an earlier version does not know the two settings, and leaves them as they are.
+        var earlier = await client.PutAsJsonAsync(Url, new { preferredCountries = new[] { "Germany" }, preferredRoles = new[] { "Backend Engineer" } });
+        earlier.EnsureSuccessStatusCode();
+        var kept = await earlier.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.False(kept.GetProperty("includeRemoteWithoutArea").GetBoolean());
+        Assert.Equal(["Tokyo"], Strings(kept.GetProperty("locationKeywords")));
+
+        // Counted again, the remote role is in scope, and the result says that it is in none of the countries.
+        (await client.PutAsJsonAsync(Url, new { preferredCountries = new[] { "Germany" }, roleFamilies = new[] { new { name = "Backend Engineer" } }, includeRemoteWithoutArea = true })).EnsureSuccessStatusCode();
+        var counted = await DiscoverAsync(client);
+        Assert.Equal(["Area Ltd", "Berlin GmbH", "Nowhere Ltd", "Tokyo KK"], Companies(counted));
+        Assert.Contains(Strings(counted.GetProperty("notes")), note => note.StartsWith("1 posting(s) are remote and do not say from where. They were treated as in scope, not as being in one of your countries."));
+
+        var tooMany = await client.PutAsJsonAsync(Url, new { preferredCountries = new[] { "Germany" }, locationKeywords = Enumerable.Range(1, 41).Select(i => $"Place {i}").ToArray() });
+        Assert.Equal(HttpStatusCode.BadRequest, tooMany.StatusCode);
+        Assert.Equal("Save at most 40 places.", (await tooMany.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").GetProperty("locationKeywords")[0].GetString());
+    }
+
+    private static DiscoveredJobPosting At(string id, string company, string location) =>
+        new(id, "Backend Engineer", company, location, "Fake", $"https://example.com/jobs/{id}", "C#, .NET and Azure. Hybrid working.", []);
+
+    [Fact]
     public void WithoutTheSectionInTheConfiguration_NoRoleAndNoCountryIsMadeUp()
     {
         var defaults = DiscoveryConfiguration.ReadDefaults(new ConfigurationBuilder().Build());
@@ -334,10 +405,14 @@ public sealed class JobSearchPreferencesApiTests
 
     private sealed class PreferencesApiFactory : WebApplicationFactory<Program>
     {
+        private readonly IReadOnlyList<DiscoveredJobPosting>? postings;
+
         public string DataDirectory { get; } = Path.Combine(Path.GetTempPath(), $"ajh-preferences-api-tests-{Guid.NewGuid():N}");
 
-        public PreferencesApiFactory()
+        /// <param name="postings">What the one source returns. Three postings in Berlin with different skills when none are given.</param>
+        public PreferencesApiFactory(IReadOnlyList<DiscoveredJobPosting>? postings = null)
         {
+            this.postings = postings;
             Environment.SetEnvironmentVariable("Storage__DataDirectory", DataDirectory);
             Environment.SetEnvironmentVariable("Runtime__Mode", "DEMO");
             Environment.SetEnvironmentVariable("Runtime__LlmProvider", "Demo");
@@ -350,7 +425,7 @@ public sealed class JobSearchPreferencesApiTests
             builder.ConfigureServices(services =>
             {
                 services.RemoveAll<IJobDiscoverySource>();
-                services.AddSingleton<IJobDiscoverySource>(new FakeSource(
+                services.AddSingleton<IJobDiscoverySource>(new FakeSource(postings ??
                 [
                     Posting("full", "Full GmbH", "C#, .NET and Azure."),
                     Posting("most", "Most GmbH", "C#, .NET, Azure, Kafka and Kubernetes."),

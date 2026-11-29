@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using ArvindJobHunter.Application.Abstractions;
 using ArvindJobHunter.Domain.Entities;
 using Microsoft.Extensions.Logging;
@@ -23,48 +22,6 @@ public sealed class JobDiscoveryService(
 
     // Which roles and countries a search covers while the user has saved none. They come from configuration; this class names none.
     private readonly JobDiscoveryDefaults starting = (defaults ?? JobDiscoveryDefaults.None).Normalized();
-
-    // Words that say how/where work happens without naming a country; a location made only of these is checked against the description instead.
-    private static readonly Regex GenericLocationWords = new(@"\b(remote|hybrid|on-?site|onsite|office|anywhere|worldwide|global|flexible|multiple|locations?|or|and|in)\b|[^\p{L}]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-
-    private static readonly Dictionary<string, string[]> CountryKeywords = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["United Kingdom"] = ["united kingdom", "uk", "england", "scotland", "wales", "northern ireland", "london", "manchester", "birmingham", "bristol", "leeds", "edinburgh", "glasgow", "cambridge", "oxford"],
-        ["Germany"] = ["germany", "deutschland", "berlin", "munich", "münchen", "hamburg", "frankfurt", "cologne", "köln", "stuttgart", "düsseldorf", "dusseldorf", "leipzig", "dresden", "karlsruhe", "nuremberg"],
-        ["Netherlands"] = ["netherlands", "holland", "amsterdam", "rotterdam", "utrecht", "eindhoven", "the hague", "den haag"],
-        ["Ireland"] = ["ireland", "dublin", "cork", "galway", "limerick"],
-        ["France"] = ["france", "paris", "lyon", "toulouse", "nantes", "lille", "bordeaux", "marseille"],
-        ["Belgium"] = ["belgium", "brussels", "antwerp", "ghent", "leuven"],
-        ["Luxembourg"] = ["luxembourg"],
-        ["Switzerland"] = ["switzerland", "schweiz", "zurich", "zürich", "geneva", "basel", "bern", "lausanne"],
-        ["Sweden"] = ["sweden", "stockholm", "gothenburg", "malmo", "malmö"],
-        ["Norway"] = ["norway", "oslo", "bergen", "trondheim"],
-        ["Denmark"] = ["denmark", "copenhagen", "aarhus"],
-        ["Finland"] = ["finland", "helsinki", "espoo", "tampere"],
-        ["Iceland"] = ["iceland", "reykjavik"],
-        ["Austria"] = ["austria", "vienna", "wien", "linz", "graz"],
-        ["Spain"] = ["spain", "madrid", "barcelona", "valencia", "malaga", "málaga", "seville"],
-        ["Portugal"] = ["portugal", "lisbon", "lisboa", "porto", "braga"],
-        ["Italy"] = ["italy", "milan", "milano", "rome", "turin", "bologna"],
-        ["Malta"] = ["malta", "valletta"],
-        ["Greece"] = ["greece", "athens", "thessaloniki"],
-        ["Cyprus"] = ["cyprus", "limassol", "nicosia"],
-        ["Poland"] = ["poland", "warsaw", "krakow", "kraków", "wroclaw", "wrocław", "gdansk", "poznan"],
-        ["Czech Republic"] = ["czech republic", "czechia", "prague", "brno"],
-        ["Slovakia"] = ["slovakia", "bratislava", "kosice"],
-        ["Hungary"] = ["hungary", "budapest"],
-        ["Romania"] = ["romania", "bucharest", "cluj", "timisoara", "iasi"],
-        ["Bulgaria"] = ["bulgaria", "sofia", "plovdiv"],
-        ["Croatia"] = ["croatia", "zagreb", "split"],
-        ["Slovenia"] = ["slovenia", "ljubljana"],
-        ["Serbia"] = ["serbia", "belgrade", "novi sad"],
-        ["Estonia"] = ["estonia", "tallinn", "tartu"],
-        ["Latvia"] = ["latvia", "riga"],
-        ["Lithuania"] = ["lithuania", "vilnius", "kaunas"],
-        ["Other European Countries"] = ["europe", "european union", "emea", "eea", "remote - europe", "remote europe"],
-        ["Singapore"] = ["singapore"],
-        ["United Arab Emirates"] = ["united arab emirates", "uae", "dubai", "abu dhabi", "sharjah"]
-    };
 
     // Technical terms used to detect what a posting actually requires, so skill coverage can be measured.
     private static readonly string[] TechVocabulary =
@@ -120,13 +77,35 @@ public sealed class JobDiscoveryService(
             notes.Add("You have no verified skill, so no share of skills could be worked out for any posting. Verify your skills on the Profile page.");
 
         var now = time.GetUtcNow();
-        var inTargetCountries = fetched
-            .Where(posting => IsInTargetCountries(posting.Location, posting.Description, request.TargetRegions))
-            .Select(posting => new ReadPosting(posting, SponsorshipClassifier.Classify(posting.Title, posting.Description, posting.Location, posting.Source, posting.Url, now)))
+        // Where each posting is, read once: from its location, or, when that names no place, from a sentence of its
+        // description that says where the role is.
+        var located = fetched
+            .Select(posting =>
+            {
+                var where = LocationNormalizer.Locate(posting.Location, posting.Description);
+                return (Posting: posting, Where: where, Scope: LocationNormalizer.Match(where, request.TargetRegions, request.IncludeRemoteWithoutArea, request.LocationKeywords));
+            })
             .ToList();
+        if (effective.CountriesMatchedByNameOnly.Count > 0)
+            notes.Add($"{Listed(effective.CountriesMatchedByNameOnly)} {(effective.CountriesMatchedByNameOnly.Count == 1 ? "is" : "are")} not among the countries this app can tell from a city or another name, so only postings whose location has the name as you wrote it were found for {(effective.CountriesMatchedByNameOnly.Count == 1 ? "it" : "them")}.");
+        // A remote role that names no place is not a role in every country. It is counted or left out as the user chose, and the result says which.
+        var remoteWithoutArea = located.Count(posting => posting.Scope.Kind == LocationMatchKind.RemoteAreaNotStated);
+        if (remoteWithoutArea > 0)
+            notes.Add(request.IncludeRemoteWithoutArea
+                ? $"{remoteWithoutArea} posting(s) are remote and do not say from where. They were treated as in scope, not as being in one of your countries. You can leave such postings out in Settings."
+                : $"{remoteWithoutArea} posting(s) were left out because they are remote and do not say from where. You can count such postings in Settings.");
+        var withoutPlace = located.Count(posting => posting.Scope.Kind == LocationMatchKind.NoPlace);
+        if (withoutPlace > 0)
+            notes.Add($"{withoutPlace} posting(s) were left out because this app could not tell where the role is, neither from their location nor from a sentence of their description. A place it does not know can be listed in Settings.");
+
+        var inTargetCountries = located
+            .Where(posting => posting.Scope.InScope)
+            .Select(posting => new ReadPosting(posting.Posting, SponsorshipClassifier.Classify(posting.Posting.Title, posting.Posting.Description, posting.Posting.Location, posting.Posting.Source, posting.Posting.Url, now), posting.Where, posting.Scope))
+            .ToList();
+        var roles = new RoleSet([.. request.PreferredRoles, request.CurrentRole]);
         var rankedAll = inTargetCountries
             .Where(read => mode.Accepts(read.Sponsorship.Status))
-            .Select(read => Rank(read, request))
+            .Select(read => Rank(read, request, roles))
             .ToList();
         if (inTargetCountries.Count > rankedAll.Count)
         {
@@ -242,8 +221,8 @@ public sealed class JobDiscoveryService(
     private static string Listed(IReadOnlyList<string> values) =>
         values.Count <= 6 ? string.Join(", ", values) : $"{string.Join(", ", values.Take(6))} and {values.Count - 6} more";
 
-    /// <summary>A fetched posting together with what it says about sponsorship.</summary>
-    private sealed record ReadPosting(DiscoveredJobPosting Posting, SponsorshipEvidence Sponsorship);
+    /// <summary>A fetched posting together with what it says about sponsorship, where it is, and why that is where the user looks.</summary>
+    private sealed record ReadPosting(DiscoveredJobPosting Posting, SponsorshipEvidence Sponsorship, NormalizedLocation Where, LocationMatch Scope);
 
     private static JobDiscoveryRequest BuildRequest(CandidateProfile? profile, IReadOnlyList<CandidateFact> facts, JobSearchPreferences preferences, EffectiveJobSearchPreferences effective, int maxResults)
     {
@@ -274,20 +253,22 @@ public sealed class JobDiscoveryService(
             preferences.SponsorshipMode,
             Math.Clamp(maxResults, 1, 50),
             effective.PriorityCountries,
-            effective.MinimumSkillCoveragePercent);
+            effective.MinimumSkillCoveragePercent,
+            effective.IncludeRemoteWithoutArea,
+            effective.LocationKeywords);
     }
 
-    private static RankedDiscoveredJob Rank(ReadPosting read, JobDiscoveryRequest request)
+    private static RankedDiscoveredJob Rank(ReadPosting read, JobDiscoveryRequest request, RoleSet roles)
     {
         var posting = read.Posting;
         var haystack = $"{posting.Title}\n{posting.Description}\n{posting.Tags.Count switch { > 0 => string.Join(' ', posting.Tags), _ => string.Empty }}";
         var matchedSkills = request.Skills.Where(skill => ContainsPhrase(haystack, skill)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var role = BestRole(posting.Title, request.CurrentRole, request.PreferredRoles);
-        var locationScore = CountryScore(posting, request.TargetRegions);
-        var priorityCountry = PriorityCountry(posting, request.PriorityRegions);
+        var role = roles.Best(posting.Title);
+        var locationScore = LocationPoints(read.Scope.Kind);
+        var priorityCountry = PriorityCountry(read.Where, request.PriorityRegions);
         var workMode = MatchedWorkMode(posting, request.WorkModes);
         var sponsorshipScore = SponsorshipScore(read.Sponsorship.Status, request.SponsorshipMode);
-        var score = Math.Min(100, matchedSkills.Count * 12 + role.Score + PreferenceScore(posting, request.Preferences) + sponsorshipScore + locationScore
+        var score = Math.Min(100, matchedSkills.Count * 12 + role.Points + PreferenceScore(posting, request.Preferences) + sponsorshipScore + locationScore
             + (priorityCountry is null ? 0 : PriorityCountryPoints) + (workMode is null ? 0 : WorkModePoints));
         var coverage = MeasureSkillCoverage(posting, request.Skills);
         var reasons = new List<string>();
@@ -295,42 +276,15 @@ public sealed class JobDiscoveryService(
             ? $"Skill match: {coverage.Matched} of the {coverage.Asked} skills the posting names are among your verified skills ({coverage.Percent}%)"
             : $"Skill match could not be worked out: the posting names fewer than {MinimumRequiredSkillsDetected} skills that this app knows");
         if (matchedSkills.Count > 0) reasons.Add($"Matched skills: {string.Join(", ", matchedSkills.Take(6))}");
-        if (role.Score > 0) reasons.Add($"The title is close to \"{role.Term}\"");
-        if (locationScore > 0 && request.TargetRegions.Count > 0) reasons.Add("In one of your target countries");
+        if (role.Points > 0) reasons.Add(role.Full ? $"The title matches \"{role.Term}\"" : $"The title is close to \"{role.Term}\"");
+        // Where the posting is, in the words it was read from. Without a target country the place tells no posting from another.
+        if (read.Scope.Kind != LocationMatchKind.NoTargets) reasons.Add(read.Scope.Reason);
         if (priorityCountry is not null) reasons.Add($"In a priority country ({priorityCountry})");
         if (workMode is not null) reasons.Add($"Names a work mode you accept ({workMode})");
         if (sponsorshipScore > 0) reasons.Add(read.Sponsorship.Status == SponsorshipStatus.EXPLICITLY_AVAILABLE
             ? "The posting says that visa sponsorship is available."
             : "The posting says that visa sponsorship is possible or considered.");
         return new RankedDiscoveredJob(posting, score, matchedSkills, reasons);
-    }
-
-    private static int RoleScore(string title, string? currentRole)
-    {
-        if (string.IsNullOrWhiteSpace(currentRole)) return 0;
-        var titleTokens = Tokenize(title);
-        var roleTokens = Tokenize(currentRole);
-        var overlap = roleTokens.Count == 0 ? 0 : roleTokens.Count(token => titleTokens.Contains(token));
-        return overlap switch
-        {
-            >= 3 => 25,
-            2 => 18,
-            1 => 10,
-            _ => 0
-        };
-    }
-
-    /// <summary>The role, among the current one and every name and alias of the role families, that the title is closest to.</summary>
-    private static (int Score, string? Term) BestRole(string title, string? currentRole, IReadOnlyList<string> roleTerms)
-    {
-        var best = (Score: 0, Term: (string?)null);
-        foreach (var term in roleTerms.Concat(string.IsNullOrWhiteSpace(currentRole) ? [] : [currentRole]))
-        {
-            var score = RoleScore(title, term);
-            if (score > best.Score) best = (score, term);
-        }
-
-        return best;
     }
 
     private static int PreferenceScore(DiscoveredJobPosting posting, IReadOnlyList<string> preferences)
@@ -340,15 +294,24 @@ public sealed class JobDiscoveryService(
         return Math.Min(15, preferences.Count(preference => ContainsPhrase(haystack, preference)) * 5);
     }
 
-    private static int CountryScore(DiscoveredJobPosting posting, IReadOnlyList<string> countries) =>
-        IsInTargetCountries(posting.Location, posting.Description, countries) ? 10 : 0;
-
+    /// <summary>
+    /// What the place adds to a posting's rank. A posting in a target country ranks before one that only names a wider
+    /// area, and that before a remote posting that names no place at all.
+    /// </summary>
+    private static int LocationPoints(LocationMatchKind kind) => kind switch
+    {
+        LocationMatchKind.Country => 10,
+        LocationMatchKind.Area => 7,
+        LocationMatchKind.Worldwide or LocationMatchKind.Keyword => 5,
+        LocationMatchKind.RemoteAreaNotStated => 3,
+        _ => 0
+    };
     private const int PriorityCountryPoints = 5;
     private const int WorkModePoints = 8;
 
-    /// <summary>The first priority country the posting is in, or null.</summary>
-    private static string? PriorityCountry(DiscoveredJobPosting posting, IReadOnlyList<string> priorityCountries) =>
-        priorityCountries.FirstOrDefault(country => IsInTargetCountries(posting.Location, posting.Description, [country]));
+    /// <summary>The first priority country the posting is in, or null. A wider area or a remote role without a place is in no country.</summary>
+    private static string? PriorityCountry(NormalizedLocation where, IReadOnlyList<string> priorityCountries) =>
+        priorityCountries.FirstOrDefault(country => LocationNormalizer.Match(where, [country], includeRemoteWithoutArea: false).Kind == LocationMatchKind.Country);
 
     // How postings write each work mode.
     private static readonly Dictionary<string, string[]> WorkModeWords = new(StringComparer.OrdinalIgnoreCase)
@@ -376,20 +339,11 @@ public sealed class JobDiscoveryService(
         };
 
     /// <summary>
-    /// The posting's location decides the country. The description is only consulted when the location names no place
-    /// ("Remote", blank), because descriptions often mention headquarters elsewhere ("headquartered in Munich" on a Texas role).
+    /// Whether a posting is where the user looks. The location decides; when it names no place, a sentence of the
+    /// description that says where the role is. See <see cref="LocationNormalizer"/>.
     /// </summary>
-    public static bool IsInTargetCountries(string? location, string? description, IReadOnlyList<string> countries)
-    {
-        if (countries.Count == 0) return true;
-        var where = location ?? string.Empty;
-        var haystack = GenericLocationWords.Replace(where, string.Empty).Length == 0 ? $"{where}\n{description}" : where;
-        return countries.Any(country => CountryKeywordsFor(country).Any(keyword => ContainsPhrase(haystack, keyword)));
-    }
-
-    private static IEnumerable<string> CountryKeywordsFor(string country) =>
-        CountryKeywords.TryGetValue(country, out var values) ? values : [country];
-
+    public static bool IsInTargetCountries(string? location, string? description, IReadOnlyList<string> countries, bool includeRemoteWithoutArea = true, IReadOnlyList<string>? keywords = null) =>
+        LocationNormalizer.Match(LocationNormalizer.Locate(location, description), countries, includeRemoteWithoutArea, keywords).InScope;
     /// <summary>
     /// Which technical skills the stored postings in scope ask for, how often, and whether each is on the resume. A
     /// posting is in scope when it is in a target country and the user's sponsorship setting lets it through.
@@ -405,15 +359,18 @@ public sealed class JobDiscoveryService(
             .Where(f => f.FactType == "SKILL").Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         // JobService returns each job with its sponsorship read by the current rules.
         var eligible = (await jobs.ListAsync(cancellationToken))
-            .Where(job => IsInTargetCountries(job.Location, job.Description, countries) && mode.Accepts(job.Sponsorship!.Status))
+            .Select(job => (Job: job, Scope: LocationNormalizer.Match(LocationNormalizer.Locate(job.Location, job.Description), countries, effective.IncludeRemoteWithoutArea, effective.LocationKeywords)))
+            .Where(listed => listed.Scope.InScope && mode.Accepts(listed.Job.Sponsorship!.Status))
             .ToList();
 
-        var perJob = eligible.Select(job =>
+        var perJob = eligible.Select(listed =>
         {
+            var job = listed.Job;
             var text = $"{job.Title}\n{job.Description}";
             var asked = TechVocabulary.Concat(resumeSkills).Distinct(StringComparer.OrdinalIgnoreCase).Where(term => ContainsPhrase(text, term)).ToList();
             asked = asked.Where(term => !asked.Any(other => other.Length > term.Length && other.Contains(term, StringComparison.OrdinalIgnoreCase))).ToList();
-            var country = countries.FirstOrDefault(c => IsInTargetCountries(job.Location, job.Description, [c])) ?? "Other";
+            // The target country the job is in. A job that is in scope without being in one (a wider area, remote without a place) is not counted for a country.
+            var country = listed.Scope.Kind == LocationMatchKind.Country ? listed.Scope.Target! : "Other";
             var coverage = SkillCoveragePercent(new DiscoveredJobPosting(job.Id.ToString(), job.Title, job.Company, job.Location, job.Source, job.Url, job.Description, []), resumeSkills);
             return (Country: country, Skills: asked, Coverage: coverage);
         }).ToList();
@@ -457,9 +414,7 @@ public sealed class JobDiscoveryService(
         || !string.Equals(job.Source, posting.Source, StringComparison.OrdinalIgnoreCase)
         || !string.Equals(job.Url, posting.Url, StringComparison.OrdinalIgnoreCase);
 
-    private static bool ContainsPhrase(string text, string phrase) =>
-        !string.IsNullOrWhiteSpace(phrase)
-        && Regex.IsMatch(text, $@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(phrase.Trim())}(?![\p{{L}}\p{{N}}+#])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static bool ContainsPhrase(string text, string phrase) => RoleMatcher.ContainsPhrase(text, phrase);
 
     /// <summary>
     /// How many of the skills a posting names are among the verified skills. Not measurable when there is no verified
@@ -492,9 +447,4 @@ public sealed class JobDiscoveryService(
             || term.Contains(skill, StringComparison.OrdinalIgnoreCase)));
         return new SkillCoverage((int)Math.Round(matched * 100.0 / required.Count), required.Count, matched, true);
     }
-
-    private static HashSet<string> Tokenize(string value) =>
-        Regex.Split(value.ToLowerInvariant(), "[^a-z0-9+#.]+")
-            .Where(token => token.Length > 1)
-            .ToHashSet(StringComparer.OrdinalIgnoreCase);
 }

@@ -92,6 +92,24 @@ export function listed(values: string[], max = 6): string {
               @else if (p.defaults.countries.length) { None chosen. Until you choose, discovery looks in the starting values from the app's configuration: {{ list(p.defaults.countries) }}. }
               @else { None chosen, so postings from every country are considered. }
             </small>
+            <!-- A country the app knows no city of is not found by a city. Said, so that the user does not wait for postings that cannot come. -->
+            @if (p.effective.countriesMatchedByNameOnly.length) {
+              <small class="field-hint" data-testid="by-name-only">{{ list(p.effective.countriesMatchedByNameOnly) }}: this app knows no city and no other name of {{ p.effective.countriesMatchedByNameOnly.length === 1 ? 'it' : 'them' }}, so only postings whose location has the name as it is written here are found.</small>
+            }
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="f-locationKeywords">Other places to count</label>
+            <input id="f-locationKeywords" pInputText name="locationKeywords" [(ngModel)]="form.locationKeywordsText" placeholder="e.g. Rhein-Main, Leiden" autocomplete="off" aria-describedby="places-hint" />
+            <small class="field-hint" id="places-hint" data-testid="places-hint">A city or a region as postings write it, separated by commas. A posting whose location names one is in scope although none of your countries covers it. Use it for a place this app does not know.</small>
+          </div>
+
+          <div class="field">
+            <label class="check"><input type="checkbox" name="includeRemoteWithoutArea" data-testid="remote-without-area" [(ngModel)]="form.includeRemoteWithoutArea" aria-describedby="remote-hint" />Count remote roles that do not say where they can be done from</label>
+            <small class="field-hint" id="remote-hint" data-testid="remote-hint">
+              Such a posting is listed as remote with its area not stated. It is never counted as being in one of your countries, and each discovery says how many there were.
+              @if (p.includeRemoteWithoutArea === null) { You have not decided this yet; they count until you save otherwise. }
+            </small>
           </div>
 
           <div class="field">
@@ -202,18 +220,13 @@ export class JobSearchPreferencesComponent {
   form = {
     preferredCountries: [] as string[], priorityCountries: [] as string[], workModes: [] as WorkMode[],
     minimumSkillCoveragePercent: null as number | null, sponsorshipMode: 'RELAXED' as SponsorshipMode,
+    includeRemoteWithoutArea: true, locationKeywordsText: '',
     linkedInProfileUrl: '', salaryExpectation: '', workAuthorization: ''
   };
 
   readonly sponsorshipModeOptions = SPONSORSHIP_MODES.map(mode => ({ label: mode.label, value: mode.value }));
   readonly workModeOptions: { label: string; value: WorkMode }[] = [
     { label: 'Remote', value: 'Remote' }, { label: 'Hybrid', value: 'Hybrid' }, { label: 'On-site', value: 'Onsite' }
-  ];
-  /** The countries offered by name. A country that is saved or is a starting value is offered as well. */
-  private readonly knownCountries = [
-    'United Kingdom', 'Germany', 'Netherlands', 'Ireland', 'France', 'Belgium', 'Luxembourg', 'Switzerland',
-    'Sweden', 'Norway', 'Denmark', 'Finland', 'Iceland', 'Austria', 'Spain', 'Portugal', 'Italy', 'Malta', 'Greece', 'Cyprus', 'Poland', 'Slovakia', 'Bulgaria', 'Croatia', 'Slovenia', 'Serbia', 'Estonia', 'Latvia', 'Lithuania',
-    'Czech Republic', 'Hungary', 'Romania', 'Other European Countries', 'Singapore', 'United Arab Emirates'
   ];
   private nextRoleId = 1;
 
@@ -241,8 +254,12 @@ export class JobSearchPreferencesComponent {
     return value === null || value === undefined || !Number.isInteger(Number(value)) || Number(value) < 0 || Number(value) > 100;
   }
 
-  /** The countries to choose from. Set when the preferences arrive, so that the list is one list and not a new one at every look. */
-  readonly countryOptions = signal<string[]>(this.knownCountries);
+  /**
+   * The countries to choose from: those the app can tell from a location, which the API names, and beside them any
+   * that is saved or is a starting value. Set when the preferences arrive, so that the list is one list and not a
+   * new one at every look.
+   */
+  readonly countryOptions = signal<string[]>([]);
 
   /** The countries a search covers: the chosen ones, or the starting ones while none is chosen. A priority is one of them. */
   searchedCountries(): string[] {
@@ -289,6 +306,8 @@ export class JobSearchPreferencesComponent {
         workModes: this.form.workModes,
         minimumSkillCoveragePercent: Number(this.form.minimumSkillCoveragePercent),
         sponsorshipMode: this.form.sponsorshipMode,
+        includeRemoteWithoutArea: this.form.includeRemoteWithoutArea,
+        locationKeywords: splitAliases(this.form.locationKeywordsText),
         // Only the URL the user entered belongs here; saving the form must not turn a resume's URL into theirs.
         linkedInProfileUrl: this.form.linkedInProfileUrl.trim() || null,
         salaryExpectation: this.form.salaryExpectation.trim() || null,
@@ -305,8 +324,9 @@ export class JobSearchPreferencesComponent {
 
   private show(p: JobSearchPreferences): void {
     this.preferences.set(p);
+    const known = p.knownCountries ?? [];
     const extra = [...p.defaults.countries, ...p.preferredCountries];
-    this.countryOptions.set([...this.knownCountries, ...extra.filter((country, index) => !this.knownCountries.includes(country) && extra.indexOf(country) === index)]);
+    this.countryOptions.set([...known, ...extra.filter((country, index) => !known.includes(country) && extra.indexOf(country) === index)]);
     this.roles.set(p.roleFamilies.map(family => this.row(family.name, family.aliases.join(', '))));
     this.form = {
       preferredCountries: [...p.preferredCountries],
@@ -315,6 +335,9 @@ export class JobSearchPreferencesComponent {
       // The number a search uses now: the user's own, or the starting value while none is saved.
       minimumSkillCoveragePercent: p.minimumSkillCoveragePercent ?? p.effective.minimumSkillCoveragePercent,
       sponsorshipMode: p.sponsorshipMode ?? 'RELAXED',
+      // What a search does now: the user's own decision, or that such roles count while there is none.
+      includeRemoteWithoutArea: p.includeRemoteWithoutArea ?? p.effective.includeRemoteWithoutArea ?? true,
+      locationKeywordsText: (p.locationKeywords ?? []).join(', '),
       linkedInProfileUrl: p.linkedInProfileUrl ?? '',
       salaryExpectation: p.salaryExpectation ?? '',
       workAuthorization: p.workAuthorization ?? ''

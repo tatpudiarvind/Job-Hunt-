@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using ArvindJobHunter.Application.Abstractions;
+using ArvindJobHunter.Application.Features;
 using Microsoft.Extensions.Logging;
 
 namespace ArvindJobHunter.Infrastructure.Jobs;
@@ -16,6 +17,8 @@ public sealed class GreenhouseJobDiscoverySource(HttpClient http, ILogger<Greenh
     public async Task<IReadOnlyList<DiscoveredJobPosting>> SearchAsync(JobDiscoveryRequest request, CancellationToken cancellationToken)
     {
         var jobs = new List<DiscoveredJobPosting>();
+        // Whether a posting is worth reading further is asked in one place, for every source alike.
+        var relevant = new PostingRelevance(request);
         foreach (var board in SupportedCareerBoards.Greenhouse)
         {
             var endpoint = $"https://boards-api.greenhouse.io/v1/boards/{board.BoardToken}/jobs?content=true";
@@ -34,7 +37,7 @@ public sealed class GreenhouseJobDiscoverySource(HttpClient http, ILogger<Greenh
                 foreach (var item in array.EnumerateArray())
                 {
                     var posting = Parse(board.Company, item);
-                    if (posting is not null && LooksRelevant(posting, request)) jobs.Add(posting);
+                    if (posting is not null && relevant.Includes(posting)) jobs.Add(posting);
                 }
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or JsonException)
@@ -74,14 +77,6 @@ public sealed class GreenhouseJobDiscoverySource(HttpClient http, ILogger<Greenh
         return new DiscoveredJobPosting(id, title.Trim(), company, location?.Trim() ?? string.Empty, "Greenhouse", url.Trim(), content.Trim(), tags, postedAt);
     }
 
-    private static bool LooksRelevant(DiscoveredJobPosting posting, JobDiscoveryRequest request)
-    {
-        var text = $"{posting.Title}\n{posting.Description}\n{string.Join(' ', posting.Tags)}";
-        if (!string.IsNullOrWhiteSpace(request.CurrentRole) && ContainsPhrase(text, request.CurrentRole)) return true;
-        if (request.PreferredRoles.Any(role => ContainsPhrase(text, role))) return true;
-        return request.Skills.Count == 0 || request.Skills.Any(skill => ContainsPhrase(text, skill));
-    }
-
     private static string HtmlToText(string? html)
     {
         if (string.IsNullOrWhiteSpace(html)) return string.Empty;
@@ -90,5 +85,4 @@ public sealed class GreenhouseJobDiscoverySource(HttpClient http, ILogger<Greenh
         return WhitespaceRegex.Replace(text, " ").Trim();
     }
 
-    private static bool ContainsPhrase(string text, string phrase) => text.Contains(phrase, StringComparison.OrdinalIgnoreCase);
 }

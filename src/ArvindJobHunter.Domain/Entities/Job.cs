@@ -27,9 +27,12 @@ public sealed record Job(
             CountryCode: CountryProfiles.Detect(location));
     }
 
-    /// <summary>The country used for resume conventions: stored code, else the location, else the description.</summary>
-    public string? ResolveCountryCode() =>
-        CountryCode ?? CountryProfiles.Detect(Location) ?? CountryProfiles.Detect(Description.Length > 600 ? Description[..600] : Description);
+    /// <summary>
+    /// The country used for resume conventions: the stored code, else what the location says, else a sentence of the
+    /// description that says where the role is. A country that is only named somewhere in the description, such as
+    /// the one the company has its head office in, is not taken for the country of the job.
+    /// </summary>
+    public string? ResolveCountryCode() => CountryCode ?? CountryProfiles.Detect(Location, Description);
 
     public Job WithCountry(string? countryCode) =>
         this with { CountryCode = CountryProfiles.Normalize(countryCode), UpdatedAt = DateTimeOffset.UtcNow };

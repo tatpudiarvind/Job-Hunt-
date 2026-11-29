@@ -17,7 +17,9 @@ public sealed record JobDiscoveryRequest(
     SponsorshipFilterMode SponsorshipMode,
     int MaxResults,
     IReadOnlyList<string> PriorityRegions,
-    int MinimumSkillCoveragePercent);
+    int MinimumSkillCoveragePercent,
+    bool IncludeRemoteWithoutArea = true,
+    IReadOnlyList<string>? LocationKeywords = null);
 
 public sealed record DiscoveredJobPosting(
     string ExternalId,

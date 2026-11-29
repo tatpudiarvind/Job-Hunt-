@@ -16,7 +16,7 @@ public sealed record CountryProfile(
     IReadOnlyList<string> RequiredSections,
     IReadOnlyList<string> Notes);
 
-/// <summary>Built-in country profiles and location-text detection.</summary>
+/// <summary>Built-in country profiles. Which country a location is in is read by <see cref="LocationNormalizer"/>.</summary>
 public static class CountryProfiles
 {
     private static readonly string[] CoreSections = ["Summary", "Experience", "Skills", "Education"];
@@ -50,21 +50,6 @@ public static class CountryProfiles
             ["A short personal-details section is common.", "Mention notice period and current/expected CTC when asked."]),
     ];
 
-    private static readonly Dictionary<string, string[]> Keywords = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["US"] = ["United States", "USA", "U.S.", "US-", "Remote US", "New York", "San Francisco", "Seattle", "Austin", "Boston", "Chicago", "California", "Texas"],
-        ["CA"] = ["Canada", "Toronto", "Vancouver", "Montreal", "Ottawa", "Calgary"],
-        ["GB"] = ["United Kingdom", "UK", "England", "Scotland", "Wales", "London", "Manchester", "Edinburgh", "Birmingham", "Cambridge"],
-        ["IE"] = ["Ireland", "Dublin", "Cork", "Galway"],
-        ["DE"] = ["Germany", "Deutschland", "Berlin", "Munich", "München", "Hamburg", "Frankfurt", "Cologne", "Stuttgart"],
-        ["NL"] = ["Netherlands", "Amsterdam", "Rotterdam", "Utrecht", "Eindhoven", "The Hague"],
-        ["AU"] = ["Australia", "Sydney", "Melbourne", "Brisbane", "Perth", "Adelaide"],
-        ["NZ"] = ["New Zealand", "Auckland", "Wellington", "Christchurch"],
-        ["AE"] = ["United Arab Emirates", "UAE", "Dubai", "Abu Dhabi", "Sharjah"],
-        ["SG"] = ["Singapore"],
-        ["IN"] = ["India", "Bengaluru", "Bangalore", "Hyderabad", "Pune", "Chennai", "Mumbai", "Gurugram", "Gurgaon", "Noida", "Delhi"],
-    };
-
     public const int PreferredCountryBonus = 5;
 
     /// <summary>Raises the score of a job in one of the user's preferred countries (names, aliases or ISO codes).</summary>
@@ -83,45 +68,32 @@ public static class CountryProfiles
     public static CountryProfile Get(string? code) =>
         All.FirstOrDefault(p => string.Equals(p.Code, Normalize(code), StringComparison.OrdinalIgnoreCase)) ?? Default;
 
-    /// <summary>Maps common aliases (UK, England, Deutschland...) or a country name to an ISO code.</summary>
+    /// <summary>
+    /// The code of a country that has a profile here, from its code, its name or another name of it ("UK", "England",
+    /// "Deutschland"), or from a place in it ("Munich"). Null for anything else.
+    /// </summary>
     public static string? Normalize(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return null;
-        var v = value.Trim();
-        if (v.Equals("UK", StringComparison.OrdinalIgnoreCase)) return "GB";
-        var byCode = All.FirstOrDefault(p => p.Code.Equals(v, StringComparison.OrdinalIgnoreCase));
-        if (byCode is not null) return byCode.Code;
-        var byName = All.FirstOrDefault(p => p.Name.Equals(v, StringComparison.OrdinalIgnoreCase));
-        return byName?.Code ?? Detect(v);
+        var known = CountryCatalogue.Find(value)?.Code;
+        return known is not null && HasProfile(known) ? known : Detect(value);
     }
 
-    /// <summary>Detects the country from free location text such as "London, UK (Hybrid)". Returns null when unknown.</summary>
-    public static string? Detect(string? location)
-    {
-        if (string.IsNullOrWhiteSpace(location)) return null;
-        foreach (var (code, words) in Keywords)
-        {
-            foreach (var word in words)
-            {
-                if (ContainsWord(location, word)) return code;
-            }
-        }
-        return null;
-    }
+    /// <summary>
+    /// The country whose conventions apply to a location such as "London, UK (Hybrid)": the first country the location
+    /// names that has a profile here. Null when it names none. Where a job is, is decided by
+    /// <see cref="LocationNormalizer"/> alone; this only picks the profile.
+    /// </summary>
+    public static string? Detect(string? location) => FirstWithProfile(LocationNormalizer.Normalize(location));
 
-    private static bool ContainsWord(string text, string word)
-    {
-        var index = 0;
-        while ((index = text.IndexOf(word, index, StringComparison.OrdinalIgnoreCase)) >= 0)
-        {
-            var before = index == 0 || !char.IsLetter(text[index - 1]);
-            var end = index + word.Length;
-            var after = end >= text.Length || !char.IsLetter(text[end]);
-            // Short all-caps codes (UK, USA, UAE) must match case-sensitively to avoid hits inside words.
-            var caseOk = word.Length > 3 || string.CompareOrdinal(text, index, word, 0, word.Length) == 0;
-            if (before && after && caseOk) return true;
-            index = end;
-        }
-        return false;
-    }
+    /// <summary>
+    /// As <see cref="Detect(string?)"/>, and when the location names no place, from a sentence of the description that
+    /// says where the role is. A head office or other offices named in the description do not count.
+    /// </summary>
+    public static string? Detect(string? location, string? description) => FirstWithProfile(LocationNormalizer.Locate(location, description));
+
+    private static string? FirstWithProfile(NormalizedLocation where) =>
+        where.Countries.Select(country => country.Code).FirstOrDefault(HasProfile);
+
+    private static bool HasProfile(string code) => All.Any(profile => profile.Code.Equals(code, StringComparison.OrdinalIgnoreCase));
 }

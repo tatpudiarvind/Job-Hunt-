@@ -19,13 +19,17 @@ function preferences(saved: Partial<JobSearchPreferences> = {}, starting = true)
   return {
     preferredCountries, priorityCountries: [], linkedInProfileUrl: null, resumeLinkedInProfileUrl: null, effectiveLinkedInProfileUrl: null,
     preferredRoles: roleFamilies.map(family => family.name), roleFamilies, workMode: null, workModes: [], salaryExpectation: null, workAuthorization: null,
-    sponsorshipMode: 'RELAXED', minimumSkillCoveragePercent: null, defaults,
+    sponsorshipMode: 'RELAXED', minimumSkillCoveragePercent: null, includeRemoteWithoutArea: null, locationKeywords: [],
+    knownCountries: ['United Kingdom', 'Germany', 'Netherlands', 'Ireland', 'France', 'United States', 'Other European Countries'], defaults,
     effective: {
       roleFamilies: roleFamilies.length ? roleFamilies : defaults.roleFamilies, rolesAreDefaults: !roleFamilies.length && usesStarting,
       countries: preferredCountries.length ? preferredCountries : defaults.countries, countriesAreDefaults: !preferredCountries.length && usesStarting,
       priorityCountries: saved.priorityCountries ?? (preferredCountries.length ? [] : defaults.priorityCountries), workModes: saved.workModes ?? [],
       minimumSkillCoveragePercent: saved.minimumSkillCoveragePercent ?? defaults.minimumSkillCoveragePercent,
-      minimumSkillCoverageIsDefault: (saved.minimumSkillCoveragePercent ?? null) === null
+      minimumSkillCoverageIsDefault: (saved.minimumSkillCoveragePercent ?? null) === null,
+      includeRemoteWithoutArea: saved.includeRemoteWithoutArea ?? true, locationKeywords: saved.locationKeywords ?? [],
+      // In these tests every country the form does not offer is one the app does not know.
+      countriesMatchedByNameOnly: (preferredCountries.length ? preferredCountries : defaults.countries).filter(country => country === 'Japan' || country === 'Atlantis')
     },
     ...saved
   };
@@ -224,11 +228,68 @@ describe('JobSearchPreferencesComponent', () => {
       expect(options).toContain('Canada');
       expect(options.filter(country => country === 'Germany').length).toBe(1);
     });
+
+    it('offers the countries the API names, which are the ones the app can tell from a location', async () => {
+      // The form had a list of its own. There is one list now, and it is the API's.
+      await open(preferences({}, false));
+
+      expect(fixture.componentInstance.countryOptions()).toEqual(['United Kingdom', 'Germany', 'Netherlands', 'Ireland', 'France', 'United States', 'Other European Countries']);
+    });
+
+    it('says which target country is found by its name only, because the app knows no city of it', async () => {
+      await open(preferences({ preferredCountries: ['Germany', 'Japan'] }));
+      expect(text('by-name-only')).toBe('Japan: this app knows no city and no other name of it, so only postings whose location has the name as it is written here are found.');
+
+      await open(preferences({ preferredCountries: ['Germany'] }));
+      expect(text('by-name-only')).toBeNull();
+    });
+  });
+
+  describe('places and remote roles', () => {
+    const places = () => page.querySelector<HTMLInputElement>('#f-locationKeywords')!;
+    const remote = () => page.querySelector<HTMLInputElement>('[data-testid="remote-without-area"]')!;
+
+    it('shows the saved places in one field, and saves what is typed as a list without blanks and repeats', async () => {
+      await open(preferences({ preferredCountries: ['Germany'], locationKeywords: ['Rhein-Main', 'Leiden'] }));
+      expect(places().value).toBe('Rhein-Main, Leiden');
+      expect(page.querySelector('label[for="f-locationKeywords"]')!.textContent).toBe('Other places to count');
+
+      await type(places(), ' Rhein-Main , Delft; delft,, ');
+      await submit();
+
+      expect(sent().locationKeywords).toEqual(['Rhein-Main', 'Delft']);
+      expect(places().value).toBe('Rhein-Main, Delft');
+    });
+
+    it('counts remote roles without a place until the user decides, says so, and saves the decision', async () => {
+      await open(preferences({ preferredCountries: ['Germany'] }));
+      // Nothing is decided: they count, and the form says that this is not the user's own choice yet.
+      expect(remote().checked).toBe(true);
+      expect(text('remote-hint')).toContain('It is never counted as being in one of your countries');
+      expect(text('remote-hint')).toContain('You have not decided this yet; they count until you save otherwise.');
+
+      remote().click();
+      await settle();
+      await submit();
+
+      expect(sent().includeRemoteWithoutArea).toBe(false);
+      expect(remote().checked).toBe(false);
+      expect(text('remote-hint')).not.toContain('You have not decided this yet');
+    });
+
+    it('shows a decision to leave such roles out as it was saved', async () => {
+      await open(preferences({ preferredCountries: ['Germany'], includeRemoteWithoutArea: false }));
+
+      expect(remote().checked).toBe(false);
+      await submit();
+      expect(sent().includeRemoteWithoutArea).toBe(false);
+    });
   });
 
   it('saves the work modes that are ticked, always in the same order', async () => {
     await open(preferences({ workModes: ['Hybrid'] }));
-    const boxes = () => Array.from(page.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'));
+    // The boxes of the work modes: the form has another box since step 2.3, for remote roles that name no place.
+    const boxes = () => Array.from(page.querySelectorAll<HTMLInputElement>('[aria-labelledby="work-modes-heading"] input[type="checkbox"]'));
     expect(boxes().map(box => [box.closest('label')!.textContent!.trim(), box.checked])).toEqual([['Remote', false], ['Hybrid', true], ['On-site', false]]);
 
     boxes()[2].click();
@@ -304,7 +365,7 @@ describe('JobSearchPreferencesComponent', () => {
 
     await submit();
 
-    expect(Object.keys(sent()).sort()).toEqual(['linkedInProfileUrl', 'minimumSkillCoveragePercent', 'preferredCountries', 'priorityCountries', 'roleFamilies', 'salaryExpectation', 'sponsorshipMode', 'workAuthorization', 'workModes']);
+    expect(Object.keys(sent()).sort()).toEqual(['includeRemoteWithoutArea', 'linkedInProfileUrl', 'locationKeywords', 'minimumSkillCoveragePercent', 'preferredCountries', 'priorityCountries', 'roleFamilies', 'salaryExpectation', 'sponsorshipMode', 'workAuthorization', 'workModes']);
     expect(sent().salaryExpectation).toBe('EUR 85,000');
     expect(sent().workAuthorization).toBeNull();
   });

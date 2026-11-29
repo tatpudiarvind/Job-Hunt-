@@ -311,6 +311,9 @@ public sealed class JobStoreCompatibilityTests : IDisposable
         Assert.Equal(["Hybrid"], loaded.WorkModes);
         Assert.Empty(loaded.PriorityCountries);
         Assert.Null(loaded.MinimumSkillCoveragePercent);
+        // Step 2.3: nothing is decided for the user about remote roles without a place, and no place is listed.
+        Assert.Null(loaded.IncludeRemoteWithoutArea);
+        Assert.Empty(loaded.LocationKeywords);
         Assert.Equal("https://www.linkedin.com/in/jordan-avery/", loaded.LinkedInProfileUrl);
         // Reading changes nothing in the file.
         Assert.Equal(EarlierPreferences, File.ReadAllText(Path.Combine(directory, "job-search-preferences.json")));
@@ -327,7 +330,9 @@ public sealed class JobStoreCompatibilityTests : IDisposable
             RoleFamilies = [new RoleFamily { Name = ".NET Developer", Aliases = ["C# Developer", "ASP.NET Core"] }, new RoleFamily { Name = "Backend Engineer" }],
             PriorityCountries = ["Netherlands"],
             WorkModes = ["Remote", "Hybrid"],
-            MinimumSkillCoveragePercent = 45
+            MinimumSkillCoveragePercent = 45,
+            IncludeRemoteWithoutArea = false,
+            LocationKeywords = ["Rhein-Main", "Leiden"]
         }, CancellationToken.None);
 
         var reloaded = await new JsonJobSearchPreferencesProvider(new JsonFileStore<JobSearchPreferences>(directory, "job-search-preferences.json")).GetAsync(CancellationToken.None);
@@ -340,6 +345,8 @@ public sealed class JobStoreCompatibilityTests : IDisposable
         // Two modes are not the one mode of earlier versions.
         Assert.Null(reloaded.WorkMode);
         Assert.Equal(45, reloaded.MinimumSkillCoveragePercent);
+        Assert.False(reloaded.IncludeRemoteWithoutArea);
+        Assert.Equal(["Rhein-Main", "Leiden"], reloaded.LocationKeywords);
         // What was there before is still there.
         Assert.Equal(["Germany", "Netherlands"], reloaded.PreferredCountries);
         Assert.Equal("€85,000", reloaded.SalaryExpectation);

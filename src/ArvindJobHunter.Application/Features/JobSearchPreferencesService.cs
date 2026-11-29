@@ -61,6 +61,12 @@ public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider pr
 
         if (request.MinimumSkillCoveragePercent is < 0 or > 100) errors["minimumSkillCoveragePercent"] = ["The minimum skill match is a whole number from 0 to 100."];
 
+        // Left out, the saved places stay.
+        var keywords = request.LocationKeywords is null ? current.LocationKeywords : CleanList(request.LocationKeywords);
+        if (keywords.Count > JobSearchPreferences.MaxLocationKeywords) errors["locationKeywords"] = [$"Save at most {JobSearchPreferences.MaxLocationKeywords} places."];
+        else if (keywords.FirstOrDefault(keyword => keyword.Length > JobSearchPreferences.MaxLocationKeywordLength) is { } longPlace)
+            errors["locationKeywords"] = [$"A place has at most {JobSearchPreferences.MaxLocationKeywordLength} characters: '{Shorten(longPlace)}'."];
+
         // A priority is a priority among the countries the search covers: the chosen ones, or the starting ones while none is chosen.
         var searched = countries.Count > 0 ? countries : starting.Countries;
         IReadOnlyList<string> priorities;
@@ -94,7 +100,9 @@ public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider pr
             SalaryExpectation = CleanOptional(request.SalaryExpectation),
             WorkAuthorization = CleanOptional(request.WorkAuthorization),
             SponsorshipMode = sponsorshipMode ?? current.SponsorshipMode,
-            MinimumSkillCoveragePercent = request.MinimumSkillCoveragePercent ?? current.MinimumSkillCoveragePercent
+            MinimumSkillCoveragePercent = request.MinimumSkillCoveragePercent ?? current.MinimumSkillCoveragePercent,
+            IncludeRemoteWithoutArea = request.IncludeRemoteWithoutArea ?? current.IncludeRemoteWithoutArea,
+            LocationKeywords = keywords
         }).Normalized();
 
         await provider.SaveAsync(updated, cancellationToken);
@@ -102,7 +110,8 @@ public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider pr
         await audit.RecordAsync(userId, "JOB_SEARCH_PREFERENCES_UPDATED", "JobSearchPreferences", "local", "SUCCESS",
             $"Countries={updated.PreferredCountries.Count}; Priority={updated.PriorityCountries.Count}; Roles={updated.RoleFamilies.Count}; Aliases={updated.RoleFamilies.Sum(family => family.Aliases.Count)}; "
             + $"WorkModes={(updated.WorkModes.Count == 0 ? "(none)" : string.Join("+", updated.WorkModes))}; Sponsorship={updated.SponsorshipMode}; "
-            + $"MinimumSkillMatch={(updated.MinimumSkillCoveragePercent is { } percent ? $"{percent}%" : "(starting value)")}; LinkedIn={(updated.EffectiveLinkedInProfileUrl is null ? "missing" : "set")}",
+            + $"MinimumSkillMatch={(updated.MinimumSkillCoveragePercent is { } percent ? $"{percent}%" : "(starting value)")}; LinkedIn={(updated.EffectiveLinkedInProfileUrl is null ? "missing" : "set")}; "
+            + $"Places={updated.LocationKeywords.Count}; RemoteWithoutArea={(updated.IncludeRemoteWithoutArea switch { true => "counted", false => "left out", _ => "(not decided)" })}",
             cancellationToken);
         return new JobSearchPreferencesUpdateResult(Describe(updated), errors);
     }
@@ -190,7 +199,11 @@ public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider pr
                 ToContract(effective.RoleFamilies), effective.RolesAreDefaults,
                 effective.Countries, effective.CountriesAreDefaults,
                 effective.PriorityCountries, effective.WorkModes,
-                effective.MinimumSkillCoveragePercent, effective.MinimumSkillCoverageIsDefault));
+                effective.MinimumSkillCoveragePercent, effective.MinimumSkillCoverageIsDefault,
+                effective.IncludeRemoteWithoutArea, effective.LocationKeywords, effective.CountriesMatchedByNameOnly),
+            saved.IncludeRemoteWithoutArea,
+            saved.LocationKeywords,
+            CountryCatalogue.Names);
     }
 
     private static IReadOnlyList<RoleFamilyDto> ToContract(IReadOnlyList<RoleFamily> families) =>

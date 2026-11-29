@@ -469,6 +469,154 @@ public sealed class JobDiscoveryServiceTests
         Assert.Equal(["Zebra GmbH"], Companies(result));
     }
 
+    // ---- Phase 2, step 2.3: where a posting is, and which role its title names
+
+    [Fact]
+    public async Task ARemotePostingThatNamesNoPlace_IsCounted_UntilTheUserLeavesSuchPostingsOut_AndTheResultSaysWhich()
+    {
+        DiscoveredJobPosting[] postings = [Posting("Berlin GmbH", "Berlin, Germany"), Posting("Nowhere Ltd", "Remote")];
+        var counting = await DiscoveryAsync(new JobSearchPreferences { PreferredCountries = ["Germany"], PreferredRoles = ["Backend Engineer"] }, postings);
+        var leavingOut = await DiscoveryAsync(new JobSearchPreferences { PreferredCountries = ["Germany"], PreferredRoles = ["Backend Engineer"], IncludeRemoteWithoutArea = false }, postings);
+
+        var counted = await counting.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+        var leftOut = await leavingOut.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        // Such a posting is not a role in every country. It is in scope or not as the user chose, and never without a word.
+        Assert.Equal(["Berlin GmbH", "Nowhere Ltd"], Companies(counted));
+        Assert.Contains("1 posting(s) are remote and do not say from where. They were treated as in scope, not as being in one of your countries. You can leave such postings out in Settings.", counted.Notes);
+        Assert.Equal(["Berlin GmbH"], Companies(leftOut));
+        Assert.Contains("1 posting(s) were left out because they are remote and do not say from where. You can count such postings in Settings.", leftOut.Notes);
+    }
+
+    [Fact]
+    public async Task AHeadOfficeNamedInTheDescription_DoesNotPutAPostingInTheUsersCountries_AndASentenceAboutTheRoleDoes()
+    {
+        // Before this step, a location that named no place sent the whole description to be searched for a country,
+        // so every remote role of a company "headquartered in Munich" was a role in Germany.
+        var discovery = await DiscoveryAsync(new JobSearchPreferences { PreferredCountries = ["Germany"], PreferredRoles = ["Backend Engineer"], IncludeRemoteWithoutArea = false },
+        [
+            Posting("Head Office Inc", "Remote", "C#, .NET and Azure. We are headquartered in Munich, Germany."),
+            Posting("Stated GmbH", "Remote", "C#, .NET and Azure. This role is remote within Germany."),
+            Posting("Silent AG", "Hybrid", "C#, .NET and Azure. Our engineers in Germany enjoy it.")
+        ]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(["Stated GmbH"], Companies(result));
+        Assert.Contains(result.Notes, note => note.StartsWith("1 posting(s) were left out because they are remote and do not say from where."));
+        Assert.Contains(result.Notes, note => note.StartsWith("1 posting(s) were left out because this app could not tell where the role is"));
+    }
+
+    [Fact]
+    public async Task APostingInAWiderAreaThatATargetCountryLiesIn_IsInScope_AndRanksAfterOneInTheCountry()
+    {
+        var preferences = new JobSearchPreferences { PreferredCountries = ["Germany"], PreferredRoles = ["Backend Engineer"] };
+        DiscoveredJobPosting[] postings = [Posting("Aardvark Ltd", "Remote - Europe"), Posting("Zebra GmbH", "Berlin, Germany"), Posting("Elsewhere Inc", "Remote - APAC")];
+        var all = await DiscoveryAsync(preferences, postings);
+        var oneOnly = await DiscoveryAsync(preferences, postings);
+
+        var both = await all.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+        var first = await oneOnly.Service.DiscoverAsync(Guid.NewGuid(), 1, CancellationToken.None);
+
+        Assert.Equal(["Aardvark Ltd", "Zebra GmbH"], Companies(both));
+        // The same skills and the same title. The one in the country comes first, although "Aardvark" would by its name.
+        Assert.Equal(["Zebra GmbH"], Companies(first));
+    }
+
+    [Fact]
+    public async Task APostingThatOnlyNamesAWiderArea_IsNotInAPriorityCountry()
+    {
+        // Germany is the priority. "Remote - Europe" could be done from Germany, and is not a posting in Germany: it
+        // does not rank before a posting that is in another of the user's countries.
+        var preferences = new JobSearchPreferences { PreferredCountries = ["Germany", "Netherlands"], PriorityCountries = ["Germany"], PreferredRoles = ["Backend Engineer"] };
+        var discovery = await DiscoveryAsync(preferences, [Posting("Aardvark Ltd", "Remote - Europe"), Posting("Zebra BV", "Amsterdam, Netherlands")]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 1, CancellationToken.None);
+
+        Assert.Equal(["Zebra BV"], Companies(result));
+    }
+
+    [Fact]
+    public async Task APlaceTheUserListed_PutsAPostingInScope_ThatNoTargetCountryCovers()
+    {
+        DiscoveredJobPosting[] postings = [Posting("Tokyo KK", "Tokyo")];
+        var without = await DiscoveryAsync(new JobSearchPreferences { PreferredCountries = ["Germany"], PreferredRoles = ["Backend Engineer"] }, postings);
+        var with = await DiscoveryAsync(new JobSearchPreferences { PreferredCountries = ["Germany"], PreferredRoles = ["Backend Engineer"], LocationKeywords = ["Tokyo"] }, postings);
+
+        var leftOut = await without.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+        var found = await with.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Empty(leftOut.Jobs);
+        // The note says what the app could not do, and what the user can do about it.
+        Assert.Contains("1 posting(s) were left out because this app could not tell where the role is, neither from their location nor from a sentence of their description. A place it does not know can be listed in Settings.", leftOut.Notes);
+        Assert.Equal(["Tokyo KK"], Companies(found));
+    }
+
+    [Fact]
+    public async Task ACountryTheAppKnowsNoCityOf_IsFoundByItsNameOnly_AndTheResultSaysSo()
+    {
+        var discovery = await DiscoveryAsync(new JobSearchPreferences { PreferredCountries = ["Japan"], PreferredRoles = ["Backend Engineer"] },
+            [Posting("Named KK", "Tokyo, Japan"), Posting("City KK", "Osaka")]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(["Named KK"], Companies(result));
+        Assert.Contains("Japan is not among the countries this app can tell from a city or another name, so only postings whose location has the name as you wrote it were found for it.", result.Notes);
+    }
+
+    [Fact]
+    public async Task OtherEuropeanCountries_MeansWhatItSays()
+    {
+        // The name earlier versions offered. It found only postings that had the word "Europe" in them; a posting in
+        // France was not in "other European countries" unless France was chosen as well.
+        var discovery = await DiscoveryAsync(new JobSearchPreferences { PreferredCountries = ["Germany", "Other European Countries"], PreferredRoles = ["Backend Engineer"] },
+            [Posting("Paris SAS", "Paris, France"), Posting("Remote Europe Ltd", "Remote - EMEA"), Posting("Singapore Pte", "Singapore")]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(["Paris SAS", "Remote Europe Ltd"], Companies(result));
+    }
+
+    [Fact]
+    public async Task ATitleThatSharesOnlyAGeneralWordWithARole_DoesNotRankAsThatRole()
+    {
+        // "Engineer" alone was worth ten points, so a sales engineer ranked as a backend engineer, and a back-end
+        // developer, spelled otherwise, did not rank as one at all.
+        var preferences = new JobSearchPreferences { PreferredCountries = ["Germany"], RoleFamilies = [new RoleFamily { Name = "Backend Engineer" }] };
+        var discovery = await DiscoveryAsync(preferences,
+            [Posting("Aardvark GmbH", "Berlin, Germany", title: "Sales Engineer"), Posting("Zebra GmbH", "Berlin, Germany", title: "Senior Back-End Developer (m/f/d)")], currentRole: "Consultant");
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 1, CancellationToken.None);
+
+        Assert.Equal(["Zebra GmbH"], Companies(result));
+    }
+
+    [Fact]
+    public async Task SkillDemand_CountsAJobUnderTheCountryItIsIn_AndAJobThatIsOnlyInAWiderAreaUnderNone()
+    {
+        var (service, jobs, _) = await SkillDemandServiceAsync(SponsorshipFilterMode.OFF, new JobSearchPreferences { SponsorshipMode = SponsorshipFilterMode.OFF, PreferredCountries = ["Germany", "Ireland"] });
+        await jobs.UpsertAsync(Job.Create("Backend Engineer", "A", "München", "Fake", null, "C#, Azure and Kubernetes."), CancellationToken.None);
+        await jobs.UpsertAsync(Job.Create("Backend Engineer", "B", "Remote - Europe", "Fake", null, "C#, Azure and Kafka."), CancellationToken.None);
+        await jobs.UpsertAsync(Job.Create("Backend Engineer", "C", "Remote", "Fake", null, "C#, Azure and Redis. Our head office is in Dublin."), CancellationToken.None);
+        await jobs.UpsertAsync(Job.Create("Backend Engineer", "D", "Austin, United States", "Fake", null, "C#, Azure and Rust."), CancellationToken.None);
+
+        var report = await service.SkillDemandAsync(CancellationToken.None);
+
+        // In scope: Munich, the role that is remote in Europe, and the remote role that names no place. Not Austin.
+        Assert.Equal(3, report.Postings);
+        Assert.DoesNotContain(report.Skills, skill => skill.Skill == "Rust");
+        Assert.Equal(1, Assert.Single(report.Countries, country => country.Country == "Germany").Postings);
+        // A head office in Dublin does not make the third job a job in Ireland.
+        Assert.DoesNotContain(report.Countries, country => country.Country == "Ireland");
+        Assert.Equal(2, Assert.Single(report.Countries, country => country.Country == "Other").Postings);
+
+        // The panel counts what discovery would: a user who leaves remote roles without a place out does not have them counted here either.
+        var (without, otherJobs, _) = await SkillDemandServiceAsync(SponsorshipFilterMode.OFF,
+            new JobSearchPreferences { SponsorshipMode = SponsorshipFilterMode.OFF, PreferredCountries = ["Germany", "Ireland"], IncludeRemoteWithoutArea = false });
+        foreach (var job in await jobs.ListAsync(CancellationToken.None)) await otherJobs.UpsertAsync(job, CancellationToken.None);
+        Assert.Equal(2, (await without.SkillDemandAsync(CancellationToken.None)).Postings);
+    }
+
     [Fact]
     public async Task SkillDemand_CountsAPostingAsMatchingTheResume_ByTheUsersMinimum()
     {

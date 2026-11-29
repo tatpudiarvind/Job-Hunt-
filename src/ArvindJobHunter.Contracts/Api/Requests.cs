@@ -87,7 +87,11 @@ public sealed record EffectiveJobSearchPreferencesResponse(
     IReadOnlyList<string> PriorityCountries,
     IReadOnlyList<string> WorkModes,
     int MinimumSkillCoveragePercent,
-    bool MinimumSkillCoverageIsDefault);
+    bool MinimumSkillCoverageIsDefault,
+    bool IncludeRemoteWithoutArea = true,
+    IReadOnlyList<string>? LocationKeywords = null,
+    // Target countries the application knows no city and no other name of. They are looked for by their name only.
+    IReadOnlyList<string>? CountriesMatchedByNameOnly = null);
 
 /// <summary>
 /// What the user saved, beside the starting values and what a search uses. <c>PreferredRoles</c> holds the names of
@@ -108,7 +112,12 @@ public sealed record JobSearchPreferencesResponse(
     IReadOnlyList<string>? WorkModes = null,
     int? MinimumSkillCoveragePercent = null,
     JobSearchDefaultsResponse? Defaults = null,
-    EffectiveJobSearchPreferencesResponse? Effective = null);
+    EffectiveJobSearchPreferencesResponse? Effective = null,
+    // Null while the user has not decided: such roles then count.
+    bool? IncludeRemoteWithoutArea = null,
+    IReadOnlyList<string>? LocationKeywords = null,
+    // The countries the application can tell from a location, for the form to offer.
+    IReadOnlyList<string>? KnownCountries = null);
 
 public sealed record UpdateSettingsRequest(string? Mode, string? LlmProvider, string? LlmDisplayName, string? LlmBaseUrl, string? LlmApiKey, string? LlmModel, string? MasterResumePath);
 
@@ -128,7 +137,9 @@ public sealed record UpdateJobSearchPreferencesRequest(
     IReadOnlyList<RoleFamilyDto>? RoleFamilies = null,
     IReadOnlyList<string>? PriorityCountries = null,
     IReadOnlyList<string>? WorkModes = null,
-    int? MinimumSkillCoveragePercent = null);
+    int? MinimumSkillCoveragePercent = null,
+    bool? IncludeRemoteWithoutArea = null,
+    IReadOnlyList<string>? LocationKeywords = null);
 
 public sealed record UpdateGoogleOAuthSettingsRequest(
     [property: Required] string ClientId,

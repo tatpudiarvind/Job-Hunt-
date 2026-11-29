@@ -24,6 +24,8 @@ public sealed record JobSearchPreferences
     public const int MaxRoleFamilies = 40;
     public const int MaxCountries = 80;
     public const int MaxCountryLength = 60;
+    public const int MaxLocationKeywords = 40;
+    public const int MaxLocationKeywordLength = 60;
 
     /// <summary>The work modes a user can choose. "Flexible" was a fourth choice of earlier versions and means no preference.</summary>
     public static readonly IReadOnlyList<string> KnownWorkModes = ["Remote", "Hybrid", "Onsite"];
@@ -59,6 +61,18 @@ public sealed record JobSearchPreferences
     /// 0 to 100. Not set, the starting value of the configuration applies.
     /// </summary>
     public int? MinimumSkillCoveragePercent { get; init; }
+
+    /// <summary>
+    /// Whether a remote role that names no country and no wider area is in scope. Such a role is not a role in every
+    /// country; it is listed as "remote, area not stated". Not set, it counts.
+    /// </summary>
+    public bool? IncludeRemoteWithoutArea { get; init; }
+
+    /// <summary>
+    /// Places the user also looks in, as postings write them: a city or a region the application does not know. A
+    /// posting whose location names one is in scope although no target country covers it.
+    /// </summary>
+    public IReadOnlyList<string> LocationKeywords { get; init; } = [];
 
     public string? EffectiveLinkedInProfileUrl =>
         !string.IsNullOrWhiteSpace(LinkedInProfileUrl)
@@ -100,7 +114,8 @@ public sealed record JobSearchPreferences
             SalaryExpectation = CleanOptional(SalaryExpectation),
             WorkAuthorization = CleanOptional(WorkAuthorization),
             SponsorshipMode = Enum.IsDefined(SponsorshipMode) ? SponsorshipMode : SponsorshipFilterMode.RELAXED,
-            MinimumSkillCoveragePercent = MinimumSkillCoveragePercent is { } percent ? Math.Clamp(percent, 0, 100) : null
+            MinimumSkillCoveragePercent = MinimumSkillCoveragePercent is { } percent ? Math.Clamp(percent, 0, 100) : null,
+            LocationKeywords = CleanList(LocationKeywords)
         };
     }
 
@@ -186,6 +201,17 @@ public sealed record EffectiveJobSearchPreferences(
     int MinimumSkillCoveragePercent,
     bool MinimumSkillCoverageIsDefault)
 {
+    /// <summary>Whether a remote role that names no place is in scope. It is, unless the user said otherwise.</summary>
+    public bool IncludeRemoteWithoutArea { get; init; } = true;
+
+    public IReadOnlyList<string> LocationKeywords { get; init; } = [];
+
+    /// <summary>
+    /// The countries searched that are neither a country nor a wider area the application knows. No city and no other
+    /// name of them is known, so a posting is in one only when its location has the name as it is written here.
+    /// </summary>
+    public IReadOnlyList<string> CountriesMatchedByNameOnly { get; init; } = [];
+
     public static EffectiveJobSearchPreferences From(JobSearchPreferences saved, JobDiscoveryDefaults? defaults)
     {
         saved = saved.Normalized();
@@ -204,7 +230,12 @@ public sealed record EffectiveJobSearchPreferences(
             priorities.Where(country => countries.Contains(country, StringComparer.OrdinalIgnoreCase)).ToList(),
             saved.WorkModes,
             saved.MinimumSkillCoveragePercent ?? defaults.MinimumSkillCoveragePercent,
-            saved.MinimumSkillCoveragePercent is null);
+            saved.MinimumSkillCoveragePercent is null)
+        {
+            IncludeRemoteWithoutArea = saved.IncludeRemoteWithoutArea ?? true,
+            LocationKeywords = saved.LocationKeywords,
+            CountriesMatchedByNameOnly = countries.Where(country => CountryCatalogue.Find(country) is null && CountryCatalogue.FindArea(country) is null).ToList()
+        };
     }
 }
 

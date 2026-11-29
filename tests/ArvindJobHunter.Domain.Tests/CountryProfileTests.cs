@@ -27,6 +27,37 @@ public sealed class CountryProfileTests
     public void Detect_ReturnsNullWhenUnknown(string? location) =>
         Assert.Null(CountryProfiles.Detect(location));
 
+    [Theory]
+    // Phase 2, step 2.3: where a job is, is read in one place. The profile is that of the first country the location
+    // names that has one; a country without a profile gives none.
+    [InlineData("Paris, France or London, UK", "GB")]
+    [InlineData("Paris, France", null)]
+    [InlineData("Cambridge, MA", "US")]
+    [InlineData("Dublin, California, United States", "US")]
+    [InlineData("Remote - Europe", null)]
+    public void Detect_GivesTheFirstCountryOfTheLocationThatHasAProfile(string location, string? expected) =>
+        Assert.Equal(expected, CountryProfiles.Detect(location));
+
+    [Theory]
+    [InlineData("Remote", "This role is based in our Dublin office.", "IE")]
+    [InlineData("Remote", "This position is remote within Germany.", "DE")]
+    // A country that is only named somewhere in the description is not the country of the job.
+    [InlineData("Remote", "Celonis is headquartered in Munich, Germany.", null)]
+    [InlineData("Remote", "We have offices in London and Singapore.", null)]
+    // The location decides when it names a place.
+    [InlineData("Austin, TX", "This role is based in Berlin.", "US")]
+    public void Detect_ReadsTheDescription_OnlyForASentenceThatSaysWhereTheRoleIs(string location, string description, string? expected) =>
+        Assert.Equal(expected, CountryProfiles.Detect(location, description));
+
+    [Theory]
+    [InlineData("France")]
+    [InlineData("Europe")]
+    [InlineData("Atlantis")]
+    [InlineData("")]
+    [InlineData(null)]
+    public void Normalize_GivesNoCode_ForWhatHasNoProfile(string? value) =>
+        Assert.Null(CountryProfiles.Normalize(value));
+
     [Fact]
     public void Get_UnknownCode_ReturnsDefault() =>
         Assert.Same(CountryProfiles.Default, CountryProfiles.Get("ZZ"));

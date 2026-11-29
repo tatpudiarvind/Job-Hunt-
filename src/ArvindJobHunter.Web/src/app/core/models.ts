@@ -194,6 +194,11 @@ export interface EffectiveJobSearchPreferences {
   countries: string[]; countriesAreDefaults: boolean;
   priorityCountries: string[]; workModes: WorkMode[];
   minimumSkillCoveragePercent: number; minimumSkillCoverageIsDefault: boolean;
+  /** Whether a remote role that names no place is in scope. It is, until the user says otherwise. */
+  includeRemoteWithoutArea: boolean;
+  locationKeywords: string[];
+  /** Countries searched that the app knows no city and no other name of. They are found by their name only. */
+  countriesMatchedByNameOnly: string[];
 }
 
 /** What the user saved, beside the starting values and what a search uses. */
@@ -214,6 +219,12 @@ export interface JobSearchPreferences {
   sponsorshipMode: SponsorshipMode;
   /** Null until the user has saved one; the starting value applies until then. */
   minimumSkillCoveragePercent: number | null;
+  /** Null until the user has decided; such roles count until then. */
+  includeRemoteWithoutArea: boolean | null;
+  /** Places the user also looks in, as postings write them. */
+  locationKeywords: string[];
+  /** The countries the app can tell from a location, for the form to offer. */
+  knownCountries: string[];
   defaults: JobSearchDefaults;
   effective: EffectiveJobSearchPreferences;
 }
@@ -222,6 +233,7 @@ export interface JobSearchPreferences {
 export interface JobSearchPreferencesUpdate {
   preferredCountries: string[]; priorityCountries: string[]; roleFamilies: RoleFamily[]; workModes: WorkMode[];
   minimumSkillCoveragePercent: number; sponsorshipMode: SponsorshipMode;
+  includeRemoteWithoutArea: boolean; locationKeywords: string[];
   linkedInProfileUrl: string | null; salaryExpectation: string | null; workAuthorization: string | null;
 }
 export interface GoogleOAuthSettings { clientId: string; redirectUri: string; clientSecretConfigured: boolean; configured: boolean; }

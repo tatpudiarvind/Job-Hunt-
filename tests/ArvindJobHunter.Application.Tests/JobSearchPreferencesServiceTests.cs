@@ -474,9 +474,88 @@ public sealed class JobSearchPreferencesServiceTests
         var entry = Assert.Single(kit.Audit.Events);
         Assert.Equal("JOB_SEARCH_PREFERENCES_UPDATED", entry.Action);
         Assert.Equal(User, entry.UserId);
-        Assert.Equal("Countries=2; Priority=1; Roles=2; Aliases=2; WorkModes=Remote+Hybrid; Sponsorship=STRICT; MinimumSkillMatch=45%; LinkedIn=set", entry.Details);
+        // Step 2.3 added the last two entries: how many places the user listed, and what was decided about remote roles without a place.
+        Assert.Equal("Countries=2; Priority=1; Roles=2; Aliases=2; WorkModes=Remote+Hybrid; Sponsorship=STRICT; MinimumSkillMatch=45%; LinkedIn=set; Places=0; RemoteWithoutArea=(not decided)", entry.Details);
         foreach (var written in new[] { "Backend", "Platform", "API Engineer", "85,000", "Skilled Worker", "jordan-avery" })
             Assert.DoesNotContain(written, entry.Details);
+    }
+
+    // ---- Step 2.3: remote roles that name no place, and places the user lists by name
+
+    [Fact]
+    public async Task RemoteRolesWithoutAPlace_Count_UntilTheUserSaysOtherwise_AndTheAnswerSaysWhichItIs()
+    {
+        var kit = Create();
+
+        var untouched = await kit.Service.GetAsync(CancellationToken.None);
+        var leftOut = (await kit.Service.UpdateAsync(User, Request(countries: ["Germany"]) with { IncludeRemoteWithoutArea = false }, CancellationToken.None)).Preferences!;
+        // A request that does not know the setting leaves it as it is.
+        var kept = (await kit.Service.UpdateAsync(User, EarlierRequest(countries: ["Germany"]), CancellationToken.None)).Preferences!;
+        var counted = (await kit.Service.UpdateAsync(User, Request(countries: ["Germany"]) with { IncludeRemoteWithoutArea = true }, CancellationToken.None)).Preferences!;
+
+        // Nothing is written for the user: the saved value is empty until they decide, and what a search uses is said beside it.
+        Assert.Null(untouched.IncludeRemoteWithoutArea);
+        Assert.True(untouched.Effective!.IncludeRemoteWithoutArea);
+        Assert.False(leftOut.IncludeRemoteWithoutArea);
+        Assert.False(leftOut.Effective!.IncludeRemoteWithoutArea);
+        Assert.False(kept.IncludeRemoteWithoutArea);
+        Assert.True(counted.IncludeRemoteWithoutArea);
+        Assert.Contains("RemoteWithoutArea=left out", kit.Audit.Events[0].Details);
+        Assert.Contains("RemoteWithoutArea=counted", kit.Audit.Events[2].Details);
+    }
+
+    [Fact]
+    public async Task PlacesTheUserLists_AreSavedCleaned_KeptByARequestThatDoesNotKnowThem_AndNeverWrittenToTheAuditTrail()
+    {
+        var kit = Create();
+
+        var saved = (await kit.Service.UpdateAsync(User, Request(countries: ["Germany"]) with { LocationKeywords = [" Rhein-Main ", "Leiden", "leiden", ""] }, CancellationToken.None)).Preferences!;
+        var kept = (await kit.Service.UpdateAsync(User, EarlierRequest(countries: ["Germany"]), CancellationToken.None)).Preferences!;
+        var cleared = (await kit.Service.UpdateAsync(User, Request(countries: ["Germany"]) with { LocationKeywords = [] }, CancellationToken.None)).Preferences!;
+
+        Assert.Equal(["Rhein-Main", "Leiden"], saved.LocationKeywords);
+        Assert.Equal(["Rhein-Main", "Leiden"], saved.Effective!.LocationKeywords);
+        Assert.Equal(["Rhein-Main", "Leiden"], kept.LocationKeywords);
+        Assert.Empty(cleared.LocationKeywords!);
+        Assert.Contains("Places=2", kit.Audit.Events[0].Details);
+        Assert.All(kit.Audit.Events, entry => Assert.DoesNotContain("Leiden", entry.Details));
+    }
+
+    [Fact]
+    public async Task TooManyPlaces_OrOneThatIsTooLong_AreRefused_AndNothingIsSaved()
+    {
+        var kit = Create();
+        var many = Enumerable.Range(1, JobSearchPreferences.MaxLocationKeywords + 1).Select(i => $"Place {i}").ToList();
+
+        var tooMany = await kit.Service.UpdateAsync(User, Request(countries: ["Germany"]) with { LocationKeywords = many }, CancellationToken.None);
+        var tooLong = await kit.Service.UpdateAsync(User, Request(countries: ["Germany"]) with { LocationKeywords = [new string('x', JobSearchPreferences.MaxLocationKeywordLength + 1)] }, CancellationToken.None);
+        var atTheLimit = await kit.Service.UpdateAsync(User, Request(countries: ["Germany"]) with { LocationKeywords = many.Take(JobSearchPreferences.MaxLocationKeywords).Append(new string('x', JobSearchPreferences.MaxLocationKeywordLength)).Skip(1).ToList() }, CancellationToken.None);
+
+        Assert.False(tooMany.Saved);
+        Assert.Equal($"Save at most {JobSearchPreferences.MaxLocationKeywords} places.", Assert.Single(tooMany.Errors["locationKeywords"]));
+        Assert.False(tooLong.Saved);
+        Assert.StartsWith($"A place has at most {JobSearchPreferences.MaxLocationKeywordLength} characters", Assert.Single(tooLong.Errors["locationKeywords"]));
+        Assert.True(atTheLimit.Saved);
+        Assert.Equal(JobSearchPreferences.MaxLocationKeywords, atTheLimit.Preferences!.LocationKeywords!.Count);
+        Assert.Single(kit.Audit.Events);
+    }
+
+    [Fact]
+    public async Task TheAnswer_NamesTheCountriesTheAppKnows_AndSaysWhichOfTheUsersItFindsByNameOnly()
+    {
+        var kit = Create();
+
+        var answer = (await kit.Service.UpdateAsync(User, Request(countries: ["Germany", "Japan", "Other European Countries", "DACH", "deutschland"]), CancellationToken.None)).Preferences!;
+
+        // The form offers these. They are the catalogue's, not a list of the page's own.
+        Assert.Equal(CountryCatalogue.Names, answer.KnownCountries);
+        Assert.Contains("Germany", answer.KnownCountries!);
+        Assert.Contains("Other European Countries", answer.KnownCountries!);
+        // A country, a wider area and another name of a country are known. "Japan" is not: no city of it is, so it is
+        // found only where a location has the word, and the answer says so instead of leaving the user to find out.
+        Assert.Equal(["Japan"], answer.Effective!.CountriesMatchedByNameOnly);
+        // What the user wrote is kept as written.
+        Assert.Equal(["Germany", "Japan", "Other European Countries", "DACH", "deutschland"], answer.PreferredCountries);
     }
 
     [Fact]
