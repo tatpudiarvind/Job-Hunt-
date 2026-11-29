@@ -7,7 +7,7 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 | Baseline commit | `808da83` on `main` ("Arvind/analyze all jobs (#14)") |
 | Measured | 21–23 November 2026 on Windows 11, .NET SDK 10.0.402, Node 24.18.1, npm 11.16.0 |
 | Scope | 10 source projects, 7 test projects, the Angular app, scripts and docs |
-| Since the baseline | Phase 1 is implemented, has been reviewed and verified (sections 10.5 and 11.6), and is committed on the branch `arvind-tatpudi-global-career-agent`, one commit per step. It consists of PR 1, candidate facts and resume import trust ([section 10](#10-phase-1-pr-1-candidate-facts-and-resume-import-trust)), and the rest of the phase ([section 11](#11-phase-1-the-rest-of-the-phase)). [Section 12](#12-phase-2-file-level-plan) was the plan for Phase 2. Phase 2 is built, reviewed and verified ([section 13](#13-phase-2-as-built)) and is not committed yet. [Section 14](#14-phase-3-file-level-plan) proposes Phase 3. Sections 2 to 9 describe the baseline unless a line says otherwise. |
+| Since the baseline | Phase 1 is implemented, has been reviewed and verified (sections 10.5 and 11.6), and is committed on the branch `arvind-tatpudi-global-career-agent`, one commit per step. It consists of PR 1, candidate facts and resume import trust ([section 10](#10-phase-1-pr-1-candidate-facts-and-resume-import-trust)), and the rest of the phase ([section 11](#11-phase-1-the-rest-of-the-phase)). [Section 12](#12-phase-2-file-level-plan) was the plan for Phase 2. Phase 2 is built, reviewed and verified ([section 13](#13-phase-2-as-built)) and is committed on the same branch, one commit per step. [Section 14](#14-phase-3-file-level-plan) is the plan for Phase 3. Neither phase is pushed yet: this computer has no GitHub login for the repository. Sections 2 to 9 describe the baseline unless a line says otherwise. |
 
 **Reading the references.** Code paths are relative to `src/ArvindJobHunter.<Project>/`, so `Application/Features/JobService.cs` means `src/ArvindJobHunter.Application/Features/JobService.cs`. Tests are written `Suite · Class.Method`, where the suite is a project under `tests/` (`Api.Tests` is `tests/ArvindJobHunter.Api.Tests`). Line numbers (`L92`) refer to the baseline commit.
 
@@ -24,7 +24,7 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 2. **The approval-first kernel is implemented and well tested.** Approvals are bound to a payload hash, an action, a mode and an expiry. They are consumed once, and every execution goes through `ExecuteApprovedActionCommand` and `ExternalActionGuard`.
 3. **The trust gap named in the plan is real, and wider than one line.** CV import marks extracted facts verified, overwrites the profile, deletes earlier CV facts, and turns keywords found in the CV into verified preferences. A nine-line sample CV produced ten verified facts, two of them certifications the CV does not contain (section 6). **Closed by Phase 1, PR 1 (section 10).**
 4. **Generated resume text is not required to carry evidence.** On a fresh install with no verified facts, "Prepare application" proposed a resume change with an empty evidence list and the invented phrase "verified experience in modern .NET technologies", and requested approval for it (R3). **Closed by Phase 1 (section 11.1).**
-5. **Job discovery and browser apply exist.** The README and roadmap said they did not. Discovery is hard-wired for a sponsorship-required search: sponsorship is always required, the 60% skill threshold is a constant, and the default Jobs list hides every job that does not mention sponsorship, including jobs the user adds by hand (R5). The sponsorship check itself can read a refusal as an offer (R6). **Closed by Phase 2 (section 13), which is not committed yet.**
+5. **Job discovery and browser apply exist.** The README and roadmap said they did not. Discovery is hard-wired for a sponsorship-required search: sponsorship is always required, the 60% skill threshold is a constant, and the default Jobs list hides every job that does not mention sponsorship, including jobs the user adds by hand (R5). The sponsorship check itself can read a refusal as an offer (R6). **Closed by Phase 2 (section 13).**
 6. **Missing entirely:** LinkedIn profile audit, GitHub and portfolio review, ATS keyword estimate, per-edit accept/reject, Kanban board, offer tracker, funnel analytics.
 7. **First-run seeding of the author's profile is already gone** and has a regression test. Some author-specific strings remain (R21). **Removed in Phase 1 (section 11.3).**
 8. **Security has improved since the October review.** Secrets are in a protected store and password reset needs the current password. Still open: host filtering is off (R4), account setup is not rate limited and authentication changes are not audited (R12). **All three closed by Phase 1 (section 11.4).**
@@ -1037,7 +1037,20 @@ Six pull-request-sized steps, in this order. Each one carries its tests and its 
 
 ## 13. Phase 2: as built
 
-Built as the six steps of section 12.3, each tested before the next began. Four independent reviews read the phase as it grew, and one more reviewer read the sponsorship classifier adversarially. Verified on 29 November 2026 (section 13.6). **Not committed:** the work is in the working tree of the branch `arvind-tatpudi-global-career-agent`, on top of the Phase 1 commits, until it is approved. The Phase 1 commits are not pushed either, because the machine's credential helper gave no GitHub login.
+Built as the six steps of section 12.3, each tested before the next began. Four independent reviews read the phase as it grew, and one more reviewer read the sponsorship classifier adversarially. Verified on 29 November 2026 (section 13.6). **Committed** on 29 November 2026 on the branch `arvind-tatpudi-global-career-agent`, on top of the Phase 1 commits, one commit per step. Each commit holds the working tree as it was tested when the step was finished; the last one is the tree verified in section 13.6. Not pushed: the computer's credential helper gives no GitHub login.
+
+| Commit | Content |
+|---|---|
+| `7729c46` | Step 2.1, sponsorship evidence and every job in the list |
+| `63eaac2` | Step 2.2, editable job search preferences |
+| `7ff3b67` | The fixes of review 1 |
+| `5ab98c8` | Step 2.3, locations and role aliases |
+| `74f5630` | The fixes of review 2, with classifier version 3 |
+| `8d7338e` | The false offers found by the first mutation run of the classifier |
+| `8b255d2` | Step 2.4, the fit score and its breakdown |
+| `b5d5de8` | Steps 2.5 and 2.6, with the fixes of review 3 |
+| `6f0a8e3` | The fixes of review 4 |
+| `0e4ef79` | The findings of the verification, and its record |
 
 ### 13.1 What each step does
 
