@@ -4,8 +4,8 @@ import { firstValueFrom } from 'rxjs';
 import { environment } from '../../environments/environment';
 import {
   AgentRun, ApplicationPackage, ApplicationReview, ApprovalRequest, AuditEvent, CandidateFact, CandidateProfile, ConfirmResumeImportRequest, Dashboard, DataImportResult, EmailDraft, ExecutionReceipt,
-  GoogleOAuthSettings, GoogleStatus, InterviewPrepPlan, Job, JobApplication, JobDiscoveryResult, JobPipelineResult, JobPostingDraft, JobSearchPreferences, MasterResumeUploadResult,
-  ResumeImportPreview, ResumeImportResult, ResumePreview, ResumeVersion, Settings, SkillDemandReport, CountryProfile, SubmissionPackage, SiteSetting, SponsorshipMode, SponsorshipStatus
+  GoogleOAuthSettings, GoogleStatus, InterviewPrepPlan, Job, JobApplication, JobDiscoveryResult, JobPipelineResult, JobPostingDraft, JobSearchPreferences, JobSearchPreferencesUpdate, MasterResumeUploadResult,
+  ResumeImportPreview, ResumeImportResult, ResumePreview, ResumeVersion, Settings, SkillDemandReport, CountryProfile, SubmissionPackage, SiteSetting, SponsorshipStatus
 } from './models';
 
 @Injectable({ providedIn: 'root' })
@@ -110,7 +110,7 @@ export class ApiService {
   settings() { return this.get<Settings>('/settings'); }
   updateSettings(body: { mode: string | null; llmProvider: string | null; llmDisplayName: string | null; llmBaseUrl: string | null; llmApiKey: string | null; llmModel: string | null; masterResumePath: string | null }) { return this.put<unknown>('/settings', body); }
   jobSearchPreferences() { return this.get<JobSearchPreferences>('/settings/job-search-preferences'); }
-  updateJobSearchPreferences(body: { preferredCountries: string[]; linkedInProfileUrl: string | null; preferredRoles: string[]; workMode: string | null; salaryExpectation: string | null; workAuthorization: string | null; sponsorshipMode: SponsorshipMode }) { return this.put<JobSearchPreferences>('/settings/job-search-preferences', body); }
+  updateJobSearchPreferences(body: JobSearchPreferencesUpdate) { return this.put<JobSearchPreferences>('/settings/job-search-preferences', body); }
   googleOAuthSettings() { return this.get<GoogleOAuthSettings>('/settings/google-oauth'); }
   updateGoogleOAuthSettings(body: { clientId: string; clientSecret: string | null; redirectUri: string }) { return this.put<GoogleOAuthSettings>('/settings/google-oauth', body); }
   uploadMasterResume(file: File, country?: string) { const form = new FormData(); form.append('file', file, file.name); const query = country ? `?country=${encodeURIComponent(country)}` : ''; return firstValueFrom(this.http.post<MasterResumeUploadResult>(`${environment.apiBaseUrl}/api/settings/master-resume${query}`, form)); }

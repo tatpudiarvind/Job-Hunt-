@@ -86,7 +86,7 @@ export interface CountryProfile {
 export interface SkillDemand { skill: string; postings: number; percentOfPostings: number; onResume: boolean; }
 export interface CountrySkillDemand { country: string; postings: number; topSkills: SkillDemand[]; }
 /** `postings` counts the stored postings in a target country that the sponsorship setting lets through. */
-export interface SkillDemandReport { postings: number; postingsMatchingResume: number; resumeSkills: string[]; skills: SkillDemand[]; countries: CountrySkillDemand[]; sponsorshipMode: SponsorshipMode; }
+export interface SkillDemandReport { postings: number; postingsMatchingResume: number; resumeSkills: string[]; skills: SkillDemand[]; countries: CountrySkillDemand[]; sponsorshipMode: SponsorshipMode; /** The share of a posting's skills that must be verified skills for it to count as matching. */ minimumSkillCoveragePercent: number; }
 
 /** What a posting says about visa sponsorship. It describes the posting, never the reader's eligibility for a visa. */
 export type SponsorshipStatus = 'EXPLICITLY_AVAILABLE' | 'POSSIBLE_OR_CONSIDERED' | 'EXPLICITLY_NOT_AVAILABLE' | 'NOT_MENTIONED' | 'UNKNOWN';
@@ -159,26 +159,70 @@ export interface AgentRun {
 
 export interface AuditEvent { id: string; action: string; targetType: string; targetId: string; outcome: string; details: string | null; correlationId?: string | null; at: string; }
 
+/** A posting in scope that was not imported because too few of the skills it names are verified skills. It is shown, not stored. */
+export interface BorderlinePosting {
+  title: string; company: string; location: string; source: string; url: string;
+  /** Null when the posting names too few skills the app knows for a share to be worked out. */
+  skillCoveragePercent: number | null;
+}
+
 export interface JobDiscoveryResult {
   jobs: Job[]; imported: number; updated: number; skipped: number; sources: string[]; notes: string[];
   /** The sponsorship setting the run used. */
   sponsorshipMode: SponsorshipMode;
+  /** The share of a posting's skills that had to be verified skills in this run. */
+  minimumSkillCoveragePercent: number;
+  /** How many postings in scope were below that share, and the closest of them. */
+  belowSkillThreshold: number;
+  borderline: BorderlinePosting[];
 }
 
 /** `notes` says what was not produced or was left out, and why. */
 export interface JobPipelineResult { run: AgentRun; job: Job; resume: ResumeVersion | null; coverLetter: EmailDraft | null; resumeApproval: ApprovalRequest | null; notes?: string[]; }
 
 export interface Settings { mode: ExecutionMode; llmProvider: string; llmDisplayName: string; llmBaseUrl: string; llmConfigured: boolean; llmModel: string; openAiConfigured: boolean; masterResumePath: string; masterResumeExists: boolean; dataDirectory: string; masterResumeWarning?: string | null; countryResumePaths?: Record<string, string> | null; llmWarning?: string | null; }
+/** A role the user looks for, with the other words postings use for it. */
+export interface RoleFamily { name: string; aliases: string[]; }
+export type WorkMode = 'Remote' | 'Hybrid' | 'Onsite';
+
+/** The starting values of the app's configuration. They apply to a setting only while the user has saved nothing for it. */
+export interface JobSearchDefaults { roleFamilies: RoleFamily[]; countries: string[]; priorityCountries: string[]; minimumSkillCoveragePercent: number; }
+
+/** What a search uses now: for each setting the saved value, or the starting value while none is saved. */
+export interface EffectiveJobSearchPreferences {
+  roleFamilies: RoleFamily[]; rolesAreDefaults: boolean;
+  countries: string[]; countriesAreDefaults: boolean;
+  priorityCountries: string[]; workModes: WorkMode[];
+  minimumSkillCoveragePercent: number; minimumSkillCoverageIsDefault: boolean;
+}
+
+/** What the user saved, beside the starting values and what a search uses. */
 export interface JobSearchPreferences {
   preferredCountries: string[];
+  priorityCountries: string[];
   linkedInProfileUrl: string | null;
   resumeLinkedInProfileUrl: string | null;
   effectiveLinkedInProfileUrl: string | null;
+  /** The names of `roleFamilies`, as earlier versions returned them. */
   preferredRoles: string[];
+  roleFamilies: RoleFamily[];
+  /** The one work mode when exactly one is chosen, as earlier versions returned it. */
   workMode: string | null;
+  workModes: WorkMode[];
   salaryExpectation: string | null;
   workAuthorization: string | null;
   sponsorshipMode: SponsorshipMode;
+  /** Null until the user has saved one; the starting value applies until then. */
+  minimumSkillCoveragePercent: number | null;
+  defaults: JobSearchDefaults;
+  effective: EffectiveJobSearchPreferences;
+}
+
+/** What the preferences form saves. Every setting is named, so that nothing is left to what the API keeps. */
+export interface JobSearchPreferencesUpdate {
+  preferredCountries: string[]; priorityCountries: string[]; roleFamilies: RoleFamily[]; workModes: WorkMode[];
+  minimumSkillCoveragePercent: number; sponsorshipMode: SponsorshipMode;
+  linkedInProfileUrl: string | null; salaryExpectation: string | null; workAuthorization: string | null;
 }
 export interface GoogleOAuthSettings { clientId: string; redirectUri: string; clientSecretConfigured: boolean; configured: boolean; }
 export interface GoogleStatus { configured: boolean; connected: boolean; accountEmail?: string | null; }

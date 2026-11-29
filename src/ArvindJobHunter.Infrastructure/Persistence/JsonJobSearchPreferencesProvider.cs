@@ -1,5 +1,4 @@
 using ArvindJobHunter.Application.Abstractions;
-using ArvindJobHunter.Domain.Entities;
 
 namespace ArvindJobHunter.Infrastructure.Persistence;
 
@@ -34,25 +33,6 @@ public sealed class JsonJobSearchPreferencesProvider(IJsonStore<JobSearchPrefere
         finally { gate.Release(); }
     }
 
-    // `with` keeps every property that is not cleaned here, so a property added later is not lost on the way to the file.
-    private static JobSearchPreferences Normalize(JobSearchPreferences preferences) => preferences with
-    {
-        PreferredCountries = CleanList(preferences.PreferredCountries),
-        LinkedInProfileUrl = CleanOptional(preferences.LinkedInProfileUrl),
-        ResumeLinkedInProfileUrl = CleanOptional(preferences.ResumeLinkedInProfileUrl),
-        PreferredRoles = CleanList(preferences.PreferredRoles),
-        WorkMode = CleanOptional(preferences.WorkMode),
-        SalaryExpectation = CleanOptional(preferences.SalaryExpectation),
-        WorkAuthorization = CleanOptional(preferences.WorkAuthorization),
-        SponsorshipMode = Enum.IsDefined(preferences.SponsorshipMode) ? preferences.SponsorshipMode : SponsorshipFilterMode.RELAXED
-    };
-
-    private static IReadOnlyList<string> CleanList(IReadOnlyList<string>? values) =>
-        (values ?? [])
-            .Where(v => !string.IsNullOrWhiteSpace(v))
-            .Select(v => v.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-    private static string? CleanOptional(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+    // The cleaning is the model's own, so that a file edited by hand and a request are cleaned by the same rules.
+    private static JobSearchPreferences Normalize(JobSearchPreferences preferences) => preferences.Normalized();
 }

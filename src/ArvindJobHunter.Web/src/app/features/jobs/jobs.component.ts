@@ -7,7 +7,7 @@ import { SelectModule } from 'primeng/select';
 import { AccordionModule } from 'primeng/accordion';
 import { PaginatorModule, PaginatorState } from 'primeng/paginator';
 import { ApiService } from '../../core/api.service';
-import { Job, SkillDemandReport, SponsorshipMode, SponsorshipStatus } from '../../core/models';
+import { BorderlinePosting, Job, SkillDemandReport, SponsorshipMode, SponsorshipStatus } from '../../core/models';
 import { describePrepared } from './prepared-result';
 import { SPONSORSHIP_CAVEAT, SPONSORSHIP_MODES, SPONSORSHIP_STATUSES, SponsorshipDisplay, describeSponsorshipMode, passesSponsorshipSetting, sponsorshipDisplay, sponsorshipOf } from './sponsorship';
 import { describeError } from '../../core/auth.interceptor';
@@ -44,6 +44,26 @@ type SponsorshipFilter = 'SETTING' | 'ALL' | SponsorshipStatus;
       @if (discoverySummary()) { <div class="alert info"><span class="material-symbols-rounded">info</span><span>{{ discoverySummary() }}</span></div> }
       @if (discoveryNotes().length) {
         <div class="alert warn"><span class="material-symbols-rounded">policy</span><div>@for (note of discoveryNotes(); track note) { <div>{{ note }}</div> }</div></div>
+      }
+      <!-- Postings the last discovery found and did not import, because too few of the skills they name are verified skills. Shown, not stored. -->
+      @if (borderline().length) {
+        <section class="card" data-testid="borderline">
+          <div class="card-title"><span class="material-symbols-rounded">rule</span>Below your minimum skill match</div>
+          <p class="muted small">{{ borderlineSummary() }} They were not imported and are not stored. Open one to read it, or put it into the form to add it yourself.</p>
+          <ul class="borderline">
+            @for (b of borderline(); track b.url) {
+              <li>
+                <div class="about">
+                  <b>{{ b.title }}</b>
+                  <span class="muted small">{{ b.company }}@if (b.location) { · {{ b.location }}} · {{ b.source }}</span>
+                </div>
+                <span class="chip" [class.warn]="b.skillCoveragePercent !== null" data-testid="borderline-share">{{ b.skillCoveragePercent === null ? 'Share not measurable' : b.skillCoveragePercent + '% of its skills' }}</span>
+                <a pButton text [href]="b.url" target="_blank" rel="noopener noreferrer external">Open posting<span class="material-symbols-rounded">open_in_new</span></a>
+                <button pButton text type="button" data-testid="borderline-prefill" [disabled]="busy()" (click)="prefillFrom(b.url)">Put into the form</button>
+              </li>
+            }
+          </ul>
+        </section>
       }
       <app-llm-notice />
 
@@ -103,7 +123,7 @@ type SponsorshipFilter = 'SETTING' | 'ALL' | SponsorshipStatus;
           <p-accordion class="demand"><p-accordion-panel value="demand">
             <p-accordion-header>
               <span class="panel-title"><span class="material-symbols-rounded">insights</span>&nbsp;Skills employers ask for</span>
-              <span class="panel-desc" data-testid="demand-summary">{{ d.postingsMatchingResume }} of {{ d.postings }} posting(s) in scope match at least 60% of your verified skills</span>
+              <span class="panel-desc" data-testid="demand-summary">{{ d.postingsMatchingResume }} of {{ d.postings }} posting(s) in scope name skills of which at least {{ d.minimumSkillCoveragePercent }}% are among your verified skills</span>
             </p-accordion-header><p-accordion-content>
             @if (!d.postings) {
               <p class="muted">No stored posting is in your target countries and passes your sponsorship setting yet. Run <b>Discover jobs</b> to collect some.</p>
@@ -211,6 +231,9 @@ type SponsorshipFilter = 'SETTING' | 'ALL' | SponsorshipStatus;
     .toolbar .sort { width: 13rem; }
     .toolbar .sponsorship { width: 17rem; }
     .caveat { margin: -.5rem 0 1rem; }
+    .borderline { list-style: none; margin: .75rem 0 0; padding: 0; display: grid; }
+    .borderline li { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .75rem; padding: .6rem 0; border-top: 1px solid var(--ajh-border); }
+    .borderline .about { display: grid; gap: .15rem; flex: 1 1 16rem; min-width: 0; }
     @media (max-width: 640px) { .toolbar .search-box { max-width: none; flex-basis: 100%; } .toolbar .sort, .toolbar .sponsorship { flex: 1; width: auto; } }
     .job { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 1rem 1.25rem; align-items: center; }
     .job.dismissed { opacity: .65; }
@@ -239,6 +262,10 @@ export class JobsComponent {
   readonly warnings = signal<string[]>([]);
   readonly discoveryNotes = signal<string[]>([]);
   readonly discoverySummary = signal('');
+  /** The closest postings that the last discovery left out for their skill match, how many there were in all, and the minimum that decided. */
+  readonly borderline = signal<BorderlinePosting[]>([]);
+  private readonly belowSkillThreshold = signal(0);
+  private readonly discoveryMinimum = signal(0);
   readonly demand = signal<SkillDemandReport | null>(null);
   readonly formOpen = signal(false);
   readonly query = signal('');
@@ -333,7 +360,11 @@ export class JobsComponent {
     return this.run(async () => {
       const result = await this.api.discoverJobs(20);
       this.discoveryNotes.set(result.notes);
-      this.discoverySummary.set(`Found ${result.jobs.length} role(s) in your target countries with at least 60% skill match from ${result.sources.join(', ')}. Sponsorship setting: ${this.modeLabel(result.sponsorshipMode ?? this.sponsorshipMode()).toLowerCase()}. Imported ${result.imported}, updated ${result.updated}, skipped ${result.skipped}.`);
+      this.borderline.set(result.borderline ?? []);
+      this.belowSkillThreshold.set(result.belowSkillThreshold ?? 0);
+      this.discoveryMinimum.set(result.minimumSkillCoveragePercent);
+      // The numbers are the run's own: the minimum skill match is the user's setting, not a fixed 60%.
+      this.discoverySummary.set(`Found ${result.jobs.length} posting(s) in scope with at least ${result.minimumSkillCoveragePercent}% of their skills among your verified skills, from ${result.sources.join(', ')}. Sponsorship setting: ${this.modeLabel(result.sponsorshipMode ?? this.sponsorshipMode()).toLowerCase()}. Imported ${result.imported}, updated ${result.updated}, skipped ${result.skipped}.`);
       this.notify.success(result.imported > 0 ? `Imported ${result.imported} role(s).` : 'Discovery finished.');
     });
   }
@@ -387,6 +418,16 @@ export class JobsComponent {
   }
 
   pickLink(url: string): Promise<void> { this.importUrl = url; return this.importFromUrl(); }
+
+  /** How many postings were below the minimum, and how many of them are listed. */
+  borderlineSummary(): string {
+    const shown = this.borderline().length;
+    const all = Math.max(this.belowSkillThreshold(), shown);
+    return `${all} posting(s) in scope were below ${this.discoveryMinimum()}%${all > shown ? `; the ${shown} closest are listed` : ''}.`;
+  }
+
+  /** Reads a posting that discovery left out into the New job form. Nothing is saved until the user saves the form. */
+  prefillFrom(url: string): Promise<void> { this.formOpen.set(true); return this.pickLink(url); }
 
   captureFromBrowser(): Promise<void> {
     return this.run(async () => {

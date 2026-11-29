@@ -100,57 +100,14 @@ public static class ReadModelEndpoints
             return Results.Ok(ToSettingsResponse(updated, openAi, dataDirectory));
         }).WithTags("Settings");
 
-        api.MapGet("/settings/job-search-preferences", async (IJobSearchPreferencesProvider preferences, CancellationToken ct) =>
-            ToJobSearchPreferencesResponse(await preferences.GetAsync(ct))).WithTags("Settings");
+        // Validation, the starting values and the audit event are the service's. The endpoints only transport.
+        api.MapGet("/settings/job-search-preferences", (JobSearchPreferencesService preferences, CancellationToken ct) =>
+            preferences.GetAsync(ct)).WithTags("Settings");
 
-        api.MapPut("/settings/job-search-preferences", async Task<IResult> (UpdateJobSearchPreferencesRequest request, ClaimsPrincipal user, IJobSearchPreferencesProvider preferences, AuditService audit, CancellationToken ct) =>
+        api.MapPut("/settings/job-search-preferences", async Task<IResult> (UpdateJobSearchPreferencesRequest request, ClaimsPrincipal user, JobSearchPreferencesService preferences, CancellationToken ct) =>
         {
-            var countries = CleanList(request.PreferredCountries);
-            var roles = CleanList(request.PreferredRoles);
-            var linkedInUrl = CleanOptional(request.LinkedInProfileUrl);
-            var workMode = CleanOptional(request.WorkMode);
-            var salaryExpectation = CleanOptional(request.SalaryExpectation);
-            var workAuthorization = CleanOptional(request.WorkAuthorization);
-            var errors = new Dictionary<string, string[]>();
-
-            if (linkedInUrl is not null)
-            {
-                if (!Uri.TryCreate(linkedInUrl, UriKind.Absolute, out var linkedInUri)) errors["linkedInProfileUrl"] = ["LinkedIn profile URL must be an absolute URL."];
-                else if (!(linkedInUri.Host.Contains("linkedin.com", StringComparison.OrdinalIgnoreCase) || linkedInUri.Host.Contains("lnkd.in", StringComparison.OrdinalIgnoreCase))) errors["linkedInProfileUrl"] = ["LinkedIn profile URL must point to LinkedIn."];
-            }
-
-            if (workMode is not null && !new[] { "Remote", "Hybrid", "Onsite", "Flexible" }.Contains(workMode, StringComparer.OrdinalIgnoreCase))
-            {
-                errors["workMode"] = ["Work mode must be Remote, Hybrid, Onsite, or Flexible."];
-            }
-
-            // Left out, the saved setting stays, so a client that does not know the setting cannot reset it.
-            SponsorshipFilterMode? sponsorshipMode = null;
-            if (!string.IsNullOrWhiteSpace(request.SponsorshipMode))
-            {
-                var name = request.SponsorshipMode.Trim();
-                if (Enum.GetNames<SponsorshipFilterMode>().Contains(name, StringComparer.OrdinalIgnoreCase) && Enum.TryParse<SponsorshipFilterMode>(name, true, out var parsed)) sponsorshipMode = parsed;
-                else errors["sponsorshipMode"] = ["Sponsorship setting must be STRICT, RELAXED or OFF."];
-            }
-
-            if (errors.Count > 0) return Results.ValidationProblem(errors);
-
-            var current = await preferences.GetAsync(ct);
-            var updated = current with
-            {
-                PreferredCountries = countries,
-                LinkedInProfileUrl = linkedInUrl,
-                PreferredRoles = roles,
-                WorkMode = workMode,
-                SalaryExpectation = salaryExpectation,
-                WorkAuthorization = workAuthorization,
-                SponsorshipMode = sponsorshipMode ?? current.SponsorshipMode
-            };
-
-            await preferences.SaveAsync(updated, ct);
-            await audit.RecordAsync(user.UserId(), "JOB_SEARCH_PREFERENCES_UPDATED", "JobSearchPreferences", "local", "SUCCESS",
-                $"Countries={updated.PreferredCountries.Count}; Roles={updated.PreferredRoles.Count}; WorkMode={updated.WorkMode ?? "(none)"}; Sponsorship={updated.SponsorshipMode}; LinkedIn={(updated.EffectiveLinkedInProfileUrl is null ? "missing" : "set")}", ct);
-            return Results.Ok(ToJobSearchPreferencesResponse(updated));
+            var result = await preferences.UpdateAsync(user.UserId(), request, ct);
+            return result.Saved ? Results.Ok(result.Preferences) : Results.ValidationProblem(result.Errors.ToDictionary(error => error.Key, error => error.Value));
         }).WithTags("Settings");
 
         api.MapGet("/settings/google-oauth", async (IGoogleOAuthSettingsProvider googleSettings, CancellationToken ct) =>
@@ -345,18 +302,4 @@ public static class ReadModelEndpoints
             MasterResumeLayout.WarningFor(current.MasterResumePath),
             current.CountryResumePaths.Count == 0 ? null : current.CountryResumePaths.ToDictionary(p => p.Key, p => p.Value),
             OpenAiLlmProvider.Handles(current.LlmProvider) ? LlmEndpoint.Warning(current.LlmBaseUrl) : null);
-
-    private static JobSearchPreferencesResponse ToJobSearchPreferencesResponse(JobSearchPreferences preferences) =>
-        new(preferences.PreferredCountries, preferences.LinkedInProfileUrl, preferences.ResumeLinkedInProfileUrl,
-            preferences.EffectiveLinkedInProfileUrl, preferences.PreferredRoles, preferences.WorkMode,
-            preferences.SalaryExpectation, preferences.WorkAuthorization, preferences.SponsorshipMode.ToString());
-
-    private static IReadOnlyList<string> CleanList(IReadOnlyList<string>? values) =>
-        (values ?? [])
-            .Where(v => !string.IsNullOrWhiteSpace(v))
-            .Select(v => v.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-    private static string? CleanOptional(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

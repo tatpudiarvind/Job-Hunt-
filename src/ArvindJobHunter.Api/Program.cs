@@ -1,6 +1,7 @@
 using System.Threading.RateLimiting;
 using ArvindJobHunter.Agents;
 using ArvindJobHunter.Agents.Llm;
+using ArvindJobHunter.Api;
 using ArvindJobHunter.Api.Auth;
 using ArvindJobHunter.Api.Endpoints;
 using ArvindJobHunter.Application;
@@ -60,7 +61,8 @@ builder.Services.AddProblemDetails();
 // Malformed requests (e.g. a missing required query parameter) are client errors: answer 400, not 500, in every environment.
 builder.Services.AddExceptionHandler(options => options.StatusCodeSelector = exception =>
     exception is BadHttpRequestException badRequest ? badRequest.StatusCode : StatusCodes.Status500InternalServerError);
-builder.Services.AddApplication();
+// The roles and countries a search starts from are configuration (Discovery:Defaults), not rules of the application.
+builder.Services.AddApplication(DiscoveryConfiguration.ReadDefaults(builder.Configuration));
 builder.Services.AddOpenApi();
 builder.Services.AddInfrastructure(dataDirectory, defaultSettings, appSettingsPath, new GoogleOAuthConfiguration(
     builder.Configuration["Google:ClientId"] ?? "",

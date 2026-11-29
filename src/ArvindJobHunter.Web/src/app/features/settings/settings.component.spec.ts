@@ -13,9 +13,14 @@ const settings: Settings = {
 };
 
 const preferences: JobSearchPreferences = {
-  preferredCountries: [], linkedInProfileUrl: null, resumeLinkedInProfileUrl: 'https://www.linkedin.com/in/asha-verma',
-  effectiveLinkedInProfileUrl: 'https://www.linkedin.com/in/asha-verma', preferredRoles: [], workMode: null, salaryExpectation: null, workAuthorization: null,
-  sponsorshipMode: 'STRICT'
+  preferredCountries: ['Germany'], priorityCountries: [], linkedInProfileUrl: null, resumeLinkedInProfileUrl: 'https://www.linkedin.com/in/asha-verma',
+  effectiveLinkedInProfileUrl: 'https://www.linkedin.com/in/asha-verma', preferredRoles: ['Backend Engineer'], roleFamilies: [{ name: 'Backend Engineer', aliases: [] }],
+  workMode: null, workModes: [], salaryExpectation: null, workAuthorization: null, sponsorshipMode: 'STRICT', minimumSkillCoveragePercent: 60,
+  defaults: { roleFamilies: [], countries: [], priorityCountries: [], minimumSkillCoveragePercent: 60 },
+  effective: {
+    roleFamilies: [{ name: 'Backend Engineer', aliases: [] }], rolesAreDefaults: false, countries: ['Germany'], countriesAreDefaults: false,
+    priorityCountries: [], workModes: [], minimumSkillCoveragePercent: 60, minimumSkillCoverageIsDefault: false
+  }
 };
 
 describe('SettingsComponent', () => {
@@ -69,26 +74,35 @@ describe('SettingsComponent', () => {
     expect(notify.success).toHaveBeenCalledWith('Master resume uploaded: Resume.docx. Nothing was added to your profile.');
   });
 
-  it('does not put the LinkedIn URL from a resume into the field for the one the user enters', async () => {
-    expect(fixture.componentInstance.jobSearchForm.linkedInProfileUrl).toBe('');
+  // The job search form is a component of its own since Phase 2, step 2.2. Its two tests that stood here (the LinkedIn
+  // URL of a resume, the sponsorship setting) moved with it, to job-search-preferences.component.spec.ts.
+  it('shows the job search preferences in a form of their own, which saves without the rest of the page', async () => {
+    const card = page.querySelector<HTMLElement>('[data-testid="job-search-preferences"]')!;
+    expect(card.querySelector<HTMLInputElement>('[data-testid="role-row"] input')!.value).toBe('Backend Engineer');
+    expect(card.querySelector('[data-testid="sponsorship-mode-hint"]')!.textContent).toContain('Only postings that say sponsorship is available.');
+    const settingsRequests = api['settings'].mock.calls.length;
 
-    await fixture.componentInstance.saveJobSearchPreferences();
+    card.querySelector('form')!.dispatchEvent(new Event('submit'));
+    await settle();
 
-    expect(api['updateJobSearchPreferences']).toHaveBeenCalledWith(expect.objectContaining({ linkedInProfileUrl: null }));
+    expect(api['updateJobSearchPreferences']).toHaveBeenCalledWith(expect.objectContaining({ roleFamilies: [{ name: 'Backend Engineer', aliases: [] }], sponsorshipMode: 'STRICT', linkedInProfileUrl: null }));
+    expect(notify.success).toHaveBeenCalledWith('Job search preferences saved.');
+    // Saving them does not load the rest of the settings again, so an edit elsewhere on the page is not thrown away.
+    expect(api['settings'].mock.calls.length).toBe(settingsRequests);
   });
 
-  it('shows the saved sponsorship setting with what it means, and saves the one the user chooses', async () => {
-    const hint = () => page.querySelector('[data-testid="sponsorship-mode-hint"]')!.textContent!;
-    expect(fixture.componentInstance.jobSearchForm.sponsorshipMode).toBe('STRICT');
-    expect(hint()).toContain('Only postings that say sponsorship is available.');
-    expect(hint()).toContain('no job is hidden for good');
-    expect(hint()).toContain('never says whether you would be granted a visa');
+  it('reads the job search preferences again after a data import, which replaces them behind the form', async () => {
+    api['importData'].mockResolvedValue({ importedFiles: ['job-search-preferences.json'], skippedEntries: [], backupDirectory: 'C:\\data\\backups\\pre-import-1', factsResetForReview: 0 });
+    const restored: JobSearchPreferences = { ...preferences, preferredRoles: ['Data Engineer'], roleFamilies: [{ name: 'Data Engineer', aliases: [] }] };
+    const requests = api['jobSearchPreferences'].mock.calls.length;
+    api['jobSearchPreferences'].mockResolvedValue(restored);
 
-    fixture.componentInstance.jobSearchForm.sponsorshipMode = 'OFF';
-    expect(fixture.componentInstance.sponsorshipModeMeaning()).toBe('Sponsorship is not considered.');
-    await fixture.componentInstance.saveJobSearchPreferences();
+    fixture.componentInstance.importFile = new File(['zip'], 'export.zip');
+    await fixture.componentInstance.importData();
+    await settle();
 
-    expect(api['updateJobSearchPreferences']).toHaveBeenCalledWith(expect.objectContaining({ sponsorshipMode: 'OFF' }));
+    expect(api['jobSearchPreferences'].mock.calls.length).toBe(requests + 1);
+    expect(page.querySelector<HTMLInputElement>('[data-testid="job-search-preferences"] [data-testid="role-row"] input')!.value).toBe('Data Engineer');
   });
 
   it('says under the execution modes who analyses jobs, so that Demo mode is not taken for offline', async () => {

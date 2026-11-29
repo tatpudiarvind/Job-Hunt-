@@ -45,7 +45,7 @@ Open **Settings** from the menu and work through these cards:
 | Card | What to do |
 |---|---|
 | **Execution mode & AI** | Start in **DEMO**. See the table below. The same card selects the AI provider and says, under the modes, who analyses your jobs and what is sent there. With the built-in Demo provider nothing is sent. |
-| **Job search preferences** | Target countries and roles, work mode, salary expectation, work authorisation, the **Visa sponsorship** setting and your LinkedIn profile URL. Click **Save job preferences**. The sponsorship setting decides which postings job discovery imports and which jobs the Jobs page shows first: **Relaxed** (the default) is everything except postings that say sponsorship is not available, **Strict** is only postings that say it is available, **Off** does not consider sponsorship. No job is hidden for good by it (section 6). |
+| **Job search preferences** | What job discovery looks for and how it orders what it finds. **Roles**: one row for each role, with the other words postings use for it under **Also called**, separated by commas (for example ".NET Developer" with "C# Developer"). **Target countries**, and among them the **Priority countries**, whose postings rank first. **Work modes you accept**. **Minimum skill match**: the share of the skills a posting names that must be among your verified skills for discovery to import it; 0 imports every posting in scope. **Visa sponsorship**: which postings discovery imports and which jobs the Jobs page shows first: **Relaxed** (the default) is everything except postings that say sponsorship is not available, **Strict** is only postings that say it is available, **Off** does not consider sponsorship. No job is hidden for good by it (section 6). Also your salary expectation, work authorisation and LinkedIn profile URL. Click **Save job preferences**. Where you have saved nothing, the form names the starting values from the app's configuration that are used instead; **Copy them into my list** puts the starting roles into the form for you to change. |
 | **Master resume** | Click **Upload resume** and choose your `.docx` or `.pdf`. All tailored resumes are based on this file. The upload only stores the file: your profile and facts do not change. To add facts from it, follow the link shown after the upload, or use **Add facts from resume** on the Profile page (section 5). |
 | **Google** | *(Optional)* Click **Connect Google** to send emails through Gmail. See [GOOGLE_OAUTH_CONFIGURATION_GUIDE.md](GOOGLE_OAUTH_CONFIGURATION_GUIDE.md). |
 | **Browser auto-apply sites** | *(Optional)* Turn sites on or off and set a daily limit for each. Click **Save sites**. |
@@ -109,10 +109,16 @@ Open **Jobs**. There are five ways to add a job:
 1. **Paste** the job description into the **New job** form and save.
 2. **Import from a URL**: paste the job link and let the app fill in the form. Check it, then save.
 3. **From the visible browser**: click **Open in browser**, log in to the site yourself if needed, then click **Use page open in browser**. The form is filled from the page you are looking at. Check the company name, then save.
-4. **Discover jobs**: search the connected job sources for roles in your target countries that match your preferences and pass your sponsorship setting. A note at the top of the page then says how many postings were left out, and why.
+4. **Discover jobs**: search the connected job sources with your job search preferences (section 4). A note at the top of the page then says how many postings were left out, and why.
 5. **Saved searches**: under **Saved searches**, save a name and a search-results URL (for example a LinkedIn or Indeed search). Click **Run** to open it in the visible browser, sign in if asked, then click **List jobs on page**. The app reads the links on that one page only and never follows them. Click **Preview** on a job to fill the form from it.
 
 Nothing is saved until you click save.
+
+### What discovery imports, and what it leaves out
+
+A posting is imported when it is in a country that is searched, passes your sponsorship setting, and reaches your minimum skill match. While you have not saved a country or a role of your own, discovery uses the starting values from the app's configuration, and the note at the top of the page says which.
+
+Postings below your minimum skill match are not dropped without a word. The note says how many there were, and how many of them name too few skills that the app knows for a share to be worked out. The closest ten are listed under **Below your minimum skill match**, each with the share of its skills that you have verified. They are not stored. **Open posting** opens one in a new tab. **Put into the form** reads it into the **New job** form, where nothing is saved until you click **Save job**. To import such postings in the next run, lower the minimum in **Settings**.
 
 ### What a posting says about visa sponsorship
 

@@ -68,6 +68,31 @@ public sealed record SetResumeTemplateRequest(string Template);
 
 public sealed record GoogleOAuthSettingsResponse(string ClientId, string RedirectUri, bool ClientSecretConfigured, bool Configured);
 
+/// <summary>A role the user looks for, with the other words postings use for it.</summary>
+public sealed record RoleFamilyDto(string? Name, IReadOnlyList<string>? Aliases = null);
+
+/// <summary>The starting values of the configuration. They apply to a setting only while the user has saved nothing for it.</summary>
+public sealed record JobSearchDefaultsResponse(
+    IReadOnlyList<RoleFamilyDto> RoleFamilies,
+    IReadOnlyList<string> Countries,
+    IReadOnlyList<string> PriorityCountries,
+    int MinimumSkillCoveragePercent);
+
+/// <summary>What a search uses now: for each setting the saved value, or the starting value while none is saved.</summary>
+public sealed record EffectiveJobSearchPreferencesResponse(
+    IReadOnlyList<RoleFamilyDto> RoleFamilies,
+    bool RolesAreDefaults,
+    IReadOnlyList<string> Countries,
+    bool CountriesAreDefaults,
+    IReadOnlyList<string> PriorityCountries,
+    IReadOnlyList<string> WorkModes,
+    int MinimumSkillCoveragePercent,
+    bool MinimumSkillCoverageIsDefault);
+
+/// <summary>
+/// What the user saved, beside the starting values and what a search uses. <c>PreferredRoles</c> holds the names of
+/// <c>RoleFamilies</c>, and <c>WorkMode</c> the one work mode when exactly one is chosen, as earlier versions returned them.
+/// </summary>
 public sealed record JobSearchPreferencesResponse(
     IReadOnlyList<string> PreferredCountries,
     string? LinkedInProfileUrl,
@@ -77,10 +102,21 @@ public sealed record JobSearchPreferencesResponse(
     string? WorkMode,
     string? SalaryExpectation,
     string? WorkAuthorization,
-    string SponsorshipMode = "RELAXED");
+    string SponsorshipMode = "RELAXED",
+    IReadOnlyList<RoleFamilyDto>? RoleFamilies = null,
+    IReadOnlyList<string>? PriorityCountries = null,
+    IReadOnlyList<string>? WorkModes = null,
+    int? MinimumSkillCoveragePercent = null,
+    JobSearchDefaultsResponse? Defaults = null,
+    EffectiveJobSearchPreferencesResponse? Effective = null);
 
 public sealed record UpdateSettingsRequest(string? Mode, string? LlmProvider, string? LlmDisplayName, string? LlmBaseUrl, string? LlmApiKey, string? LlmModel, string? MasterResumePath);
 
+/// <summary>
+/// The settings up to <c>WorkAuthorization</c> are replaced by what the request holds. Each later one is kept as saved
+/// when the request leaves it out. <c>RoleFamilies</c> stands in for <c>PreferredRoles</c>, and <c>WorkModes</c> for
+/// <c>WorkMode</c>, when the request names them.
+/// </summary>
 public sealed record UpdateJobSearchPreferencesRequest(
     IReadOnlyList<string>? PreferredCountries,
     string? LinkedInProfileUrl,
@@ -88,7 +124,11 @@ public sealed record UpdateJobSearchPreferencesRequest(
     string? WorkMode,
     string? SalaryExpectation,
     string? WorkAuthorization,
-    string? SponsorshipMode = null);
+    string? SponsorshipMode = null,
+    IReadOnlyList<RoleFamilyDto>? RoleFamilies = null,
+    IReadOnlyList<string>? PriorityCountries = null,
+    IReadOnlyList<string>? WorkModes = null,
+    int? MinimumSkillCoveragePercent = null);
 
 public sealed record UpdateGoogleOAuthSettingsRequest(
     [property: Required] string ClientId,

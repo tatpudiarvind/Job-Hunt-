@@ -2,16 +2,22 @@ using ArvindJobHunter.Domain.Entities;
 
 namespace ArvindJobHunter.Application.Abstractions;
 
+/// <summary>
+/// What one search looks for. <c>PreferredRoles</c> holds the name and the aliases of every role family, and
+/// <c>TargetRegions</c> the countries searched: the user's own, or the starting values while none is saved.
+/// </summary>
 public sealed record JobDiscoveryRequest(
     string? CurrentRole,
     IReadOnlyList<string> Skills,
     IReadOnlyList<string> Preferences,
     IReadOnlyList<string> PreferredRoles,
     IReadOnlyList<string> TargetRegions,
-    string? WorkMode,
+    IReadOnlyList<string> WorkModes,
     string? LinkedInProfileUrl,
     SponsorshipFilterMode SponsorshipMode,
-    int MaxResults);
+    int MaxResults,
+    IReadOnlyList<string> PriorityRegions,
+    int MinimumSkillCoveragePercent);
 
 public sealed record DiscoveredJobPosting(
     string ExternalId,
@@ -30,6 +36,13 @@ public sealed record RankedDiscoveredJob(
     IReadOnlyList<string> MatchedSkills,
     IReadOnlyList<string> Reasons);
 
+/// <summary>
+/// A posting that was in scope and was not imported, because too few of the skills it names are verified skills.
+/// It is shown so that the user can look at it; it is not stored. <c>SkillCoveragePercent</c> is null when the
+/// posting names too few skills the application knows for a share to be worked out.
+/// </summary>
+public sealed record BorderlinePosting(string Title, string Company, string Location, string Source, string Url, int? SkillCoveragePercent);
+
 public sealed record JobDiscoveryResult(
     IReadOnlyList<Job> Jobs,
     int Imported,
@@ -37,7 +50,19 @@ public sealed record JobDiscoveryResult(
     int Skipped,
     IReadOnlyList<string> Sources,
     IReadOnlyList<string> Notes,
-    SponsorshipFilterMode SponsorshipMode = SponsorshipFilterMode.RELAXED);
+    SponsorshipFilterMode SponsorshipMode = SponsorshipFilterMode.RELAXED)
+{
+    /// <summary>The share of a posting's skills that had to be verified skills in this run.</summary>
+    public int MinimumSkillCoveragePercent { get; init; }
+
+    /// <summary>How many postings in scope were below that share.</summary>
+    public int BelowSkillThreshold { get; init; }
+
+    /// <summary>The closest of them, best first. At most <see cref="MaxBorderline"/>.</summary>
+    public IReadOnlyList<BorderlinePosting> Borderline { get; init; } = [];
+
+    public const int MaxBorderline = 10;
+}
 
 public interface IJobDiscoverySource
 {
@@ -59,4 +84,8 @@ public sealed record SkillDemandReport(
     IReadOnlyList<string> ResumeSkills,
     IReadOnlyList<SkillDemand> Skills,
     IReadOnlyList<CountrySkillDemand> Countries,
-    SponsorshipFilterMode SponsorshipMode = SponsorshipFilterMode.RELAXED);
+    SponsorshipFilterMode SponsorshipMode = SponsorshipFilterMode.RELAXED)
+{
+    /// <summary>The share of a posting's skills that must be verified skills for it to count as matching the resume.</summary>
+    public int MinimumSkillCoveragePercent { get; init; }
+}

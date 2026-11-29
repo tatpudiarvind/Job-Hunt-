@@ -6,8 +6,11 @@ namespace ArvindJobHunter.Application;
 
 public static class DependencyInjection
 {
-    public static IServiceCollection AddApplication(this IServiceCollection services)
+    /// <param name="discoveryDefaults">The starting values of a job search, read from configuration. None when left out.</param>
+    public static IServiceCollection AddApplication(this IServiceCollection services, JobDiscoveryDefaults? discoveryDefaults = null)
     {
+        services.AddSingleton((discoveryDefaults ?? JobDiscoveryDefaults.None).Normalized());
+        services.AddScoped<JobSearchPreferencesService>();
         services.AddScoped<CandidateProfileService>();
         services.AddScoped<AuditService>();
         services.AddScoped<CandidateFactService>();

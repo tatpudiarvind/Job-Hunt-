@@ -7,6 +7,16 @@ namespace ArvindJobHunter.Application.Tests;
 
 public sealed class JobDiscoveryServiceTests
 {
+    // The countries a search starts from. They were a list in JobDiscoveryService until Phase 2, step 2.2; they are
+    // configuration now (Discovery:Defaults), so a test that relies on them names them.
+    private static readonly string[] StartingCountries =
+    [
+        "United Kingdom", "Germany", "Netherlands", "Ireland", "France", "Belgium", "Luxembourg", "Switzerland",
+        "Sweden", "Norway", "Denmark", "Finland", "Iceland", "Austria", "Spain", "Portugal", "Italy", "Malta", "Greece", "Cyprus",
+        "Poland", "Czech Republic", "Slovakia", "Hungary", "Romania", "Bulgaria", "Croatia", "Slovenia", "Serbia",
+        "Estonia", "Latvia", "Lithuania", "Other European Countries", "Singapore", "United Arab Emirates"
+    ];
+
     [Fact]
     public async Task DiscoverAsync_ImportsOnlySelectedCountryJobsWithVisaSponsorship()
     {
@@ -66,7 +76,7 @@ public sealed class JobDiscoveryServiceTests
     {
         var job = Job.Create("Engineer", "Contoso", location, "Fake", null, description);
 
-        var inCountry = JobDiscoveryService.IsInTargetCountries(job.Location, job.Description, JobDiscoveryService.DefaultTargetCountries);
+        var inCountry = JobDiscoveryService.IsInTargetCountries(job.Location, job.Description, StartingCountries);
         var status = SponsorshipClassifier.For(job, DateTimeOffset.UtcNow).Status;
 
         Assert.Equal(inATargetCountry, inCountry);
@@ -131,7 +141,7 @@ public sealed class JobDiscoveryServiceTests
         Assert.Equal(countsTheRefusal, report.Skills.Any(s => s.Skill == "Scala"));
     }
 
-    private static async Task<(JobDiscoveryService Service, InMemoryRepository<Job> Jobs, InMemoryAuditStore Audit)> SkillDemandServiceAsync(SponsorshipFilterMode mode)
+    private static async Task<(JobDiscoveryService Service, InMemoryRepository<Job> Jobs, InMemoryAuditStore Audit)> SkillDemandServiceAsync(SponsorshipFilterMode mode, JobSearchPreferences? preferences = null)
     {
         var jobs = new InMemoryRepository<Job>(j => j.Id);
         var facts = new InMemoryRepository<CandidateFact>(f => f.Id);
@@ -143,7 +153,8 @@ public sealed class JobDiscoveryServiceTests
         var service = new JobDiscoveryService([], new CandidateProfileService(new InMemoryCandidateProfileRepository(
             new CandidateProfile(CandidateProfileService.LocalCandidateId, "Jordan", "Engineer", null)), NullLogger<CandidateProfileService>.Instance),
             new CandidateFactService(facts, audit, NullLogger<CandidateFactService>.Instance),
-            new StubJobSearchPreferencesProvider(new JobSearchPreferences { SponsorshipMode = mode }), jobService, audit, NullLogger<JobDiscoveryService>.Instance);
+            new StubJobSearchPreferencesProvider(preferences ?? new JobSearchPreferences { SponsorshipMode = mode }), jobService, audit, NullLogger<JobDiscoveryService>.Instance,
+            defaults: new JobDiscoveryDefaults { Countries = StartingCountries });
         return (service, jobs, auditStore);
     }
 
@@ -232,22 +243,223 @@ public sealed class JobDiscoveryServiceTests
         Assert.Equal("Confirmed by the recruiter.", kept.Correction.Note);
     }
 
+    // ---- Phase 2, step 2.2: the search follows the user's preferences, and says when it ran on starting values.
+
+    private static DiscoveredJobPosting Posting(string company, string location, string description = "C#, .NET and Azure. Hybrid working.", string title = "Backend Engineer") =>
+        new(company, title, company, location, "Fake", $"https://example.com/{company.ToLowerInvariant().Replace(' ', '-')}", description, []);
+
+    private static string[] Companies(JobDiscoveryResult result) => result.Jobs.Select(job => job.Company).Order(StringComparer.Ordinal).ToArray();
+
+    [Fact]
+    public async Task WithNoCountryOfTheUsersOwn_TheStartingCountriesAreSearched_AndTheResultSaysSo()
+    {
+        var discovery = await DiscoveryAsync(new JobSearchPreferences { PreferredRoles = ["Backend Engineer"] },
+            [Posting("Berlin GmbH", "Berlin, Germany"), Posting("Austin Inc", "Austin, United States")],
+            new JobDiscoveryDefaults { Countries = ["Germany", "Ireland"] });
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(["Berlin GmbH"], Companies(result));
+        Assert.Contains("You have not chosen target countries, so the starting values were searched: Germany, Ireland. Choose your own in Settings.", result.Notes);
+    }
+
+    [Fact]
+    public async Task TheUsersCountries_AreSearched_NotTheStartingOnes()
+    {
+        var discovery = await DiscoveryAsync(new JobSearchPreferences { PreferredCountries = ["Netherlands"], PreferredRoles = ["Backend Engineer"] },
+            [Posting("Berlin GmbH", "Berlin, Germany"), Posting("Amsterdam BV", "Amsterdam, Netherlands")],
+            new JobDiscoveryDefaults { Countries = ["Germany"], RoleFamilies = [new RoleFamily { Name = "Data Engineer" }] });
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(["Amsterdam BV"], Companies(result));
+        Assert.DoesNotContain(result.Notes, note => note.Contains("starting values"));
+    }
+
+    [Fact]
+    public async Task WithNoCountryAtAll_PostingsFromEveryCountryAreConsidered_AndTheResultSaysSo()
+    {
+        // No country saved and none in the configuration. The application names none of its own.
+        var discovery = await DiscoveryAsync(new JobSearchPreferences { PreferredRoles = ["Backend Engineer"] },
+            [Posting("Berlin GmbH", "Berlin, Germany"), Posting("Austin Inc", "Austin, United States")]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(["Austin Inc", "Berlin GmbH"], Companies(result));
+        Assert.Contains("No target country is set, so postings from every country were considered. Choose countries in Settings.", result.Notes);
+    }
+
+    [Fact]
+    public async Task WithNoRoleOfTheUsersOwn_TheResultSaysThatTheStartingRolesRankedThePostings()
+    {
+        var discovery = await DiscoveryAsync(new JobSearchPreferences { PreferredCountries = ["Germany"] }, [Posting("Berlin GmbH", "Berlin, Germany")],
+            new JobDiscoveryDefaults { RoleFamilies = [new RoleFamily { Name = "Software Engineer" }, new RoleFamily { Name = "Backend Engineer" }] });
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Contains("You have not saved a role, so the starting values were used to rank the postings: Software Engineer, Backend Engineer. Save your own in Settings.", result.Notes);
+    }
+
+    // The candidate's verified skills are C#, .NET and Azure. Each posting names enough skills for a share to be worked out.
+    private static readonly DiscoveredJobPosting AllThree = Posting("Full GmbH", "Berlin, Germany", "C#, .NET and Azure. Hybrid working.");
+    private static readonly DiscoveredJobPosting ThreeOfFive = Posting("Most GmbH", "Berlin, Germany", "C#, .NET, Azure, Kafka and Kubernetes. Hybrid working.");
+    private static readonly DiscoveredJobPosting OneOfThree = Posting("Some GmbH", "Berlin, Germany", "Azure, Kafka and Kubernetes. Hybrid working.");
+    private static readonly DiscoveredJobPosting NoneOfThree = Posting("None GmbH", "Berlin, Germany", "Python, Django and Kafka. Hybrid working.");
+    private static readonly DiscoveredJobPosting TooFewToMeasure = Posting("Vague GmbH", "Berlin, Germany", "We build software with C#. Hybrid working.");
+
+    [Theory]
+    [InlineData(null, new[] { "Full GmbH", "Most GmbH" }, 3)]
+    [InlineData(60, new[] { "Full GmbH", "Most GmbH" }, 3)]
+    [InlineData(61, new[] { "Full GmbH" }, 4)]
+    [InlineData(30, new[] { "Full GmbH", "Most GmbH", "Some GmbH" }, 2)]
+    [InlineData(0, new[] { "Full GmbH", "Most GmbH", "None GmbH", "Some GmbH", "Vague GmbH" }, 0)]
+    public async Task TheMinimumSkillMatch_IsTheUsers_AndDecidesWhatIsImported(int? minimum, string[] imported, int below)
+    {
+        var discovery = await DiscoveryAsync(new JobSearchPreferences { PreferredCountries = ["Germany"], PreferredRoles = ["Backend Engineer"], MinimumSkillCoveragePercent = minimum },
+            [AllThree, ThreeOfFive, OneOfThree, NoneOfThree, TooFewToMeasure]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(imported, Companies(result));
+        Assert.Equal(minimum ?? JobDiscoveryDefaults.StandardMinimumSkillCoveragePercent, result.MinimumSkillCoveragePercent);
+        Assert.Equal(below, result.BelowSkillThreshold);
+        Assert.Equal(below, result.Borderline.Count);
+    }
+
+    [Fact]
+    public async Task PostingsBelowTheMinimum_AreCountedAndTheClosestAreShown_NotDroppedWithoutAWord()
+    {
+        var discovery = await DiscoveryAsync(new JobSearchPreferences { PreferredCountries = ["Germany"], PreferredRoles = ["Backend Engineer"], MinimumSkillCoveragePercent = 80 },
+            [AllThree, ThreeOfFive, OneOfThree, NoneOfThree, TooFewToMeasure]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(["Full GmbH"], Companies(result));
+        Assert.Contains("4 posting(s) in scope were not imported because less than 80% of the skills they name are among your verified skills. 1 of them names fewer than 3 skills that this app knows, so no share could be worked out. The closest are listed with this result. Change the minimum skill match in Settings to import such postings.", result.Notes);
+        // Best first, each with its share; a posting whose share could not be worked out says so with no number.
+        Assert.Equal(["Most GmbH", "Some GmbH", "None GmbH", "Vague GmbH"], result.Borderline.Select(posting => posting.Company));
+        Assert.Equal([60, 33, 0, null], result.Borderline.Select(posting => posting.SkillCoveragePercent));
+        Assert.Equal("https://example.com/most-gmbh", result.Borderline[0].Url);
+        // They are shown, not stored.
+        Assert.Equal(["Full GmbH"], (await discovery.Jobs.ListAsync(CancellationToken.None)).Select(job => job.Company));
+    }
+
+    [Fact]
+    public async Task OnlyTheClosestPostingsBelowTheMinimum_AreShown_AndAllOfThemAreCounted()
+    {
+        var postings = Enumerable.Range(1, JobDiscoveryResult.MaxBorderline + 5).Select(number => Posting($"Company {number:00}", "Berlin, Germany", "Azure, Kafka and Kubernetes.")).ToList();
+        var discovery = await DiscoveryAsync(new JobSearchPreferences { PreferredCountries = ["Germany"], PreferredRoles = ["Backend Engineer"] }, postings);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Empty(result.Jobs);
+        Assert.Equal(JobDiscoveryResult.MaxBorderline + 5, result.BelowSkillThreshold);
+        Assert.Equal(JobDiscoveryResult.MaxBorderline, result.Borderline.Count);
+    }
+
+    [Fact]
+    public async Task PostingsBeyondTheLimitOfARun_AreCountedAsSuch_NotAsAPoorMatch()
+    {
+        var discovery = await DiscoveryAsync(new JobSearchPreferences { PreferredCountries = ["Germany"], PreferredRoles = ["Backend Engineer"] },
+            [Posting("A GmbH", "Berlin, Germany"), Posting("B GmbH", "Berlin, Germany"), Posting("C GmbH", "Berlin, Germany")]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 2, CancellationToken.None);
+
+        Assert.Equal(["A GmbH", "B GmbH"], Companies(result));
+        Assert.Contains("1 more posting(s) matched and were not imported because this run was limited to 2.", result.Notes);
+        Assert.Equal(0, result.BelowSkillThreshold);
+        Assert.DoesNotContain(result.Notes, note => note.Contains("less than"));
+    }
+
+    [Fact]
+    public async Task WithoutAVerifiedSkill_NothingCanBeMatched_AndTheResultSaysWhy()
+    {
+        var discovery = await DiscoveryAsync(new JobSearchPreferences { PreferredCountries = ["Germany"], PreferredRoles = ["Backend Engineer"] }, [AllThree], skills: []);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Empty(result.Jobs);
+        Assert.Contains("You have no verified skill, so no share of skills could be worked out for any posting. Verify your skills on the Profile page.", result.Notes);
+        Assert.Null(Assert.Single(result.Borderline).SkillCoveragePercent);
+    }
+
+    [Fact]
+    public async Task AnAliasOfARoleFamily_CountsAsTheRole()
+    {
+        // Both postings name the same skills, so only the title can order them. Without the alias neither title shares a
+        // word with ".NET Developer", and the tie is broken by company name: "Aardvark" would be imported.
+        var preferences = new JobSearchPreferences
+        {
+            PreferredCountries = ["Germany"],
+            RoleFamilies = [new RoleFamily { Name = ".NET Developer", Aliases = ["C# Engineer"] }]
+        };
+        var discovery = await DiscoveryAsync(preferences, [Posting("Aardvark GmbH", "Berlin, Germany", title: "Platform Specialist"), Posting("Zebra GmbH", "Berlin, Germany", title: "C# Engineer")], currentRole: "Consultant");
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 1, CancellationToken.None);
+
+        Assert.Equal(["Zebra GmbH"], Companies(result));
+    }
+
+    [Fact]
+    public async Task APostingInAPriorityCountry_RanksBeforeTheSamePostingElsewhere()
+    {
+        var preferences = new JobSearchPreferences { PreferredCountries = ["Germany", "Netherlands"], PriorityCountries = ["Netherlands"], PreferredRoles = ["Backend Engineer"] };
+        var discovery = await DiscoveryAsync(preferences, [Posting("Aardvark GmbH", "Berlin, Germany"), Posting("Zebra BV", "Amsterdam, Netherlands")]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 1, CancellationToken.None);
+
+        Assert.Equal(["Zebra BV"], Companies(result));
+    }
+
+    [Fact]
+    public async Task APostingThatNamesAWorkModeTheUserAccepts_RanksBeforeOneThatDoesNot()
+    {
+        var preferences = new JobSearchPreferences { PreferredCountries = ["Germany"], WorkModes = ["Onsite", "Hybrid"], PreferredRoles = ["Backend Engineer"] };
+        var discovery = await DiscoveryAsync(preferences,
+            [Posting("Aardvark GmbH", "Berlin, Germany", "C#, .NET and Azure. Fully remote."), Posting("Zebra GmbH", "Berlin, Germany", "C#, .NET and Azure. On-site in Berlin.")]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 1, CancellationToken.None);
+
+        Assert.Equal(["Zebra GmbH"], Companies(result));
+    }
+
+    [Fact]
+    public async Task SkillDemand_CountsAPostingAsMatchingTheResume_ByTheUsersMinimum()
+    {
+        var strict = await SkillDemandServiceAsync(SponsorshipFilterMode.OFF, new JobSearchPreferences { SponsorshipMode = SponsorshipFilterMode.OFF, MinimumSkillCoveragePercent = 70 });
+        var lenient = await SkillDemandServiceAsync(SponsorshipFilterMode.OFF, new JobSearchPreferences { SponsorshipMode = SponsorshipFilterMode.OFF, MinimumSkillCoveragePercent = 50 });
+        foreach (var jobs in new[] { strict.Jobs, lenient.Jobs })
+        {
+            // The verified skills are C# and Azure: two of three, 67%.
+            await jobs.UpsertAsync(Job.Create("Backend Engineer", "A", "London", "Fake", null, "C#, Azure and Kubernetes."), CancellationToken.None);
+        }
+
+        var strictReport = await strict.Service.SkillDemandAsync(CancellationToken.None);
+        var lenientReport = await lenient.Service.SkillDemandAsync(CancellationToken.None);
+
+        Assert.Equal(70, strictReport.MinimumSkillCoveragePercent);
+        Assert.Equal(0, strictReport.PostingsMatchingResume);
+        Assert.Equal(50, lenientReport.MinimumSkillCoveragePercent);
+        Assert.Equal(1, lenientReport.PostingsMatchingResume);
+    }
+
     private sealed record Discovery(JobDiscoveryService Service, JobService JobService, InMemoryRepository<Job> Jobs, InMemoryAuditStore Audit);
 
-    /// <summary>A discovery service over the given postings, for a candidate whose verified skills are C#, .NET and Azure.</summary>
-    private static async Task<Discovery> DiscoveryAsync(JobSearchPreferences preferences, IReadOnlyList<DiscoveredJobPosting> postings)
+    /// <summary>A discovery service over the given postings, for a candidate whose verified skills are C#, .NET and Azure unless the test names others.</summary>
+    private static async Task<Discovery> DiscoveryAsync(JobSearchPreferences preferences, IReadOnlyList<DiscoveredJobPosting> postings, JobDiscoveryDefaults? defaults = null,
+        string[]? skills = null, string currentRole = "Backend Engineer")
     {
         var jobs = new InMemoryRepository<Job>(j => j.Id);
         var facts = new InMemoryRepository<CandidateFact>(f => f.Id);
         var auditStore = new InMemoryAuditStore();
         var audit = new AuditService(auditStore, NullLogger<AuditService>.Instance);
         var jobService = new JobService(jobs, new InMemoryRepository<JobApplication>(a => a.Id), audit, NullLogger<JobService>.Instance);
-        foreach (var skill in new[] { "C#", ".NET", "Azure" })
+        foreach (var skill in skills ?? ["C#", ".NET", "Azure"])
             await facts.UpsertAsync(CandidateFact.Create("SKILL", skill, skill, "seed").SetVerification(true), CancellationToken.None);
         var service = new JobDiscoveryService([new FakeSource(postings)], new CandidateProfileService(new InMemoryCandidateProfileRepository(
-            new CandidateProfile(CandidateProfileService.LocalCandidateId, "Jordan", "Backend Engineer", null)), NullLogger<CandidateProfileService>.Instance),
+            new CandidateProfile(CandidateProfileService.LocalCandidateId, "Jordan", currentRole, null)), NullLogger<CandidateProfileService>.Instance),
             new CandidateFactService(facts, audit, NullLogger<CandidateFactService>.Instance),
-            new StubJobSearchPreferencesProvider(preferences), jobService, audit, NullLogger<JobDiscoveryService>.Instance);
+            new StubJobSearchPreferencesProvider(preferences), jobService, audit, NullLogger<JobDiscoveryService>.Instance, defaults: defaults);
         return new Discovery(service, jobService, jobs, auditStore);
     }
 

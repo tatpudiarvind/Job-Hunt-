@@ -155,6 +155,85 @@ public sealed class JobStoreCompatibilityTests : IDisposable
         Assert.Equal("€85,000", loaded.SalaryExpectation);
         Assert.Equal("Needs sponsorship", loaded.WorkAuthorization);
         Assert.Equal(SponsorshipFilterMode.RELAXED, loaded.SponsorshipMode);
+        // Step 2.2: the roles it names are role families without aliases, its one work mode is a set of one, and
+        // nothing is made up for the settings it does not have.
+        Assert.Equal("Backend Engineer", Assert.Single(loaded.RoleFamilies).Name);
+        Assert.Empty(loaded.RoleFamilies[0].Aliases);
+        Assert.Equal(["Hybrid"], loaded.WorkModes);
+        Assert.Empty(loaded.PriorityCountries);
+        Assert.Null(loaded.MinimumSkillCoveragePercent);
+        Assert.Equal("https://www.linkedin.com/in/jordan-avery/", loaded.LinkedInProfileUrl);
+        // Reading changes nothing in the file.
+        Assert.Equal(EarlierPreferences, File.ReadAllText(Path.Combine(directory, "job-search-preferences.json")));
+    }
+
+    [Fact]
+    public async Task ThePreferencesOfThisVersion_AreSavedAndLoaded_WithEveryRoleItsAliasesAndEverySetting()
+    {
+        var provider = new JsonJobSearchPreferencesProvider(new JsonFileStore<JobSearchPreferences>(directory, "job-search-preferences.json"));
+        var loaded = await provider.GetAsync(CancellationToken.None);
+
+        await provider.SaveAsync(loaded with
+        {
+            RoleFamilies = [new RoleFamily { Name = ".NET Developer", Aliases = ["C# Developer", "ASP.NET Core"] }, new RoleFamily { Name = "Backend Engineer" }],
+            PriorityCountries = ["Netherlands"],
+            WorkModes = ["Remote", "Hybrid"],
+            MinimumSkillCoveragePercent = 45
+        }, CancellationToken.None);
+
+        var reloaded = await new JsonJobSearchPreferencesProvider(new JsonFileStore<JobSearchPreferences>(directory, "job-search-preferences.json")).GetAsync(CancellationToken.None);
+        Assert.Equal([".NET Developer", "Backend Engineer"], reloaded.RoleFamilies.Select(family => family.Name));
+        Assert.Equal(["C# Developer", "ASP.NET Core"], reloaded.RoleFamilies[0].Aliases);
+        // The names, where earlier versions look for them.
+        Assert.Equal([".NET Developer", "Backend Engineer"], reloaded.PreferredRoles);
+        Assert.Equal(["Netherlands"], reloaded.PriorityCountries);
+        Assert.Equal(["Remote", "Hybrid"], reloaded.WorkModes);
+        // Two modes are not the one mode of earlier versions.
+        Assert.Null(reloaded.WorkMode);
+        Assert.Equal(45, reloaded.MinimumSkillCoveragePercent);
+        // What was there before is still there.
+        Assert.Equal(["Germany", "Netherlands"], reloaded.PreferredCountries);
+        Assert.Equal("€85,000", reloaded.SalaryExpectation);
+        Assert.Equal("Needs sponsorship", reloaded.WorkAuthorization);
+        var file = File.ReadAllText(Path.Combine(directory, "job-search-preferences.json"));
+        Assert.Contains("\"roleFamilies\"", file);
+        Assert.Contains("\"aliases\"", file);
+        Assert.Contains("\"minimumSkillCoveragePercent\": 45", file);
+        // Only what the user saved is stored: nothing that is worked out from it.
+        Assert.DoesNotContain("\"terms\"", file);
+    }
+
+    [Fact]
+    public async Task AFileWithValuesThatNoPageWouldWrite_IsCleanedWhenItIsRead()
+    {
+        // Edited by hand: a role twice, an alias that is the name, a work mode that is none, a percentage beyond a hundred.
+        File.WriteAllText(Path.Combine(directory, "job-search-preferences.json"), """
+            {
+              "schemaVersion": 1,
+              "lastUpdated": "2026-11-26T09:00:00+00:00",
+              "data": {
+                "preferredCountries": ["Germany"],
+                "roleFamilies": [
+                  { "name": " Backend Engineer ", "aliases": ["Backend Developer", "backend engineer"] },
+                  { "name": "backend engineer", "aliases": ["API Engineer"] },
+                  { "name": "", "aliases": ["Orphan"] }
+                ],
+                "workModes": ["remote", "Anywhere", "on-site"],
+                "minimumSkillCoveragePercent": 250,
+                "sponsorshipMode": "STRICT"
+              }
+            }
+            """);
+        var provider = new JsonJobSearchPreferencesProvider(new JsonFileStore<JobSearchPreferences>(directory, "job-search-preferences.json"));
+
+        var loaded = await provider.GetAsync(CancellationToken.None);
+
+        var family = Assert.Single(loaded.RoleFamilies);
+        Assert.Equal("Backend Engineer", family.Name);
+        Assert.Equal(["Backend Developer", "API Engineer"], family.Aliases);
+        Assert.Equal(["Remote", "Onsite"], loaded.WorkModes);
+        Assert.Equal(100, loaded.MinimumSkillCoveragePercent);
+        Assert.Equal(SponsorshipFilterMode.STRICT, loaded.SponsorshipMode);
     }
 
     [Fact]

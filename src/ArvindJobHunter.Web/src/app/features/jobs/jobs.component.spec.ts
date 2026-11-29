@@ -32,13 +32,15 @@ const settings: Settings = {
 
 function preferences(sponsorshipMode: SponsorshipMode): JobSearchPreferences {
   return {
-    preferredCountries: [], linkedInProfileUrl: null, resumeLinkedInProfileUrl: null, effectiveLinkedInProfileUrl: null, preferredRoles: [],
-    workMode: null, salaryExpectation: null, workAuthorization: null, sponsorshipMode
+    preferredCountries: [], priorityCountries: [], linkedInProfileUrl: null, resumeLinkedInProfileUrl: null, effectiveLinkedInProfileUrl: null, preferredRoles: [], roleFamilies: [],
+    workMode: null, workModes: [], salaryExpectation: null, workAuthorization: null, sponsorshipMode, minimumSkillCoveragePercent: null,
+    defaults: { roleFamilies: [], countries: [], priorityCountries: [], minimumSkillCoveragePercent: 60 },
+    effective: { roleFamilies: [], rolesAreDefaults: false, countries: [], countriesAreDefaults: false, priorityCountries: [], workModes: [], minimumSkillCoveragePercent: 60, minimumSkillCoverageIsDefault: true }
   };
 }
 
-function demand(sponsorshipMode: SponsorshipMode, postings: number): SkillDemandReport {
-  return { postings, postingsMatchingResume: 1, resumeSkills: ['C#'], skills: [{ skill: 'C#', postings, percentOfPostings: 100, onResume: true }], countries: [], sponsorshipMode };
+function demand(sponsorshipMode: SponsorshipMode, postings: number, minimumSkillCoveragePercent = 60): SkillDemandReport {
+  return { postings, postingsMatchingResume: 1, resumeSkills: ['C#'], skills: [{ skill: 'C#', postings, percentOfPostings: 100, onResume: true }], countries: [], sponsorshipMode, minimumSkillCoveragePercent };
 }
 
 describe('JobsComponent', () => {
@@ -192,6 +194,7 @@ describe('JobsComponent', () => {
     await open('STRICT');
     const result: JobDiscoveryResult = {
       jobs: [offer], imported: 1, updated: 0, skipped: 0, sources: ['Greenhouse', 'Lever'], sponsorshipMode: 'STRICT',
+      minimumSkillCoveragePercent: 45, belowSkillThreshold: 0, borderline: [],
       notes: ['3 posting(s) in your target countries were left out because they do not say that visa sponsorship is available. Your sponsorship setting is strict; change it in Settings to see them.']
     };
     api['discoverJobs'].mockResolvedValue(result);
@@ -199,7 +202,9 @@ describe('JobsComponent', () => {
     await fixture.componentInstance.discover();
     await settle();
 
-    expect(fixture.componentInstance.discoverySummary()).toBe('Found 1 role(s) in your target countries with at least 60% skill match from Greenhouse, Lever. Sponsorship setting: strict. Imported 1, updated 0, skipped 0.');
+    // Until Phase 2, step 2.2 the text named a fixed 60%. The minimum is the user's setting now, so the text names the run's own.
+    expect(fixture.componentInstance.discoverySummary()).toBe('Found 1 posting(s) in scope with at least 45% of their skills among your verified skills, from Greenhouse, Lever. Sponsorship setting: strict. Imported 1, updated 0, skipped 0.');
+    expect(page.querySelector('[data-testid="borderline"]')).toBeNull();
     expect(page.textContent).toContain('3 posting(s) in your target countries were left out because they do not say that visa sponsorship is available.');
     expect(notify.success).toHaveBeenCalledWith('Imported 1 role(s).');
   });
@@ -207,8 +212,80 @@ describe('JobsComponent', () => {
   it('describes the skill panel by the postings in scope, not as sponsored postings', async () => {
     await open('RELAXED');
 
-    expect(page.querySelector('[data-testid="demand-summary"]')!.textContent).toBe('1 of 3 posting(s) in scope match at least 60% of your verified skills');
+    expect(page.querySelector('[data-testid="demand-summary"]')!.textContent).toBe('1 of 3 posting(s) in scope name skills of which at least 60% are among your verified skills');
     expect(page.textContent).not.toContain('sponsored posting');
     expect(page.textContent).not.toContain('Discover sponsored jobs');
+  });
+
+  it('names the minimum skill match the skill panel counted with, which is the user\'s own', async () => {
+    api['jobs'].mockResolvedValue([offer]);
+    api['jobSearchPreferences'].mockResolvedValue(preferences('RELAXED'));
+    api['skillDemand'].mockResolvedValue(demand('RELAXED', 3, 35));
+    fixture = TestBed.createComponent(JobsComponent);
+    page = fixture.nativeElement as HTMLElement;
+    await settle();
+
+    expect(page.querySelector('[data-testid="demand-summary"]')!.textContent).toBe('1 of 3 posting(s) in scope name skills of which at least 35% are among your verified skills');
+  });
+
+  describe('postings below the minimum skill match', () => {
+    const result: JobDiscoveryResult = {
+      jobs: [offer], imported: 1, updated: 0, skipped: 0, sources: ['Greenhouse'], sponsorshipMode: 'RELAXED', minimumSkillCoveragePercent: 60, belowSkillThreshold: 14, notes: [],
+      borderline: [
+        { title: 'Platform Engineer', company: 'Close GmbH', location: 'Berlin, Germany', source: 'Greenhouse', url: 'https://boards.example.com/close/1', skillCoveragePercent: 50 },
+        { title: 'Engineer', company: 'Vague GmbH', location: '', source: 'Lever', url: 'https://jobs.example.com/vague/2', skillCoveragePercent: null }
+      ]
+    };
+    const items = () => Array.from(page.querySelectorAll<HTMLElement>('[data-testid="borderline"] li'));
+
+    beforeEach(async () => {
+      await open('RELAXED');
+      api['discoverJobs'].mockResolvedValue(result);
+      await fixture.componentInstance.discover();
+      await settle();
+    });
+
+    it('are shown with their share, counted in full, and said not to be stored', async () => {
+      const card = page.querySelector<HTMLElement>('[data-testid="borderline"]')!;
+
+      expect(card.textContent).toContain('14 posting(s) in scope were below 60%; the 2 closest are listed.');
+      expect(card.textContent).toContain('They were not imported and are not stored.');
+      expect(items().map(item => item.querySelector('b')!.textContent)).toEqual(['Platform Engineer', 'Engineer']);
+      // A share that could not be worked out is not shown as a number.
+      expect(items().map(item => item.querySelector('[data-testid="borderline-share"]')!.textContent)).toEqual(['50% of its skills', 'Share not measurable']);
+      expect(items()[0].textContent).toContain('Close GmbH · Berlin, Germany · Greenhouse');
+      expect(items()[1].textContent).toContain('Vague GmbH · Lever');
+    });
+
+    it('link to the posting in a new tab without handing it this page', async () => {
+      const link = items()[0].querySelector<HTMLAnchorElement>('a')!;
+
+      expect(link.getAttribute('href')).toBe('https://boards.example.com/close/1');
+      expect(link.target).toBe('_blank');
+      expect(link.rel).toContain('noopener');
+      expect(link.rel).toContain('noreferrer');
+    });
+
+    it('can be put into the New job form, where nothing is saved until the user saves it', async () => {
+      api['previewJobImport'] = vi.fn().mockResolvedValue({ url: 'https://boards.example.com/close/1', title: 'Platform Engineer', company: 'Close GmbH', location: 'Berlin, Germany', description: 'Kubernetes and Terraform.', source: 'Greenhouse', warnings: [] });
+
+      items()[0].querySelector<HTMLButtonElement>('[data-testid="borderline-prefill"]')!.click();
+      await settle();
+
+      expect(api['previewJobImport']).toHaveBeenCalledWith('https://boards.example.com/close/1');
+      expect(fixture.componentInstance.formOpen()).toBe(true);
+      expect(fixture.componentInstance.form.title).toBe('Platform Engineer');
+      expect(api['createJob']).not.toHaveBeenCalled();
+      expect(notify.info).toHaveBeenCalledWith('Prefilled from the page. Review and save.');
+    });
+
+    it('are replaced by what the next discovery finds', async () => {
+      api['discoverJobs'].mockResolvedValue({ ...result, belowSkillThreshold: 0, borderline: [] });
+
+      await fixture.componentInstance.discover();
+      await settle();
+
+      expect(page.querySelector('[data-testid="borderline"]')).toBeNull();
+    });
   });
 });

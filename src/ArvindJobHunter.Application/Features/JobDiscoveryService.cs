@@ -13,22 +13,16 @@ public sealed class JobDiscoveryService(
     JobService jobs,
     AuditService audit,
     ILogger<JobDiscoveryService> logger,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null,
+    JobDiscoveryDefaults? defaults = null)
 {
-    public const int MinimumSkillMatchPercent = 60;
-    private const int MinimumRequiredSkillsDetected = 3;
+    /// <summary>A posting that names fewer skills the application knows than this gives no share to measure.</summary>
+    public const int MinimumRequiredSkillsDetected = 3;
 
     private readonly TimeProvider time = clock ?? TimeProvider.System;
 
-    private static readonly string[] DefaultCountries =
-    [
-        "United Kingdom", "Germany", "Netherlands", "Ireland", "France", "Belgium", "Luxembourg", "Switzerland",
-        "Sweden", "Norway", "Denmark", "Finland", "Iceland", "Austria", "Spain", "Portugal", "Italy", "Malta", "Greece", "Cyprus",
-        "Poland", "Czech Republic", "Slovakia", "Hungary", "Romania", "Bulgaria", "Croatia", "Slovenia", "Serbia",
-        "Estonia", "Latvia", "Lithuania", "Other European Countries", "Singapore", "United Arab Emirates"
-    ];
-
-    public static IReadOnlyList<string> DefaultTargetCountries => DefaultCountries;
+    // Which roles and countries a search covers while the user has saved none. They come from configuration; this class names none.
+    private readonly JobDiscoveryDefaults starting = (defaults ?? JobDiscoveryDefaults.None).Normalized();
 
     // Words that say how/where work happens without naming a country; a location made only of these is checked against the description instead.
     private static readonly Regex GenericLocationWords = new(@"\b(remote|hybrid|on-?site|onsite|office|anywhere|worldwide|global|flexible|multiple|locations?|or|and|in)\b|[^\p{L}]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
@@ -88,15 +82,25 @@ public sealed class JobDiscoveryService(
         var profile = await profiles.GetCurrentAsync(cancellationToken);
         var verifiedFacts = await facts.ListVerifiedAsync(cancellationToken);
         var jobSearchPreferences = await preferences.GetAsync(cancellationToken);
-        var request = BuildRequest(profile, verifiedFacts, jobSearchPreferences, maxResults);
+        var effective = EffectiveJobSearchPreferences.From(jobSearchPreferences, starting);
+        var request = BuildRequest(profile, verifiedFacts, jobSearchPreferences, effective, maxResults);
         var mode = request.SponsorshipMode;
+        var minimum = request.MinimumSkillCoveragePercent;
         var notes = new List<string>();
 
         if (!sources.Any())
         {
             notes.Add("No public career sources are configured in this build.");
-            return new JobDiscoveryResult([], 0, 0, 0, [], notes, mode);
+            return new JobDiscoveryResult([], 0, 0, 0, [], notes, mode) { MinimumSkillCoveragePercent = minimum };
         }
+
+        // A search that ran on starting values says so, so that it is not taken for the user's own choice.
+        if (effective.CountriesAreDefaults)
+            notes.Add($"You have not chosen target countries, so the starting values were searched: {Listed(effective.Countries)}. Choose your own in Settings.");
+        else if (effective.Countries.Count == 0)
+            notes.Add("No target country is set, so postings from every country were considered. Choose countries in Settings.");
+        if (effective.RolesAreDefaults)
+            notes.Add($"You have not saved a role, so the starting values were used to rank the postings: {Listed(effective.RoleFamilies.Select(family => family.Name).ToList())}. Save your own in Settings.");
 
         var fetched = new List<DiscoveredJobPosting>();
         foreach (var source in sources)
@@ -111,6 +115,9 @@ public sealed class JobDiscoveryService(
                 notes.Add($"Source {source.Name} failed: {ex.Message}");
             }
         }
+
+        if (request.Skills.Count == 0)
+            notes.Add("You have no verified skill, so no share of skills could be worked out for any posting. Verify your skills on the Profile page.");
 
         var now = time.GetUtcNow();
         var inTargetCountries = fetched
@@ -129,16 +136,29 @@ public sealed class JobDiscoveryService(
                 : $"{inTargetCountries.Count - rankedAll.Count} posting(s) in your target countries were left out because they say that visa sponsorship is not available.");
         }
 
-        var ranked = rankedAll
-            .Where(r => r.Score > 0 && SkillCoveragePercent(r.Posting, request.Skills) >= MinimumSkillMatchPercent)
-            .OrderByDescending(r => SkillCoveragePercent(r.Posting, request.Skills))
-            .ThenByDescending(r => r.Score)
-            .ThenBy(r => r.Posting.Company, StringComparer.OrdinalIgnoreCase)
-            .Take(request.MaxResults)
+        var measured = rankedAll
+            .Select(r => (Ranked: r, Coverage: MeasureSkillCoverage(r.Posting, request.Skills)))
+            .OrderByDescending(m => m.Coverage.Percent)
+            .ThenByDescending(m => m.Ranked.Score)
+            .ThenBy(m => m.Ranked.Posting.Company, StringComparer.OrdinalIgnoreCase)
             .ToList();
-        if (rankedAll.Count > ranked.Count)
+        var qualified = measured.Where(m => m.Coverage.Percent >= minimum).ToList();
+        // Those with a share that could be worked out come first, closest first; the others follow.
+        var below = measured.Where(m => m.Coverage.Percent < minimum).OrderByDescending(m => m.Coverage.Measurable).ToList();
+        var ranked = qualified.Take(request.MaxResults).Select(m => m.Ranked).ToList();
+        if (below.Count > 0)
         {
-            notes.Add($"{rankedAll.Count - ranked.Count} posting(s) in your target countries were skipped because less than {MinimumSkillMatchPercent}% of the skills they ask for are among your verified skills.");
+            // Nothing is dropped without a word: how many, why, how many of them could not be measured at all, and where to change it.
+            // Without a verified skill nothing can be measured, which the note above already says.
+            var unmeasured = request.Skills.Count == 0 ? 0 : below.Count(m => !m.Coverage.Measurable);
+            notes.Add($"{below.Count} posting(s) in scope were not imported because less than {minimum}% of the skills they name are among your verified skills."
+                + (unmeasured > 0 ? $" {unmeasured} of them name{(unmeasured == 1 ? "s" : "")} fewer than {MinimumRequiredSkillsDetected} skills that this app knows, so no share could be worked out." : "")
+                + " The closest are listed with this result. Change the minimum skill match in Settings to import such postings.");
+        }
+
+        if (qualified.Count > ranked.Count)
+        {
+            notes.Add($"{qualified.Count - ranked.Count} more posting(s) matched and were not imported because this run was limited to {request.MaxResults}.");
         }
 
         var existing = await jobs.ListAsync(cancellationToken);
@@ -193,7 +213,9 @@ public sealed class JobDiscoveryService(
 
         if (ranked.Count == 0)
         {
-            notes.Add($"No jobs were found for the selected countries ({string.Join(", ", request.TargetRegions)}) with the current skill, role, and sponsorship filters.");
+            notes.Add(request.TargetRegions.Count == 0
+                ? "No jobs were found with the current skill, role, and sponsorship filters."
+                : $"No jobs were found for the countries searched ({Listed(request.TargetRegions)}) with the current skill, role, and sponsorship filters.");
         }
 
         return new JobDiscoveryResult(
@@ -203,22 +225,38 @@ public sealed class JobDiscoveryService(
             skipped,
             sources.Select(s => s.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList(),
             notes,
-            mode);
+            mode)
+        {
+            MinimumSkillCoveragePercent = minimum,
+            BelowSkillThreshold = below.Count,
+            Borderline = below.Take(JobDiscoveryResult.MaxBorderline)
+                .Select(m => new BorderlinePosting(m.Ranked.Posting.Title, m.Ranked.Posting.Company, m.Ranked.Posting.Location, m.Ranked.Posting.Source, m.Ranked.Posting.Url,
+                    m.Coverage.Measurable ? m.Coverage.Percent : null))
+                .ToList()
+        };
     }
+
+    private static string Listed(IReadOnlyList<string> values) =>
+        values.Count <= 6 ? string.Join(", ", values) : $"{string.Join(", ", values.Take(6))} and {values.Count - 6} more";
 
     /// <summary>A fetched posting together with what it says about sponsorship.</summary>
     private sealed record ReadPosting(DiscoveredJobPosting Posting, SponsorshipEvidence Sponsorship);
 
-    private static JobDiscoveryRequest BuildRequest(CandidateProfile? profile, IReadOnlyList<CandidateFact> facts, JobSearchPreferences preferences, int maxResults)
+    private static JobDiscoveryRequest BuildRequest(CandidateProfile? profile, IReadOnlyList<CandidateFact> facts, JobSearchPreferences preferences, EffectiveJobSearchPreferences effective, int maxResults)
     {
         var skills = facts.Where(f => f.FactType == "SKILL").Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var factPreferences = facts.Where(f => f.FactType == "PREFERENCE").Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var preferredRoles = preferences.PreferredRoles.Count > 0 ? preferences.PreferredRoles : profile is null || string.IsNullOrWhiteSpace(profile.CurrentRole) ? [] : [profile.CurrentRole];
-        var countries = preferences.PreferredCountries.Count > 0 ? preferences.PreferredCountries : DefaultCountries;
+        // With no role family, saved or starting, the current role of the profile is the only role there is.
+        var roleNames = effective.RoleFamilies.Count > 0 ? effective.RoleFamilies.Select(family => family.Name).ToList()
+            : profile is null || string.IsNullOrWhiteSpace(profile.CurrentRole) ? [] : [profile.CurrentRole];
+        // A title is compared with the name and with every alias of each family.
+        var roleTerms = effective.RoleFamilies.Count > 0
+            ? effective.RoleFamilies.SelectMany(family => family.Terms()).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+            : roleNames;
         var mergedPreferences = factPreferences
-            .Concat(preferredRoles)
+            .Concat(roleNames)
             .Concat(string.IsNullOrWhiteSpace(preferences.WorkAuthorization) ? [] : [preferences.WorkAuthorization])
-            .Concat(string.IsNullOrWhiteSpace(preferences.WorkMode) ? [] : [preferences.WorkMode])
+            .Concat(effective.WorkModes)
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
@@ -226,12 +264,14 @@ public sealed class JobDiscoveryService(
             profile?.CurrentRole,
             skills,
             mergedPreferences,
-            preferredRoles,
-            countries,
-            preferences.WorkMode,
+            roleTerms,
+            effective.Countries,
+            effective.WorkModes,
             preferences.EffectiveLinkedInProfileUrl,
             preferences.SponsorshipMode,
-            Math.Clamp(maxResults, 1, 50));
+            Math.Clamp(maxResults, 1, 50),
+            effective.PriorityCountries,
+            effective.MinimumSkillCoveragePercent);
     }
 
     private static RankedDiscoveredJob Rank(ReadPosting read, JobDiscoveryRequest request)
@@ -239,17 +279,23 @@ public sealed class JobDiscoveryService(
         var posting = read.Posting;
         var haystack = $"{posting.Title}\n{posting.Description}\n{posting.Tags.Count switch { > 0 => string.Join(' ', posting.Tags), _ => string.Empty }}";
         var matchedSkills = request.Skills.Where(skill => ContainsPhrase(haystack, skill)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var roleScore = Math.Max(RoleScore(posting.Title, request.CurrentRole), PreferredRoleScore(posting.Title, request.PreferredRoles));
+        var role = BestRole(posting.Title, request.CurrentRole, request.PreferredRoles);
         var locationScore = CountryScore(posting, request.TargetRegions);
-        var workModeScore = WorkModeScore(posting, request.WorkMode);
+        var priorityCountry = PriorityCountry(posting, request.PriorityRegions);
+        var workMode = MatchedWorkMode(posting, request.WorkModes);
         var sponsorshipScore = SponsorshipScore(read.Sponsorship.Status, request.SponsorshipMode);
-        var score = Math.Min(100, matchedSkills.Count * 12 + roleScore + PreferenceScore(posting, request.Preferences) + sponsorshipScore + locationScore + workModeScore);
+        var score = Math.Min(100, matchedSkills.Count * 12 + role.Score + PreferenceScore(posting, request.Preferences) + sponsorshipScore + locationScore
+            + (priorityCountry is null ? 0 : PriorityCountryPoints) + (workMode is null ? 0 : WorkModePoints));
+        var coverage = MeasureSkillCoverage(posting, request.Skills);
         var reasons = new List<string>();
-        reasons.Add($"Skill match: {SkillCoveragePercent(posting, request.Skills)}% of the posting's required skills are on your resume");
+        reasons.Add(coverage.Measurable
+            ? $"Skill match: {coverage.Matched} of the {coverage.Asked} skills the posting names are among your verified skills ({coverage.Percent}%)"
+            : $"Skill match could not be worked out: the posting names fewer than {MinimumRequiredSkillsDetected} skills that this app knows");
         if (matchedSkills.Count > 0) reasons.Add($"Matched skills: {string.Join(", ", matchedSkills.Take(6))}");
-        if (roleScore > 0) reasons.Add($"Role alignment with {string.Join(" / ", request.PreferredRoles.DefaultIfEmpty(request.CurrentRole ?? "current role"))}");
-        if (locationScore > 0) reasons.Add($"Country matches {string.Join(", ", request.TargetRegions.Take(3))}{(request.TargetRegions.Count > 3 ? "..." : string.Empty)}");
-        if (workModeScore > 0 && !string.IsNullOrWhiteSpace(request.WorkMode)) reasons.Add($"Matches preferred work mode ({request.WorkMode})");
+        if (role.Score > 0) reasons.Add($"The title is close to \"{role.Term}\"");
+        if (locationScore > 0 && request.TargetRegions.Count > 0) reasons.Add("In one of your target countries");
+        if (priorityCountry is not null) reasons.Add($"In a priority country ({priorityCountry})");
+        if (workMode is not null) reasons.Add($"Names a work mode you accept ({workMode})");
         if (sponsorshipScore > 0) reasons.Add(read.Sponsorship.Status == SponsorshipStatus.EXPLICITLY_AVAILABLE
             ? "The posting says that visa sponsorship is available."
             : "The posting says that visa sponsorship is possible or considered.");
@@ -271,10 +317,17 @@ public sealed class JobDiscoveryService(
         };
     }
 
-    private static int PreferredRoleScore(string title, IReadOnlyList<string> preferredRoles)
+    /// <summary>The role, among the current one and every name and alias of the role families, that the title is closest to.</summary>
+    private static (int Score, string? Term) BestRole(string title, string? currentRole, IReadOnlyList<string> roleTerms)
     {
-        var scores = preferredRoles.Select(role => RoleScore(title, role)).ToList();
-        return scores.Count == 0 ? 0 : scores.Max();
+        var best = (Score: 0, Term: (string?)null);
+        foreach (var term in roleTerms.Concat(string.IsNullOrWhiteSpace(currentRole) ? [] : [currentRole]))
+        {
+            var score = RoleScore(title, term);
+            if (score > best.Score) best = (score, term);
+        }
+
+        return best;
     }
 
     private static int PreferenceScore(DiscoveredJobPosting posting, IReadOnlyList<string> preferences)
@@ -287,11 +340,27 @@ public sealed class JobDiscoveryService(
     private static int CountryScore(DiscoveredJobPosting posting, IReadOnlyList<string> countries) =>
         IsInTargetCountries(posting.Location, posting.Description, countries) ? 10 : 0;
 
-    private static int WorkModeScore(DiscoveredJobPosting posting, string? workMode)
+    private const int PriorityCountryPoints = 5;
+    private const int WorkModePoints = 8;
+
+    /// <summary>The first priority country the posting is in, or null.</summary>
+    private static string? PriorityCountry(DiscoveredJobPosting posting, IReadOnlyList<string> priorityCountries) =>
+        priorityCountries.FirstOrDefault(country => IsInTargetCountries(posting.Location, posting.Description, [country]));
+
+    // How postings write each work mode.
+    private static readonly Dictionary<string, string[]> WorkModeWords = new(StringComparer.OrdinalIgnoreCase)
     {
-        if (string.IsNullOrWhiteSpace(workMode)) return 0;
+        ["Remote"] = ["remote"],
+        ["Hybrid"] = ["hybrid"],
+        ["Onsite"] = ["onsite", "on-site", "on site", "in-office", "in office"]
+    };
+
+    /// <summary>The first of the accepted work modes that the posting names, or null.</summary>
+    private static string? MatchedWorkMode(DiscoveredJobPosting posting, IReadOnlyList<string> workModes)
+    {
+        if (workModes.Count == 0) return null;
         var haystack = $"{posting.Title}\n{posting.Description}\n{posting.Location}";
-        return ContainsPhrase(haystack, workMode) ? 8 : 0;
+        return workModes.FirstOrDefault(mode => (WorkModeWords.TryGetValue(mode, out var words) ? words : [mode]).Any(word => ContainsPhrase(haystack, word)));
     }
 
     /// <summary>What a posting says about sponsorship adds to its rank only while the user's setting considers it.</summary>
@@ -326,7 +395,8 @@ public sealed class JobDiscoveryService(
     public async Task<SkillDemandReport> SkillDemandAsync(CancellationToken cancellationToken)
     {
         var saved = await preferences.GetAsync(cancellationToken);
-        var countries = saved.PreferredCountries.Count > 0 ? saved.PreferredCountries : DefaultCountries;
+        var effective = EffectiveJobSearchPreferences.From(saved, starting);
+        var countries = effective.Countries;
         var mode = saved.SponsorshipMode;
         var resumeSkills = (await facts.ListVerifiedAsync(cancellationToken))
             .Where(f => f.FactType == "SKILL").Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -355,12 +425,15 @@ public sealed class JobDiscoveryService(
 
         return new SkillDemandReport(
             eligible.Count,
-            perJob.Count(r => r.Coverage >= MinimumSkillMatchPercent),
+            perJob.Count(r => r.Coverage >= effective.MinimumSkillCoveragePercent),
             resumeSkills,
             Rank(perJob),
             perJob.GroupBy(r => r.Country).OrderByDescending(g => g.Count())
                 .Select(g => new CountrySkillDemand(g.Key, g.Count(), Rank(g.ToList()).Take(10).ToList())).ToList(),
-            mode);
+            mode)
+        {
+            MinimumSkillCoveragePercent = effective.MinimumSkillCoveragePercent
+        };
     }
 
     private static bool SamePosting(Job job, DiscoveredJobPosting posting)
@@ -385,10 +458,20 @@ public sealed class JobDiscoveryService(
         !string.IsNullOrWhiteSpace(phrase)
         && Regex.IsMatch(text, $@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(phrase.Trim())}(?![\p{{L}}\p{{N}}+#])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    /// <summary>
+    /// How many of the skills a posting names are among the verified skills. Not measurable when there is no verified
+    /// skill, or when the posting names fewer than <see cref="MinimumRequiredSkillsDetected"/> skills that the
+    /// application knows; the share is then 0, and the caller can say why.
+    /// </summary>
+    public readonly record struct SkillCoverage(int Percent, int Asked, int Matched, bool Measurable);
+
     /// <summary>Share (0-100) of the technical skills a posting asks for that also appear among the candidate's verified resume skills.</summary>
-    public static int SkillCoveragePercent(DiscoveredJobPosting posting, IReadOnlyList<string> candidateSkills)
+    public static int SkillCoveragePercent(DiscoveredJobPosting posting, IReadOnlyList<string> candidateSkills) =>
+        MeasureSkillCoverage(posting, candidateSkills).Percent;
+
+    public static SkillCoverage MeasureSkillCoverage(DiscoveredJobPosting posting, IReadOnlyList<string> candidateSkills)
     {
-        if (candidateSkills.Count == 0) return 0;
+        if (candidateSkills.Count == 0) return new SkillCoverage(0, 0, 0, false);
         var haystack = $"{posting.Title}\n{posting.Description}\n{string.Join(' ', posting.Tags)}";
         var required = TechVocabulary
             .Concat(candidateSkills)
@@ -399,12 +482,12 @@ public sealed class JobDiscoveryService(
         required = required
             .Where(term => !required.Any(other => other.Length > term.Length && other.Contains(term, StringComparison.OrdinalIgnoreCase) && !candidateSkills.Contains(term, StringComparer.OrdinalIgnoreCase)))
             .ToList();
-        if (required.Count < MinimumRequiredSkillsDetected) return 0;
+        if (required.Count < MinimumRequiredSkillsDetected) return new SkillCoverage(0, required.Count, 0, false);
         var matched = required.Count(term => candidateSkills.Any(skill =>
             string.Equals(skill, term, StringComparison.OrdinalIgnoreCase)
             || skill.Contains(term, StringComparison.OrdinalIgnoreCase)
             || term.Contains(skill, StringComparison.OrdinalIgnoreCase)));
-        return (int)Math.Round(matched * 100.0 / required.Count);
+        return new SkillCoverage((int)Math.Round(matched * 100.0 / required.Count), required.Count, matched, true);
     }
 
     private static HashSet<string> Tokenize(string value) =>

@@ -1,0 +1,325 @@
+import { Component, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { ButtonModule } from 'primeng/button';
+import { InputTextModule } from 'primeng/inputtext';
+import { MultiSelectModule } from 'primeng/multiselect';
+import { SelectModule } from 'primeng/select';
+import { TextareaModule } from 'primeng/textarea';
+import { TooltipModule } from 'primeng/tooltip';
+import { ApiService } from '../../core/api.service';
+import { describeError } from '../../core/auth.interceptor';
+import { JobSearchPreferences, RoleFamily, SponsorshipMode, WorkMode } from '../../core/models';
+import { LoadingSkeletonComponent } from '../../shared/loading-skeleton.component';
+import { NotifyService } from '../../shared/notify.service';
+import { SPONSORSHIP_MODES, describeSponsorshipMode } from '../jobs/sponsorship';
+
+/** One role in the editor. The aliases are typed into one field and separated when the form is saved. */
+interface RoleRow { id: number; name: string; aliasesText: string; }
+
+/** The aliases typed into one field, separated at commas, semicolons and line breaks, without blanks and repeats. */
+export function splitAliases(text: string): string[] {
+  const seen = new Set<string>();
+  const aliases: string[] = [];
+  for (const part of text.split(/[,;\n]/)) {
+    const alias = part.trim();
+    if (!alias || seen.has(alias.toLowerCase())) continue;
+    seen.add(alias.toLowerCase());
+    aliases.push(alias);
+  }
+  return aliases;
+}
+
+/** A list in a sentence: every value while there are few, otherwise the first ones and how many more. */
+export function listed(values: string[], max = 6): string {
+  return values.length <= max ? values.join(', ') : `${values.slice(0, max).join(', ')} and ${values.length - max} more`;
+}
+
+/**
+ * The job search preferences: roles with their aliases, target and priority countries, work modes, the minimum skill
+ * match and the sponsorship setting. Each role is its own row, so a list of roles is never joined into one text and
+ * taken apart again. Where the user has saved nothing, the form says which starting values of the app's
+ * configuration a search uses instead.
+ */
+@Component({
+  selector: 'app-job-search-preferences',
+  standalone: true,
+  imports: [ButtonModule, InputTextModule, TextareaModule, SelectModule, MultiSelectModule, TooltipModule, FormsModule, LoadingSkeletonComponent],
+  template: `
+    @if (preferences(); as p) {
+      <section class="card" data-testid="job-search-preferences">
+        <div class="card-title"><span class="material-symbols-rounded">travel_explore</span>Job search preferences</div>
+        <p class="muted small intro">What job discovery looks for and how it orders what it finds. Your verified skills decide the match; these settings decide where to look and for which roles.</p>
+        <form class="stack" (ngSubmit)="save()">
+          <div class="field" role="group" aria-labelledby="roles-heading">
+            <span class="field-label" id="roles-heading">Roles</span>
+            <span class="field-hint">A role, and the other words postings use for it. A posting ranks higher when its title is close to a role or to one of its aliases.</span>
+            @for (role of roles(); track role.id; let i = $index) {
+              <div class="role" data-testid="role-row">
+                <div class="field">
+                  <label class="field-label" [for]="'role-name-' + role.id">Role</label>
+                  <input pInputText [id]="'role-name-' + role.id" [name]="'roleName' + role.id" [(ngModel)]="role.name" maxlength="80" placeholder="e.g. Backend Engineer" autocomplete="off" [attr.aria-invalid]="nameless(role) ? 'true' : null" />
+                </div>
+                <div class="field">
+                  <label class="field-label" [for]="'role-aliases-' + role.id">Also called</label>
+                  <input pInputText [id]="'role-aliases-' + role.id" [name]="'roleAliases' + role.id" [(ngModel)]="role.aliasesText" placeholder="e.g. Backend Developer, API Engineer" autocomplete="off" />
+                </div>
+                <button pButton text rounded severity="secondary" data-icon type="button" pTooltip="Remove this role" [attr.aria-label]="'Remove role ' + (role.name.trim() || i + 1)" (click)="removeRole(role.id)"><span class="material-symbols-rounded">delete</span></button>
+                @if (nameless(role)) { <small class="field-error" role="alert" data-testid="role-error">Give this role a name, or remove the row.</small> }
+              </div>
+            }
+            <div class="row">
+              <button pButton outlined type="button" data-testid="add-role" (click)="addRole()"><span class="material-symbols-rounded">add</span>Add a role</button>
+              @if (roles().length) { <span class="field-hint">Separate aliases with commas.</span> }
+            </div>
+            @if (!hasNamedRole()) {
+              @if (p.defaults.roleFamilies.length) {
+                <div class="alert info compact" data-testid="starting-roles">
+                  <span class="material-symbols-rounded">info</span>
+                  <span class="grow">You have no role of your own here. Until you save one, discovery uses the starting values from the app's configuration: <b>{{ names(p.defaults.roleFamilies) }}</b>.</span>
+                  <button pButton text type="button" data-testid="copy-starting-roles" (click)="copyStartingRoles()">Copy them into my list</button>
+                </div>
+              } @else {
+                <span class="field-hint" data-testid="no-roles">No role is saved, so postings are ranked by your verified skills and the current role of your profile.</span>
+              }
+            }
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="preferred-countries">Target countries</label>
+            <p-multiselect inputId="preferred-countries" name="preferredCountries" [ngModel]="form.preferredCountries" (ngModelChange)="setCountries($event)" [options]="countryOptions()" display="chip" placeholder="Choose countries" appendTo="body" />
+            <small class="field-hint" data-testid="countries-hint">
+              @if (form.preferredCountries.length) { Discovery looks in these countries only. }
+              @else if (p.defaults.countries.length) { None chosen. Until you choose, discovery looks in the starting values from the app's configuration: {{ list(p.defaults.countries) }}. }
+              @else { None chosen, so postings from every country are considered. }
+            </small>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="priority-countries">Priority countries</label>
+            <p-multiselect inputId="priority-countries" name="priorityCountries" [(ngModel)]="form.priorityCountries" [options]="searchedCountries()" display="chip" placeholder="No priority" appendTo="body" />
+            <small class="field-hint" data-testid="priority-hint">
+              A posting in a priority country ranks before the same posting elsewhere.
+              @if (!form.priorityCountries.length && !form.preferredCountries.length && p.defaults.priorityCountries.length) { None chosen, so the starting priorities apply: {{ list(p.defaults.priorityCountries) }}. }
+            </small>
+          </div>
+
+          <div class="field" role="group" aria-labelledby="work-modes-heading">
+            <span class="field-label" id="work-modes-heading">Work modes you accept</span>
+            <div class="row modes">
+              @for (mode of workModeOptions; track mode.value) {
+                <label class="check"><input type="checkbox" [name]="'workMode' + mode.value" [checked]="form.workModes.includes(mode.value)" (change)="toggleWorkMode(mode.value, $event)" />{{ mode.label }}</label>
+              }
+            </div>
+            <span class="field-hint">A posting that names a mode you accept ranks higher. None ticked means no preference.</span>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="f-minimumSkillMatch">Minimum skill match (%)</label>
+            <input class="percent" id="f-minimumSkillMatch" pInputText type="number" inputmode="numeric" min="0" max="100" step="1" name="minimumSkillCoveragePercent" [(ngModel)]="form.minimumSkillCoveragePercent" aria-describedby="minimum-hint" [attr.aria-invalid]="minimumInvalid() ? 'true' : null" />
+            @if (minimumInvalid()) { <small class="field-error" role="alert" data-testid="minimum-error">Enter a whole number from 0 to 100.</small> }
+            <small class="field-hint" id="minimum-hint" data-testid="minimum-hint">
+              Discovery imports a posting when at least this share of the skills it names are among your verified skills. Postings below it are counted and the closest are shown, so none is left out without a word. 0 imports every posting in scope.
+              @if (p.effective.minimumSkillCoverageIsDefault) { {{ p.defaults.minimumSkillCoveragePercent }} is the starting value from the app's configuration; it becomes yours when you save. }
+            </small>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="sponsorship-mode">Visa sponsorship</label>
+            <p-select inputId="sponsorship-mode" name="sponsorshipMode" [(ngModel)]="form.sponsorshipMode" [options]="sponsorshipModeOptions" optionLabel="label" optionValue="value" appendTo="body" />
+            <small class="field-hint" data-testid="sponsorship-mode-hint">{{ sponsorshipModeMeaning() }} The setting decides which postings discovery imports and which jobs the Jobs list shows first; no job is hidden for good. What a posting says about sponsorship never says whether you would be granted a visa.</small>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="f-linkedInProfileUrl">LinkedIn profile URL</label>
+            <input id="f-linkedInProfileUrl" pInputText name="linkedInProfileUrl" [(ngModel)]="form.linkedInProfileUrl" placeholder="https://www.linkedin.com/in/..." />
+            <small class="field-hint">A URL you enter here always takes priority. A LinkedIn URL written in your resume is used only after you accept it in the resume import review.</small>
+          </div>
+
+          <div class="alert info compact">
+            <span class="material-symbols-rounded">person_search</span>
+            <span>
+              Effective LinkedIn URL: <span class="mono">{{ p.effectiveLinkedInProfileUrl || 'not available yet' }}</span>
+              @if (p.resumeLinkedInProfileUrl) {
+                <span class="small"> · From your resume: <span class="mono">{{ p.resumeLinkedInProfileUrl }}</span></span>
+              }
+            </span>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="f-salaryExpectation">Salary expectation</label>
+            <input id="f-salaryExpectation" pInputText name="salaryExpectation" [(ngModel)]="form.salaryExpectation" placeholder="e.g. €85,000 or £75,000" />
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="f-workAuthorization">Work authorization</label>
+            <textarea id="f-workAuthorization" pTextarea name="workAuthorization" [(ngModel)]="form.workAuthorization" rows="2" placeholder="e.g. Requires visa sponsorship / Eligible to work across the EU"></textarea>
+          </div>
+
+          @if (error()) { <div class="alert error" role="alert" data-testid="preferences-error"><span class="material-symbols-rounded">error</span><span>{{ error() }}</span></div> }
+
+          <div class="row between">
+            <span class="muted small">These values are saved locally in the app data directory.</span>
+            <button pButton type="submit" [disabled]="busy()">Save job preferences</button>
+          </div>
+        </form>
+      </section>
+    } @else if (error()) {
+      <section class="card" data-testid="job-search-preferences">
+        <div class="card-title"><span class="material-symbols-rounded">travel_explore</span>Job search preferences</div>
+        <div class="alert error" role="alert" data-testid="preferences-error"><span class="material-symbols-rounded">error</span><span class="grow">{{ error() }}</span><button pButton text type="button" (click)="reload()">Try again</button></div>
+      </section>
+    } @else {
+      <app-loading-skeleton variant="form" [rows]="5" label="Loading job search preferences" />
+    }
+  `,
+  styles: [`
+    .intro { margin-bottom: 1rem; }
+    .role { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; gap: .35rem .75rem; align-items: end; }
+    .role .field-error { grid-column: 1 / -1; }
+    .field-error { font-size: .75rem; color: var(--ajh-danger); }
+    .row > .field-hint { font-size: .75rem; color: var(--ajh-muted); }
+    .percent { max-width: 8rem; }
+    .modes { gap: .5rem 1.5rem; }
+    .check { display: inline-flex; align-items: center; gap: .45rem; min-height: 2rem; cursor: pointer; }
+    .alert.compact { padding: .7rem .85rem; align-items: center; flex-wrap: wrap; }
+    @media (max-width: 720px) {
+      .role { grid-template-columns: minmax(0, 1fr) auto; }
+      .role > .field { grid-column: 1; }
+      .role > button { grid-column: 2; grid-row: 1; }
+    }
+  `]
+})
+export class JobSearchPreferencesComponent {
+  private readonly api = inject(ApiService);
+  private readonly notify = inject(NotifyService);
+
+  /** What the API returned last: what is saved, the starting values and what a search uses. */
+  readonly preferences = signal<JobSearchPreferences | null>(null);
+  readonly roles = signal<RoleRow[]>([]);
+  readonly busy = signal(false);
+  readonly error = signal('');
+
+  form = {
+    preferredCountries: [] as string[], priorityCountries: [] as string[], workModes: [] as WorkMode[],
+    minimumSkillCoveragePercent: null as number | null, sponsorshipMode: 'RELAXED' as SponsorshipMode,
+    linkedInProfileUrl: '', salaryExpectation: '', workAuthorization: ''
+  };
+
+  readonly sponsorshipModeOptions = SPONSORSHIP_MODES.map(mode => ({ label: mode.label, value: mode.value }));
+  readonly workModeOptions: { label: string; value: WorkMode }[] = [
+    { label: 'Remote', value: 'Remote' }, { label: 'Hybrid', value: 'Hybrid' }, { label: 'On-site', value: 'Onsite' }
+  ];
+  /** The countries offered by name. A country that is saved or is a starting value is offered as well. */
+  private readonly knownCountries = [
+    'United Kingdom', 'Germany', 'Netherlands', 'Ireland', 'France', 'Belgium', 'Luxembourg', 'Switzerland',
+    'Sweden', 'Norway', 'Denmark', 'Finland', 'Iceland', 'Austria', 'Spain', 'Portugal', 'Italy', 'Malta', 'Greece', 'Cyprus', 'Poland', 'Slovakia', 'Bulgaria', 'Croatia', 'Slovenia', 'Serbia', 'Estonia', 'Latvia', 'Lithuania',
+    'Czech Republic', 'Hungary', 'Romania', 'Other European Countries', 'Singapore', 'United Arab Emirates'
+  ];
+  private nextRoleId = 1;
+
+  constructor() { void this.reload(); }
+
+  /** Reads the preferences again and replaces what is in the form. */
+  async reload(): Promise<void> {
+    this.error.set('');
+    try { this.show(await this.api.jobSearchPreferences()); }
+    catch (e) { this.error.set(describeError(e) || 'The job search preferences could not be loaded.'); }
+  }
+
+  sponsorshipModeMeaning(): string { return describeSponsorshipMode(this.form.sponsorshipMode); }
+  names(families: RoleFamily[]): string { return listed(families.map(family => family.name)); }
+  list(values: string[]): string { return listed(values); }
+
+  /** Whether the form holds a role of the user's own. Without one, the starting roles are what a search uses. */
+  hasNamedRole(): boolean { return this.roles().some(role => !!role.name.trim()); }
+
+  /** A row with aliases and no name cannot be saved, and is not dropped without a word either. */
+  nameless(role: RoleRow): boolean { return !role.name.trim() && splitAliases(role.aliasesText).length > 0; }
+
+  minimumInvalid(): boolean {
+    const value = this.form.minimumSkillCoveragePercent;
+    return value === null || value === undefined || !Number.isInteger(Number(value)) || Number(value) < 0 || Number(value) > 100;
+  }
+
+  /** The countries to choose from. Set when the preferences arrive, so that the list is one list and not a new one at every look. */
+  readonly countryOptions = signal<string[]>(this.knownCountries);
+
+  /** The countries a search covers: the chosen ones, or the starting ones while none is chosen. A priority is one of them. */
+  searchedCountries(): string[] {
+    return this.form.preferredCountries.length ? this.form.preferredCountries : this.preferences()?.defaults.countries ?? [];
+  }
+
+  setCountries(countries: string[] | null): void {
+    this.form.preferredCountries = countries ?? [];
+    // A priority whose country is no longer searched goes with the country.
+    const searched = this.searchedCountries();
+    this.form.priorityCountries = this.form.priorityCountries.filter(country => searched.includes(country));
+  }
+
+  toggleWorkMode(mode: WorkMode, event: Event): void {
+    const chosen = (event.target as HTMLInputElement).checked;
+    this.form.workModes = this.workModeOptions.map(option => option.value)
+      .filter(value => value === mode ? chosen : this.form.workModes.includes(value));
+  }
+
+  addRole(): void { this.roles.update(rows => [...rows, this.row('', '')]); }
+  removeRole(id: number): void { this.roles.update(rows => rows.filter(row => row.id !== id)); }
+
+  /** Puts the starting roles into the form as the user's own, to be changed and saved. Nothing is saved by this. */
+  copyStartingRoles(): void {
+    const starting = this.preferences()?.defaults.roleFamilies ?? [];
+    this.roles.set(starting.map(family => this.row(family.name, family.aliases.join(', '))));
+  }
+
+  async save(): Promise<void> {
+    const nameless = this.roles().some(role => this.nameless(role));
+    if (nameless || this.minimumInvalid()) {
+      this.error.set(['Nothing was saved.', nameless ? 'A role with aliases needs a name.' : '', this.minimumInvalid() ? 'The minimum skill match is a whole number from 0 to 100.' : ''].filter(Boolean).join(' '));
+      return;
+    }
+
+    this.busy.set(true);
+    this.error.set('');
+    try {
+      const saved = await this.api.updateJobSearchPreferences({
+        preferredCountries: this.form.preferredCountries,
+        priorityCountries: this.form.priorityCountries,
+        // One role per row: a row is never joined with another, so two roles stay two roles however often the form is saved.
+        roleFamilies: this.roles().filter(role => role.name.trim()).map(role => ({ name: role.name.trim(), aliases: splitAliases(role.aliasesText) })),
+        workModes: this.form.workModes,
+        minimumSkillCoveragePercent: Number(this.form.minimumSkillCoveragePercent),
+        sponsorshipMode: this.form.sponsorshipMode,
+        // Only the URL the user entered belongs here; saving the form must not turn a resume's URL into theirs.
+        linkedInProfileUrl: this.form.linkedInProfileUrl.trim() || null,
+        salaryExpectation: this.form.salaryExpectation.trim() || null,
+        workAuthorization: this.form.workAuthorization.trim() || null
+      });
+      this.show(saved);
+      this.notify.success('Job search preferences saved.');
+    } catch (e) {
+      this.error.set(describeError(e) || 'The job search preferences could not be saved.');
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  private show(p: JobSearchPreferences): void {
+    this.preferences.set(p);
+    const extra = [...p.defaults.countries, ...p.preferredCountries];
+    this.countryOptions.set([...this.knownCountries, ...extra.filter((country, index) => !this.knownCountries.includes(country) && extra.indexOf(country) === index)]);
+    this.roles.set(p.roleFamilies.map(family => this.row(family.name, family.aliases.join(', '))));
+    this.form = {
+      preferredCountries: [...p.preferredCountries],
+      priorityCountries: [...p.priorityCountries],
+      workModes: [...p.workModes],
+      // The number a search uses now: the user's own, or the starting value while none is saved.
+      minimumSkillCoveragePercent: p.minimumSkillCoveragePercent ?? p.effective.minimumSkillCoveragePercent,
+      sponsorshipMode: p.sponsorshipMode ?? 'RELAXED',
+      linkedInProfileUrl: p.linkedInProfileUrl ?? '',
+      salaryExpectation: p.salaryExpectation ?? '',
+      workAuthorization: p.workAuthorization ?? ''
+    };
+  }
+
+  private row(name: string, aliasesText: string): RoleRow { return { id: this.nextRoleId++, name, aliasesText }; }
+}
