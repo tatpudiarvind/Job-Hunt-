@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using ArvindJobHunter.Domain.Entities;
 
 namespace ArvindJobHunter.Domain.Tests;
@@ -434,6 +436,52 @@ public sealed class LocationNormalizerTests
     public void ACountry_IsFoundByItsCodeItsNameAndItsOtherNames(string value, string code)
     {
         Assert.Equal(code, CountryCatalogue.Find(value)?.Code);
+    }
+
+    [Theory]
+    // The catalogue has these places with their accents only. They are found without them, in capitals, and with the
+    // cedilla that Romanian text often has in place of the comma below. The verification of Phase 2 found that
+    // "Espana" was not Spain where .NET runs without the language support of the system: the accents were taken away
+    // by string.Normalize, which does nothing there.
+    [InlineData("Eire", "IE")]
+    [InlineData("Liege", "BE")]
+    [InlineData("Malmo", "SE")]
+    [InlineData("Linkoping", "SE")]
+    [InlineData("Kobenhavn", "DK")]
+    [InlineData("Arhus", "DK")]
+    [InlineData("Osterreich", "AT")]
+    [InlineData("Malaga", "ES")]
+    [InlineData("Bucuresti", "RO")]
+    [InlineData("ŁÓDŹ", "PL")]
+    [InlineData("Bucureşti", "RO")]
+    [InlineData("Iaşi", "RO")]
+    public void APlace_IsFoundWithOrWithoutItsAccents(string location, string code)
+    {
+        Assert.Equal(code, Codes(LocationNormalizer.Normalize(location)));
+    }
+
+    [Fact]
+    public void TheLettersReadWithoutTheirAccents_AreTheOnesUnicodeDecomposes_AndEachKeepsItsPlace()
+    {
+        // Letters with a stroke, a bar or a middle dot, and the dotless i, have no decomposition. They are read as the plain letter.
+        const string noDecomposition = "ÐðØøĐđĦħıĿŀŁłŦŧ";
+        // Where this computer can decompose a letter, the table gives the letter it decomposes into. In
+        // globalization-invariant mode it cannot, and the table is what reads the text: that is what it is for.
+        var decomposes = "\u00E9".Normalize(NormalizationForm.FormD) == "e\u0301";
+        for (var ch = '\u00C0'; ch <= '\u024F'; ch++)
+        {
+            var folded = LocationText.Fold(ch.ToString());
+            Assert.Equal(1, folded.Length);
+            if (!decomposes || noDecomposition.Contains(ch)) continue;
+            var parts = ch.ToString().Normalize(NormalizationForm.FormD);
+            var accented = parts.Length > 1 && char.IsAsciiLetter(parts[0]) && parts[1..].All(mark => CharUnicodeInfo.GetUnicodeCategory(mark) == UnicodeCategory.NonSpacingMark);
+            Assert.True((accented ? parts[0] : ch) == folded[0], $"U+{(int)ch:X4} {ch} is read as {folded}.");
+        }
+
+        Assert.Equal("DdOoDdHhiLlLlTt", LocationText.Fold(noDecomposition));
+        // A letter that stands for two keeps its place: a text keeps its length.
+        Assert.Equal("ßæÆœŒþÞ", LocationText.Fold("ßæÆœŒþÞ"));
+        Assert.Equal("Lodz, Bucuresti, Iasi, Plzen, Malmo", LocationText.Fold("Łódź, București, Iaşi, Plzeň, Malmö"));
     }
 
     [Theory]

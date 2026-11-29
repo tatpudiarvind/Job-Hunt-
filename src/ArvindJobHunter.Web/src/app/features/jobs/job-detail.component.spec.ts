@@ -383,6 +383,16 @@ describe('JobDetailComponent', () => {
     });
   });
 
+  it('says after a new country that the fit score was worked out before it', async () => {
+    api['setJobCountry'] = vi.fn().mockResolvedValue(job);
+    await open(demo);
+
+    await fixture.componentInstance.setCountry('DE');
+
+    expect(api['setJobCountry']).toHaveBeenCalledWith('job-1', 'DE');
+    expect(notify.info).toHaveBeenCalledWith('The country is saved. The fit score was worked out before this change: choose \u201cUpdate score\u201d to have it count.');
+  });
+
   // Phase 2, step 2.6: a job that a search found knows when its posting was published and whether its source still lists it.
   describe('the posting at its source', () => {
     const words = (testId: string) => page.querySelector(`[data-testid="${testId}"]`)?.textContent?.replace(/\s+/g, ' ').trim() ?? null;

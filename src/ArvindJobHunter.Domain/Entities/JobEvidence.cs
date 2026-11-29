@@ -76,8 +76,11 @@ public sealed record SponsorshipEvidence(
     public const int MaxSnippetLength = 300;
     public const int MaxNoteLength = 300;
 
-    /// <summary>True when the posting, or the user, says that sponsorship is not available.</summary>
-    public bool SaysNotAvailable => Status is SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE or SponsorshipStatus.EXCLUDED;
+    /// <summary>
+    /// True when the posting, or the user, says that sponsorship is not available. A method, so that it is not written
+    /// to the data file: it follows from the status.
+    /// </summary>
+    public bool SaysNotAvailable() => Status is SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE or SponsorshipStatus.EXCLUDED;
 
     /// <summary>The user's status in place of the one that was read. What was read is kept beside it.</summary>
     public SponsorshipEvidence CorrectedTo(SponsorshipStatus status, Guid userId, string? note, DateTimeOffset now)

@@ -1024,6 +1024,30 @@ public sealed class JobDiscoveryServiceTests
     }
 
     [Fact]
+    public async Task AnswersThatAreUsedAgain_AreSaidToBeAsOldAsTheOldestOfThem_InWordsThatFitHowManyThereAre()
+    {
+        var clock = new ManualClock(Morning);
+        var attempts = 0;
+        var good = Answers("Good", Posting("Good GmbH", "Berlin, Germany"));
+        var flaky = new ScriptedSource("Flaky", (_, _) => ++attempts == 1
+            ? Task.FromException<JobSourceResult>(new HttpRequestException("Connection refused"))
+            : Task.FromResult(JobSourceResult.Complete([Posting("Flaky GmbH", "Berlin, Germany")])));
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [good, flaky], memory: new JobSourceMemory(clock), clock: clock);
+
+        await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+        clock.Advance(TimeSpan.FromMinutes(1));
+        // Good answered a minute ago. Flaky failed then, so it is asked again now.
+        var second = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+        clock.Advance(TimeSpan.FromMinutes(3));
+        var third = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Contains("Good was not asked again: the answer to the same search from 1 minute ago was used. A source is asked again after 10 minutes, or when you choose to ask the sources again.", second.Notes);
+        Assert.Equal((1, 2), (good.Calls, flaky.Calls));
+        // Good's answer is four minutes old and Flaky's three: the note gives the age of the older.
+        Assert.Contains("Good, Flaky were not asked again: the answer to the same search from 4 minutes ago was used. A source is asked again after 10 minutes, or when you choose to ask the sources again.", third.Notes);
+    }
+
+    [Fact]
     public async Task AskingAgain_AsksEverySource_WhateverItAnsweredAShortWhileAgo()
     {
         var clock = new ManualClock(Morning);
@@ -1155,6 +1179,26 @@ public sealed class JobDiscoveryServiceTests
         // One of the two is brought in; the other waits for the next run, and the result says so.
         Assert.Equal(1, second.Imported + second.Updated);
         Assert.Contains("1 more posting(s) matched and were not imported because this run was limited to 1. Search again to bring them in.", second.Notes);
+    }
+
+    [Fact]
+    public async Task APostingThatSaysTheSameInOtherLines_TakesNothingOfTheLimitOfTheRun()
+    {
+        const string lined = "C#, .NET and Azure.\nBenefits\n- Visa sponsorship\n- Pension & gym";
+        var answers = new List<DiscoveredJobPosting> { Posting("Markup GmbH", "Berlin, Germany", "<p>C#, .NET and Azure.</p><h3>Benefits</h3><ul><li>Visa sponsorship</li><li>Pension &amp; gym</li></ul>") };
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [new ScriptedSource("Fake", (_, _) => Task.FromResult(JobSourceResult.Complete(answers.ToList())))]);
+        await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        // A new posting that ranks first takes the one place of the run.
+        answers[0] = Posting("Markup GmbH", "Berlin, Germany", lined);
+        answers.Insert(0, Posting("Aardvark GmbH", "Berlin, Germany", lined));
+        var second = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 1, CancellationToken.None);
+
+        // The job that says the same in other lines is stored with its lines all the same, and nothing waits for the next run.
+        Assert.Equal((1, 0, 1), (second.Imported, second.Updated, second.Skipped));
+        Assert.Contains(second.Notes, note => note.StartsWith("The text of 1 job(s) you already have was stored again"));
+        Assert.DoesNotContain(second.Notes, note => note.Contains("because this run was limited"));
+        Assert.Equal(lined, Assert.Single(await discovery.Jobs.ListAsync(CancellationToken.None), job => job.Company == "Markup GmbH").Description);
     }
 
     // ---- Step 2.6: a posting is one job, and a job knows whether its source still lists its posting

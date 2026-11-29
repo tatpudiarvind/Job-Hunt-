@@ -91,5 +91,5 @@ public sealed class SponsorshipEvidenceTests
     [InlineData(SponsorshipStatus.UNKNOWN, false)]
     [InlineData(SponsorshipStatus.MENTIONED, false)]
     public void OnlyARefusal_SaysThatSponsorshipIsNotAvailable(SponsorshipStatus status, bool refuses) =>
-        Assert.Equal(refuses, Read(status).SaysNotAvailable);
+        Assert.Equal(refuses, Read(status).SaysNotAvailable());
 }

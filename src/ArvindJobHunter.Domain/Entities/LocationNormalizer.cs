@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
 
@@ -226,9 +225,37 @@ public sealed record LocationMatch(bool InScope, LocationMatchKind Kind, string?
 /// <summary>Text handling shared by the catalogue and the normaliser.</summary>
 internal static class LocationText
 {
+    // The Latin letters from U+00C0 to U+024F that are written with an accent, a cedilla, an ogonek, a stroke or a
+    // bar, each above the letter it is written on. A table and not string.Normalize: .NET in its globalization-
+    // invariant mode, common in containers, takes every text as normalised and changes nothing, so "Espana" would not
+    // be found as "España" there. Letters that stand for two (ß, æ, œ, þ) are not in it: every character gives one
+    // character. Made from the Unicode decompositions; LocationNormalizerTests compares it with them.
+    private const string Accented =
+        "ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖØÙÚÛÜÝàáâãäåçèéêëìíîïðñòóô" +
+        "õöøùúûüýÿĀāĂăĄąĆćĈĉĊċČčĎďĐđĒēĔĕĖėĘęĚěĜĝĞğĠġĢģĤĥĦ" +
+        "ħĨĩĪīĬĭĮįİıĴĵĶķĹĺĻļĽľĿŀŁłŃńŅņŇňŌōŎŏŐőŔŕŖŗŘřŚśŜŝŞ" +
+        "şŠšŢţŤťŦŧŨũŪūŬŭŮůŰűŲųŴŵŶŷŸŹźŻżŽžƠơƯưǍǎǏǐǑǒǓǔǕǖǗǘ" +
+        "ǙǚǛǜǞǟǠǡǦǧǨǩǪǫǬǭǰǴǵǸǹǺǻȀȁȂȃȄȅȆȇȈȉȊȋȌȍȎȏȐȑȒȓȔȕȖȗȘ" +
+        "șȚțȞȟȦȧȨȩȪȫȬȭȮȯȰȱȲȳ";
+
+    private const string Plain =
+        "AAAAAACEEEEIIIIDNOOOOOOUUUUYaaaaaaceeeeiiiidnooo" +
+        "ooouuuuyyAaAaAaCcCcCcCcDdDdEeEeEeEeEeGgGgGgGgHhH" +
+        "hIiIiIiIiIiJjKkLlLlLlLlLlNnNnNnOoOoOoRrRrRrSsSsS" +
+        "sSsTtTtTtUuUuUuUuUuUuWwYyYZzZzZzOoUuAaIiOoUuUuUu" +
+        "UuUuAaAaGgKkOoOojGgNnAaAaAaEeEeIiIiOoOoRrRrUuUuS" +
+        "sTtHhAaEeOoOoOoOoYy";
+
+    private const char FirstAccented = '\u00C0';
+    private const char LastAccented = '\u024F';
+
+    // For each character from FirstAccented to LastAccented, the letter it is read as: itself where it has no accent.
+    private static readonly char[] Bases = BasesOf(Accented, Plain);
+
     /// <summary>
     /// The text without accents, character for character: "München" as "Munchen", "Kraków" as "Krakow". Every
     /// character gives one character, so a place found in the folded text stands at the same place in the original.
+    /// The same on every computer, whatever language support it has.
     /// </summary>
     public static string Fold(string text)
     {
@@ -237,20 +264,23 @@ internal static class LocationText
         {
             builder.Append(ch switch
             {
-                'ø' => 'o', 'Ø' => 'O', 'ł' => 'l', 'Ł' => 'L', 'đ' => 'd', 'Đ' => 'D', '\u2019' or '\u2018' => '\'',
+                '\u2019' or '\u2018' => '\'',
                 '–' or '—' => '-', '\u00A0' => ' ',
-                _ when ch < 128 => ch,
-                _ => Base(ch)
+                < '\u0080' => ch,
+                >= FirstAccented and <= LastAccented => Bases[ch - FirstAccented],
+                _ => ch
             });
         }
 
         return builder.ToString();
     }
 
-    private static char Base(char ch)
+    private static char[] BasesOf(string accented, string plain)
     {
-        var decomposed = ch.ToString().Normalize(NormalizationForm.FormD);
-        return decomposed.Length > 0 && CharUnicodeInfo.GetUnicodeCategory(decomposed[0]) != UnicodeCategory.NonSpacingMark ? decomposed[0] : ch;
+        var bases = new char[LastAccented - FirstAccented + 1];
+        for (var i = 0; i < bases.Length; i++) bases[i] = (char)(FirstAccented + i);
+        for (var i = 0; i < accented.Length; i++) bases[accented[i] - FirstAccented] = plain[i];
+        return bases;
     }
 }
 

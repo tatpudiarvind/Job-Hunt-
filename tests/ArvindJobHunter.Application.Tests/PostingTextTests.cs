@@ -23,6 +23,8 @@ public sealed class PostingTextTests
     [Theory]
     // A paragraph inside an item is the item.
     [InlineData("<ul><li><p>Visa sponsorship</p></li><li><p>Pension</p></li></ul>", "- Visa sponsorship\n- Pension")]
+    // After the list, the text is text again.
+    [InlineData("<ul><li><p>Visa sponsorship</p></li></ul><p>Apply now.</p>", "- Visa sponsorship\nApply now.")]
     // A line break breaks the line, however it is written.
     [InlineData("First line<br>second line<BR/>third line<br />fourth", "First line\nsecond line\nthird line\nfourth")]
     // A list in a list.
@@ -45,6 +47,8 @@ public sealed class PostingTextTests
         var escaped = "&lt;p&gt;Fish &amp;amp; chips, R&amp;amp;D&amp;nbsp;team.&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Visa sponsorship&lt;/li&gt;&lt;/ul&gt;";
 
         Assert.Equal("Fish & chips, R&D team.\n- Visa sponsorship", PostingText.FromHtml(escaped));
+        // Markup that writes a tag as text keeps it as text: only a text without any markup is unescaped first.
+        Assert.Equal("You write <div> elements by hand.", PostingText.FromHtml("<p>You write &lt;div&gt; elements by hand.</p>"));
     }
 
     [Fact]
@@ -61,6 +65,8 @@ public sealed class PostingTextTests
         var text = PostingText.FromHtml("<p>Shown.</p><script>var x = '<p>We sponsor visas.</p>';</script><style>p { color: red; }</style><!-- We sponsor visas. --><template><p>Hidden</p></template><p>Also shown.</p>");
 
         Assert.Equal("Shown.\nAlso shown.", text);
+        // A comment ends where it says it ends, not at the next closing tag.
+        Assert.Equal("Shown.\nAlso shown.", PostingText.FromHtml("<p>Shown.</p><!-- a note --><p>Also shown.</p>"));
     }
 
     [Fact]
@@ -75,6 +81,8 @@ public sealed class PostingTextTests
     [InlineData("<b>C#</b>, <i>Azure</i> ; <a href=\"https://example.com\">more</a> .", "C#, Azure; more.")]
     [InlineData("Experience with <code>.NET</code> and <em>C#</em> (<strong>required</strong> ).", "Experience with .NET and C# (required).")]
     [InlineData("Zero\u200Bwidth and soft\u00ADhyphen and no\u00A0break", "Zerowidth and softhyphen and no break")]
+    // The blank after the mark of an item stays, also before a mark that closes.
+    [InlineData("<ul><li>; or both</li></ul>", "- ; or both")]
     public void WhatInlineMarkupLeavesBehind_IsTidied(string html, string expected)
     {
         Assert.Equal(expected, PostingText.FromHtml(html));

@@ -225,13 +225,14 @@ public sealed class JobSourceApiTests
     public void TheBoardsThatShipWithTheApp_AreInItsConfiguration_AndEachIsABoardName()
     {
         // The lists used to be compiled into the sources. They are configuration now, and the shipped file holds the
-        // same boards: 26 at Greenhouse and 6 at Lever.
+        // same boards without five that no longer existed when they were checked on 27 November 2026 (Greenhouse
+        // mollie and doctolib, Lever wise, form3 and remotecom): 24 at Greenhouse and 3 at Lever.
         var configuration = new ConfigurationBuilder().AddJsonFile(ShippedSettingsPath(), optional: false).Build();
 
         var options = DiscoveryConfiguration.ReadSources(configuration);
 
-        Assert.Equal(26, options.GreenhouseBoards.Count);
-        Assert.Equal(6, options.LeverAccounts.Count);
+        Assert.Equal(24, options.GreenhouseBoards.Count);
+        Assert.Equal(3, options.LeverAccounts.Count);
         Assert.All(options.GreenhouseBoards.Concat(options.LeverAccounts), board =>
         {
             Assert.True(JobSourceOptions.IsBoardName(board.Token), $"\"{board.Token}\" is not a board name.");

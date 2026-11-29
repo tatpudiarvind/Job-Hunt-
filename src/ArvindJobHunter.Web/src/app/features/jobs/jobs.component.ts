@@ -278,7 +278,7 @@ const FIT_REASON_PARTS = ['ROLE', 'LOCATION', 'SPONSORSHIP'];
     .job { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 1rem 1.25rem; align-items: center; }
     .job.dismissed { opacity: .65; }
     .job .body { display: grid; gap: .45rem; min-width: 0; }
-    .job .head { display: flex; align-items: center; gap: .75rem; min-width: 0; }
+    .job .head { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .75rem; min-width: 0; }
     .job .title { font-weight: 600; font-size: 1rem; color: var(--ajh-text); text-decoration: none; }
     .job .title:hover { color: var(--ajh-primary); text-decoration: underline; }
     .job .chip .material-symbols-rounded { font-size: .85rem; }
@@ -288,7 +288,7 @@ const FIT_REASON_PARTS = ['ROLE', 'LOCATION', 'SPONSORSHIP'];
       .job { grid-template-columns: auto minmax(0, 1fr); }
       .job-actions { grid-column: 1 / -1; justify-content: flex-end; flex-wrap: wrap; }
     }
-    @media (max-width: 720px) { .form { grid-template-columns: 1fr; } .job .head { flex-wrap: wrap; } }
+    @media (max-width: 720px) { .form { grid-template-columns: 1fr; } }
   `]
 })
 export class JobsComponent {

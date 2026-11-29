@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ArvindJobHunter.Application.Abstractions;
+using ArvindJobHunter.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -259,6 +260,25 @@ public sealed class SponsorshipApiTests
     }
 
     [Fact]
+    public async Task AJobDeletedWhileItsScoreIsBeingWorkedOut_IsNotBroughtBack()
+    {
+        // No model is asked for a score. The job is deleted after it was read for the score and before the score is
+        // written onto it: while the search preferences are read.
+        using var factory = new SponsorshipApiFactory();
+        var client = await SignedInClientAsync(factory);
+        var id = await CreateJobAsync(client, "Backend Engineer", "Silent GmbH", "C# and Azure. Hybrid working.");
+        (await client.PostAsync($"/api/jobs/{id}/analyze", null)).EnsureSuccessStatusCode();
+        factory.WhenPreferencesAreRead = async () => (await client.DeleteAsync($"/api/jobs/{id}")).EnsureSuccessStatusCode();
+
+        var scored = await client.PostAsync($"/api/jobs/{id}/score", null);
+
+        Assert.Null(factory.WhenPreferencesAreRead);
+        Assert.Equal(HttpStatusCode.NotFound, scored.StatusCode);
+        Assert.Equal("The job was deleted while this run was working on it, so nothing more was saved for it.", (await scored.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("detail").GetString());
+        Assert.Empty(await ListAsync(client, "/api/jobs?all=true"));
+    }
+
+    [Fact]
     public async Task AJobDeletedWhileItsApplicationIsBeingPrepared_GetsNoApplicationAndNoLetter()
     {
         // Second review, issue 9: the job was looked for only where the analysis is written. Deleted during the later
@@ -460,6 +480,9 @@ public sealed class SponsorshipApiTests
         private readonly string dataDirectory = Path.Combine(Path.GetTempPath(), $"ajh-sponsorship-api-tests-{Guid.NewGuid():N}");
         private readonly ILlmProviderResolver? model;
 
+        /// <summary>Happens once, the next time the search preferences are read, before they are read.</summary>
+        public Func<Task>? WhenPreferencesAreRead { get; set; }
+
         /// <param name="model">Stands in for a configured language model; the offline Demo provider is used otherwise.</param>
         public SponsorshipApiFactory(ILlmProviderResolver? model = null)
         {
@@ -483,6 +506,9 @@ public sealed class SponsorshipApiTests
                     Posting("silent", "Silent GmbH", "Hybrid working."),
                     Posting("refusal", "Refuses GmbH", "We do not provide visa sponsorship.")
                 ]));
+                var preferences = services.Last(service => service.ServiceType == typeof(IJobSearchPreferencesProvider));
+                services.Remove(preferences);
+                services.AddSingleton<IJobSearchPreferencesProvider>(sp => new HookedPreferences((IJobSearchPreferencesProvider)preferences.ImplementationFactory!(sp), this));
                 if (model is null) return;
                 services.RemoveAll<ILlmProviderResolver>();
                 services.AddSingleton(model);
@@ -534,6 +560,24 @@ public sealed class SponsorshipApiTests
         }
 
         public Task<ILlmProvider> ResolveAsync(CancellationToken cancellationToken) => Task.FromResult<ILlmProvider>(this);
+    }
+
+    /// <summary>The search preferences of the application, read after what the test lets happen first.</summary>
+    private sealed class HookedPreferences(IJobSearchPreferencesProvider inner, SponsorshipApiFactory factory) : IJobSearchPreferencesProvider, ICacheInvalidatable
+    {
+        public async Task<JobSearchPreferences> GetAsync(CancellationToken cancellationToken)
+        {
+            if (factory.WhenPreferencesAreRead is { } happens)
+            {
+                factory.WhenPreferencesAreRead = null;
+                await happens();
+            }
+
+            return await inner.GetAsync(cancellationToken);
+        }
+
+        public Task SaveAsync(JobSearchPreferences preferences, CancellationToken cancellationToken) => inner.SaveAsync(preferences, cancellationToken);
+        public void Invalidate() => ((ICacheInvalidatable)inner).Invalidate();
     }
 
     private sealed class FakeSource(IReadOnlyList<DiscoveredJobPosting> jobs) : IJobDiscoverySource

@@ -572,7 +572,7 @@ public sealed class SponsorshipClassifierTests
         var evidence = Read(description);
 
         Assert.Equal(SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, evidence.Status);
-        Assert.True(evidence.SaysNotAvailable);
+        Assert.True(evidence.SaysNotAvailable());
         Assert.NotNull(evidence.Snippet);
     }
 

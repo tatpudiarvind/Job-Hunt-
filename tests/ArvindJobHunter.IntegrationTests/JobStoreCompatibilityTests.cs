@@ -273,6 +273,8 @@ public sealed class JobStoreCompatibilityTests : IDisposable
         Assert.Equal(("EXCLUDED", "EXPLICITLY_NOT_AVAILABLE"), Stored(told.Id));
         // And a job an earlier build wrote, saved again beside the others, is as it was.
         Assert.Equal(("MENTIONED", null), Stored(Guid.Parse(Offer)));
+        // What follows from the status is not stored beside it.
+        Assert.DoesNotContain("saysNotAvailable", File.ReadAllText(JobsPath), StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

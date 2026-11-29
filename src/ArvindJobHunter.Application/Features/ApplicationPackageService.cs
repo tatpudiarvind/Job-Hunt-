@@ -121,7 +121,7 @@ public sealed class ApplicationPackageService(
                 issues.Add($"The cover letter does not mention {job.Company}.");
         }
 
-        if (sponsorshipMode != SponsorshipFilterMode.OFF && job.Sponsorship is { SaysNotAvailable: true } refused)
+        if (sponsorshipMode != SponsorshipFilterMode.OFF && job.Sponsorship is { } refused && refused.SaysNotAvailable())
             issues.Add(refused.Correction is null
                 ? "The posting states that visa sponsorship is not available."
                 : "You recorded that visa sponsorship is not available for this job.");

@@ -52,6 +52,19 @@ public sealed class JobSourceTests
         }
     }
 
+    /// <summary>An answer that says how long it is, and must not be read: reading it fails.</summary>
+    private sealed class AnnouncedContent(long length) : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) => throw new IOException("The answer was read.");
+        protected override Task<Stream> CreateContentReadStreamAsync() => throw new IOException("The answer was read.");
+
+        protected override bool TryComputeLength(out long computed)
+        {
+            computed = length;
+            return true;
+        }
+    }
+
     /// <summary>An answer that begins and never ends.</summary>
     private sealed class EndlessStream : Stream
     {
@@ -270,6 +283,16 @@ public sealed class JobSourceTests
 
         Assert.Equal(JobSourceState.OK, fits.State);
         Assert.Equal(JobSourceState.FAILED, tooLarge.State);
+    }
+
+    [Fact]
+    public async Task AnAnswerThatSaysItIsLargerThanTheLimit_IsRefusedBeforeAnyOfItIsRead()
+    {
+        var provider = Answering(_ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new AnnouncedContent(3L * 1024 * 1024) });
+
+        var result = await Greenhouse(provider, Boards("large") with { MaxResponseBytes = 2 * 1024 * 1024 }).SearchAsync(Search, CancellationToken.None);
+
+        Assert.Equal("Board large gave an answer larger than 2 MB, which was not read (Discovery:Limits:MaxResponseMegabytes)", Assert.Single(result.Problems).ToString());
     }
 
     [Fact]
@@ -495,10 +518,13 @@ public sealed class JobSourceTests
         Assert.Equal(created, posting.PostedAt);
     }
 
-    [Fact]
-    public async Task Lever_ReadsThePlainText_WhereThereIsNoMarkup_AndADateThatIsNoneIsNoDate()
+    [Theory]
+    [InlineData(-5L)]
+    // After the year 9999.
+    [InlineData(99_999_999_999_999_999L)]
+    public async Task Lever_ReadsThePlainText_WhereThereIsNoMarkup_AndADateThatIsNoneIsNoDate(long createdAt)
     {
-        var provider = Answering(_ => Json(LeverPosting(createdAt: -5)));
+        var provider = Answering(_ => Json(LeverPosting(createdAt: createdAt)));
 
         var posting = Assert.Single((await Lever(provider, "contoso").SearchAsync(Search, CancellationToken.None)).Postings);
 
@@ -520,6 +546,26 @@ public sealed class JobSourceTests
     }
 
     [Fact]
+    public async Task Lever_ReadsEveryPosting_KeepsThoseWorthReadingFurther_AndAnEntryWithoutATextIsNoPosting()
+    {
+        var provider = Answering(_ => Json(JsonSerializer.Serialize(new object[]
+        {
+            new { id = "b1", text = "Backend Engineer", hostedUrl = "https://jobs.example.com/contoso/b1", categories = new { location = "Dublin, Ireland" }, descriptionPlain = "You build APIs with C#." },
+            // Neither a role the search looks for nor a skill: read, and not kept.
+            new { id = "o1", text = "Office Manager", hostedUrl = "https://jobs.example.com/contoso/o1", categories = new { location = "Dublin, Ireland" }, descriptionPlain = "You look after our Dublin office." },
+            // No text: no posting, although it stands on the board.
+            new { id = "e1", text = "Backend Engineer", hostedUrl = "https://jobs.example.com/contoso/e1", categories = new { location = "Dublin, Ireland" }, descriptionPlain = "" }
+        })));
+
+        var result = await Lever(provider, "contoso").SearchAsync(Search, CancellationToken.None);
+
+        Assert.Equal(JobSourceState.OK, result.State);
+        Assert.Equal("contoso/b1", Assert.Single(result.Postings).ExternalId);
+        Assert.Equal(2, result.PostingsRead);
+        Assert.Equal(["contoso/b1", "contoso/e1", "contoso/o1"], Assert.Single(result.Listings).ExternalIds.Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
     public async Task Lever_WithoutAnAccount_HasNothingToAsk_AndANameThatIsNoneIsNotAsked()
     {
         var provider = Answering(_ => Json("[]"));
@@ -537,16 +583,17 @@ public sealed class JobSourceTests
 
     private static string ArbeitnowPage(params object[] jobs) => JsonSerializer.Serialize(new { data = jobs, links = new { next = (string?)null }, meta = new { current_page = 1 } });
 
-    private static object ArbeitnowJob(string slug, string title = "Backend Engineer", string? company = "Contoso GmbH", string location = "Berlin", bool remote = false, object? createdAt = null) => new
+    private static object ArbeitnowJob(string slug, string title = "Backend Engineer", string? company = "Contoso GmbH", string location = "Berlin", bool remote = false, object? createdAt = null,
+        string description = "<p>C# and Azure.</p><ul><li>Visa sponsorship</li></ul>", object?[]? tags = null) => new
     {
         slug,
         title,
         company_name = company,
         url = $"https://jobs.example.com/{slug}",
-        description = "<p>C# and Azure.</p><ul><li>Visa sponsorship</li></ul>",
+        description,
         location,
         remote,
-        tags = new object?[] { "backend", null, 5, "c#" },
+        tags = tags ?? new object?[] { "backend", null, 5, "c#" },
         created_at = createdAt
     };
 
@@ -652,6 +699,39 @@ public sealed class JobSourceTests
         Assert.Empty(two.Listings);
     }
 
+    [Fact]
+    public async Task Arbeitnow_KeepsThePostingsWorthReadingFurther_AndANumberThatIsNoDateIsNoDate()
+    {
+        var provider = Answering(address => PageOf(address) == 1
+            ? Json(ArbeitnowPage(
+                // After the year 9999, and before 1970.
+                ArbeitnowJob("late", createdAt: 99_999_999_999_999L),
+                ArbeitnowJob("early", createdAt: -5),
+                // Neither a role the search looks for nor a skill: read, and not kept.
+                ArbeitnowJob("cook", title: "Cook", description: "<p>You cook for our guests.</p>", tags: ["kitchen"])))
+            : Json(ArbeitnowPage()));
+
+        var result = await Arbeitnow(provider).SearchAsync(Search, CancellationToken.None);
+
+        Assert.Equal(JobSourceState.OK, result.State);
+        Assert.Equal(["late", "early"], result.Postings.Select(posting => posting.ExternalId));
+        Assert.All(result.Postings, posting => Assert.Null(posting.PostedAt));
+        Assert.Equal(3, result.PostingsRead);
+    }
+
+    [Fact]
+    public async Task Arbeitnow_CancellingTheSearch_EndsIt_AndIsNotAProblemOfAPage()
+    {
+        var provider = new Provider(async (_, token) =>
+        {
+            await Task.Delay(Timeout.Infinite, token);
+            return Json("{}");
+        });
+        using var cancelled = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Arbeitnow(provider).SearchAsync(Search, cancelled.Token));
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.NotFound, "Page 1 was not found (404)")]
     [InlineData(HttpStatusCode.TooManyRequests, "Page 1 answered 429")]
@@ -697,6 +777,9 @@ public sealed class JobSourceTests
         Assert.Equal(JobSourceOptions.MaxBoardsPerSource, options.LeverAccounts.Count);
         Assert.Equal((20, 64 * 1024, 1, 120), (options.ArbeitnowMaxPages, options.MaxResponseBytes, options.MaxConcurrentRequests, options.RequestTimeoutSeconds));
         Assert.Equal(TimeSpan.FromSeconds(120), options.RequestTimeout);
+        // And the other end of each bound.
+        var other = new JobSourceOptions { ArbeitnowMaxPages = -3, MaxResponseBytes = long.MaxValue, MaxConcurrentRequests = 100, RequestTimeoutSeconds = 1 }.Normalized();
+        Assert.Equal((0, 256L * 1024 * 1024, 16, 5), (other.ArbeitnowMaxPages, other.MaxResponseBytes, other.MaxConcurrentRequests, other.RequestTimeoutSeconds));
     }
 
     [Fact]
