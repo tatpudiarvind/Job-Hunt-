@@ -25,11 +25,18 @@ public sealed class JobSearchPreferencesServiceTests
 
     private sealed record Kit(JobSearchPreferencesService Service, ResumeImportTestKit.InMemoryPreferences Stored, ResumeImportTestKit.RecordingAuditStore Audit);
 
-    private static Kit Create(JobSearchPreferences? saved = null, JobDiscoveryDefaults? defaults = null)
+    private sealed class FixedSettings(RuntimeSettings settings) : IRuntimeSettingsProvider
+    {
+        public Task<RuntimeSettings> GetAsync(CancellationToken cancellationToken) => Task.FromResult(settings);
+        public Task SaveAsync(RuntimeSettings settings, CancellationToken cancellationToken) => Task.CompletedTask;
+    }
+
+    private static Kit Create(JobSearchPreferences? saved = null, JobDiscoveryDefaults? defaults = null, int? configuredFitScore = null)
     {
         var stored = new ResumeImportTestKit.InMemoryPreferences(saved ?? new JobSearchPreferences());
         var audit = new ResumeImportTestKit.RecordingAuditStore();
-        return new Kit(new JobSearchPreferencesService(stored, new AuditService(audit, NullLogger<AuditService>.Instance), defaults), stored, audit);
+        var settings = configuredFitScore is { } score ? new FixedSettings(new RuntimeSettings { QualificationThreshold = score }) : null;
+        return new Kit(new JobSearchPreferencesService(stored, new AuditService(audit, NullLogger<AuditService>.Instance), defaults, settings), stored, audit);
     }
 
     /// <summary>A request as the page of this version sends it: every setting named.</summary>
@@ -534,9 +541,112 @@ public sealed class JobSearchPreferencesServiceTests
         Assert.Equal("JOB_SEARCH_PREFERENCES_UPDATED", entry.Action);
         Assert.Equal(User, entry.UserId);
         // Step 2.3 added the last two entries: how many places the user listed, and what was decided about remote roles without a place.
-        Assert.Equal("Countries=2; Priority=1; Roles=2; Aliases=2; WorkModes=Remote+Hybrid; Sponsorship=STRICT; MinimumSkillMatch=45%; LinkedIn=set; Places=0; RemoteWithoutArea=(not decided)", entry.Details);
+        // Step 2.4 added MinimumFit: the fit score from which a job is marked as qualified.
+        Assert.Equal("Countries=2; Priority=1; Roles=2; Aliases=2; WorkModes=Remote+Hybrid; Sponsorship=STRICT; MinimumSkillMatch=45%; MinimumFit=(starting value); LinkedIn=set; Places=0; RemoteWithoutArea=(not decided)", entry.Details);
         foreach (var written in new[] { "Backend", "Platform", "API Engineer", "85,000", "Skilled Worker", "jordan-avery" })
             Assert.DoesNotContain(written, entry.Details);
+    }
+
+    // ---- Step 2.4: the fit score from which a job is marked as qualified
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(45)]
+    [InlineData(100)]
+    public async Task TheMinimumFitScore_IsTheUsersOnceSaved_AndStaysWhenARequestLeavesItOut(int score)
+    {
+        var kit = Create(configuredFitScore: 72);
+
+        var saved = await kit.Service.UpdateAsync(User, Request() with { MinimumFitScore = score }, CancellationToken.None);
+        var later = await kit.Service.UpdateAsync(User, Request(countries: ["Germany"]), CancellationToken.None);
+
+        Assert.Equal(score, saved.Preferences!.MinimumFitScore);
+        Assert.Equal(score, saved.Preferences.Effective!.MinimumFitScore);
+        Assert.False(saved.Preferences.Effective.MinimumFitScoreIsDefault);
+        Assert.Equal(72, saved.Preferences.Defaults!.MinimumFitScore);
+        Assert.Equal(score, later.Preferences!.Effective!.MinimumFitScore);
+        Assert.Equal(score, kit.Stored.Value.MinimumFitScore);
+        Assert.Contains($"MinimumFit={score};", kit.Audit.Events[0].Details);
+    }
+
+    [Fact]
+    public async Task WithNoMinimumFitScoreSaved_TheOneOfTheConfigurationApplies_AndIsNotCopiedIntoTheUsersData()
+    {
+        var kit = Create(configuredFitScore: 72);
+
+        var untouched = await kit.Service.GetAsync(CancellationToken.None);
+        var result = await kit.Service.UpdateAsync(User, Request(roleFamilies: [Family("Backend Engineer")]), CancellationToken.None);
+
+        Assert.Null(untouched.MinimumFitScore);
+        Assert.Equal(72, untouched.Effective!.MinimumFitScore);
+        Assert.True(untouched.Effective.MinimumFitScoreIsDefault);
+        Assert.Equal(72, untouched.Defaults!.MinimumFitScore);
+        Assert.True(result.Saved);
+        Assert.Null(kit.Stored.Value.MinimumFitScore);
+        Assert.True(result.Preferences!.Effective!.MinimumFitScoreIsDefault);
+    }
+
+    [Theory]
+    [InlineData(null, 60)]
+    [InlineData(150, 100)]
+    [InlineData(-5, 0)]
+    public async Task TheStartingFitScore_IsSixtyWithoutAConfiguration_AndNeverOutsideZeroToAHundred(int? configured, int expected)
+    {
+        var answer = await Create(configuredFitScore: configured).Service.GetAsync(CancellationToken.None);
+
+        Assert.Equal(expected, answer.Defaults!.MinimumFitScore);
+        Assert.Equal(expected, answer.Effective!.MinimumFitScore);
+    }
+
+    [Fact]
+    public async Task TheSavedMinimumFitScore_CanBeTakenAway_SoThatTheStartingValueAppliesAgain()
+    {
+        var kit = Create(new JobSearchPreferences { MinimumFitScore = 45, MinimumSkillCoveragePercent = 30 }, configuredFitScore: 72);
+
+        var result = await kit.Service.UpdateAsync(User, Request() with { ResetMinimumFitScore = true }, CancellationToken.None);
+
+        Assert.True(result.Saved);
+        Assert.Null(kit.Stored.Value.MinimumFitScore);
+        Assert.Null(result.Preferences!.MinimumFitScore);
+        Assert.True(result.Preferences.Effective!.MinimumFitScoreIsDefault);
+        Assert.Equal(72, result.Preferences.Effective.MinimumFitScore);
+        // The other minimum is another setting, and stays.
+        Assert.Equal(30, kit.Stored.Value.MinimumSkillCoveragePercent);
+        Assert.Contains("MinimumFit=(starting value)", Assert.Single(kit.Audit.Events).Details);
+    }
+
+    [Fact]
+    public async Task ARequestThatGivesAMinimumFitScore_AndTakesItAway_IsRefused()
+    {
+        var kit = Create(new JobSearchPreferences { MinimumFitScore = 45 });
+
+        var result = await kit.Service.UpdateAsync(User, Request() with { MinimumFitScore = 70, ResetMinimumFitScore = true }, CancellationToken.None);
+
+        Assert.False(result.Saved);
+        Assert.Equal(["Give a minimum fit score or go back to the starting value, not both."], result.Errors["minimumFitScore"]);
+        Assert.Equal(45, kit.Stored.Value.MinimumFitScore);
+    }
+
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(101)]
+    public async Task AMinimumFitScoreOutsideZeroToAHundred_IsRefused(int score)
+    {
+        var kit = Create();
+
+        var result = await kit.Service.UpdateAsync(User, Request() with { MinimumFitScore = score }, CancellationToken.None);
+
+        Assert.False(result.Saved);
+        Assert.Equal(["The minimum fit score is a whole number from 0 to 100."], result.Errors["minimumFitScore"]);
+        Assert.Equal(0, kit.Stored.Saves);
+    }
+
+    [Fact]
+    public void AMinimumFitScoreInAFile_ThatIsOutsideZeroToAHundred_IsReadAsTheNearestThatIsNot()
+    {
+        Assert.Equal(100, new JobSearchPreferences { MinimumFitScore = 250 }.Normalized().MinimumFitScore);
+        Assert.Equal(0, new JobSearchPreferences { MinimumFitScore = -3 }.Normalized().MinimumFitScore);
+        Assert.Null(new JobSearchPreferences().Normalized().MinimumFitScore);
     }
 
     // ---- Step 2.3: remote roles that name no place, and places the user lists by name

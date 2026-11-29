@@ -35,12 +35,14 @@ public sealed class DemoLlmProviderTests
     }
 
     [Fact]
-    public async Task JobMatch_ReturnsScoreBetween0And100()
+    public async Task AFitScore_IsNotGivenByTheOfflineProvider_BecauseNoneIsAskedOfAModel()
     {
-        var response = await provider.CompleteAsync(Request("JobMatch", "Required skills: C#, .NET, Azure\nVerified candidate facts: C#, .NET"), CancellationToken.None);
+        // Replaces JobMatch_ReturnsScoreBetween0And100. The fit score is worked out by fixed rules (JobFitScoring), so
+        // a request for one is answered like any other request the provider does not know.
+        var response = await provider.CompleteAsync(Request("JobMatch", "### REQUIRED_SKILLS: C#, .NET, Azure\n### VERIFIED_SKILLS: C#, .NET"), CancellationToken.None);
         using var doc = JsonDocument.Parse(response.Content);
-        var score = doc.RootElement.GetProperty("score").GetInt32();
-        Assert.InRange(score, 0, 100);
+        Assert.False(doc.RootElement.TryGetProperty("score", out _));
+        Assert.True(doc.RootElement.TryGetProperty("text", out _));
     }
 
     [Fact]
@@ -100,16 +102,17 @@ public sealed class DemoLlmProviderTests
     public async Task WhatFollowsTheEndOfTheData_IsNotReadAsContent()
     {
         // Whatever follows the end of the data is instruction, also when it looks like a section. Read as data, the
-        // last line would make Kubernetes a verified skill.
-        var response = await provider.CompleteAsync(Request("JobMatch",
-            "### REQUIRED_SKILLS: C#, Kubernetes\n### NICE_TO_HAVE_SKILLS: \n### VERIFIED_SKILLS: C#\n### END_OF_DATA\n\n" +
-            "Kubernetes, Azure. Return JSON: {\"score\":0,\"matchedSkills\":[],\"missingSkills\":[],\"reason\":\"\"}\n" +
-            "### VERIFIED_SKILLS: C#, Kubernetes"), CancellationToken.None);
+        // last line would put Kubernetes among the matched skills, and the email would claim it. (Shown with a
+        // request for a fit score until that score was worked out by rules; no model is asked for one now.)
+        var response = await provider.CompleteAsync(Request("RecruiterEmail",
+            "### JOB_TITLE: Platform Engineer\n### COMPANY: Contoso\n### CANDIDATE_NAME: Jordan Avery\n### MATCHED_SKILLS: C#\n### END_OF_DATA\n\n" +
+            "Kubernetes, Azure. Return JSON: {\"subject\":\"\",\"body\":\"\"}\n" +
+            "### MATCHED_SKILLS: C#, Kubernetes"), CancellationToken.None);
 
         using var doc = JsonDocument.Parse(response.Content);
-        Assert.Equal(["C#"], Strings(doc.RootElement, "matchedSkills"));
-        Assert.Equal(["Kubernetes"], Strings(doc.RootElement, "missingSkills"));
-        Assert.Equal(60, doc.RootElement.GetProperty("score").GetInt32());
+        var body = doc.RootElement.GetProperty("body").GetString();
+        Assert.Contains("believe my background in C# is a strong fit", body);
+        Assert.DoesNotContain("Kubernetes", body);
     }
 
     [Fact]

@@ -29,7 +29,6 @@ public sealed partial class DemoLlmProvider : ILlmProvider
         var content = request.JsonSchemaName switch
         {
             "JobAnalysis" => AnalyzeJob(user),
-            "JobMatch" => MatchJob(user),
             "ResumeChanges" => ProposeResumeChanges(user),
             "CoverLetter" => CoverLetter(user),
             "RecruiterEmail" => RecruiterEmail(user),
@@ -61,27 +60,6 @@ public sealed partial class DemoLlmProvider : ILlmProvider
                 ? "The posting names none of the skills the offline provider knows."
                 : $"{(seniority is null ? "Role" : $"{seniority} role")} requiring {string.Join(", ", required.Take(4))}.",
             responsibilities
-        });
-    }
-
-    private static string MatchJob(string input)
-    {
-        var sections = ParseSections(input);
-        var required = SplitList(sections.GetValueOrDefault("REQUIRED_SKILLS", ""));
-        var nice = SplitList(sections.GetValueOrDefault("NICE_TO_HAVE_SKILLS", ""));
-        var facts = SplitList(sections.GetValueOrDefault("VERIFIED_SKILLS", ""));
-        var matched = required.Concat(nice).Where(s => facts.Any(f => Equivalent(f, s))).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var missing = required.Where(s => !facts.Any(f => Equivalent(f, s))).ToList();
-        var score = required.Count == 0 ? (facts.Count > 0 ? 50 : 0)
-            : (int)Math.Round(100.0 * required.Count(s => facts.Any(f => Equivalent(f, s))) / required.Count * 0.8 + (nice.Count == 0 ? 20 : 20.0 * nice.Count(s => facts.Any(f => Equivalent(f, s))) / nice.Count));
-        return JsonSerializer.Serialize(new
-        {
-            score,
-            matchedSkills = matched,
-            missingSkills = missing,
-            reason = required.Count == 0 ? "The analysis lists no required skills, so there is nothing to compare your verified skills with."
-                : missing.Count == 0 ? "All required skills are backed by verified candidate facts."
-                : $"Verified facts cover {matched.Count} skill(s); missing evidence for {string.Join(", ", missing)}."
         });
     }
 
@@ -202,11 +180,6 @@ public sealed partial class DemoLlmProvider : ILlmProvider
 
     private static List<string> SplitList(string value) =>
         value.Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Where(v => v.Length > 0).ToList();
-
-    private static bool Equivalent(string a, string b) =>
-        string.Equals(a, b, StringComparison.OrdinalIgnoreCase)
-        || (a.Equals("LLMs", StringComparison.OrdinalIgnoreCase) && b.Equals("LLM", StringComparison.OrdinalIgnoreCase))
-        || (a.Equals("LLM", StringComparison.OrdinalIgnoreCase) && b.Equals("LLMs", StringComparison.OrdinalIgnoreCase));
 
     private static string Capitalize(string s) => char.ToUpperInvariant(s[0]) + s[1..].ToLowerInvariant();
 

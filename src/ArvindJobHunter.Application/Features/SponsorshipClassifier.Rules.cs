@@ -9,9 +9,10 @@ public static partial class SponsorshipClassifier
     private const string Sp = @"sponsor(?:s|ed|ing|ship|ships)?";
     private const string VisaTerm = @"(?:visas?|work[- ]permits?|work authori[sz]ation|employment authori[sz]ation|blue cards?|skilled worker|tier 2|h-?1b|residence permits?|immigration)";
 
-    // A word inside one statement. A word that turns the sentence ("but", "however") or opens a condition ends it.
-    // The full stop is for abbreviations inside a sentence ("U.S.").
-    private const string Word = @"(?!(?:but|however|although|though|while|whereas|if|unless|until|when|whether)\b)[\w'/&+.-]+";
+    // A word inside one statement. A word that turns the sentence ("but", "however") or opens a condition ends it,
+    // and so does "and" before a new subject: in "we do not accept agency CVs and we sponsor visas" the negation does
+    // not reach the second statement. The full stop is for abbreviations inside a sentence ("U.S.").
+    private const string Word = @"(?!(?:but|however|although|though|while|whereas|if|unless|until|when|whether)\b|(?:and|or)\s+(?:we|you|they|it|i)\b)[\w'/&+.-]+";
 
     // Gaps are words and blanks only. A comma, a colon or a bracket starts something else.
     private const string Gap2 = "(?:" + Word + @"\s+){0,2}?";
@@ -19,7 +20,7 @@ public static partial class SponsorshipClassifier
     private const string Gap4 = "(?:" + Word + @"\s+){0,4}?";
     private const string Gap6 = "(?:" + Word + @"\s+){0,6}?";
 
-    private const string Neg = @"(?<!\b(?:may|might|could)\s+)(?:cannot|can't|can not|unable to|not able to|not in a position to|won't|will not|would not|wouldn't|do not|don't|does not|doesn't|did not|didn't|are not|aren't|is not|isn't|not currently|no longer|never|not|unable)(?!\s+(?:only|just|merely)\b)";
+    private const string Neg = @"(?<!\b(?:may|might|could)\s+)(?:cannot|can't|can not|unable to|not able to|not in a position to|won't|will not|would not|wouldn't|do not|don't|does not|doesn't|did not|didn't|are not|aren't|is not|isn't|not currently|no longer|never|not|unable)";
 
     // What may stand between a negation and the verb it negates, commas included: "do not currently offer", "not able
     // to sponsor", "cannot, unfortunately, offer", "are unable, at this time, to offer". "Don't worry, we offer" and
@@ -272,14 +273,17 @@ public static partial class SponsorshipClassifier
         @"\b(?:but|however|though|although|except|unless|yet),?\s+(?:[\w'-]+\s+){0,1}?(?:not|never|no|none|nobody)\b(?!\s+(?:only|just|merely)\b)"
         + @"|\b(?:but|however|though|although|yet)\b[^,;.]{0,40}?(?:\b(?:not|cannot|never)\b|n't\b)[^,;.]{0,25}?\b(?:it|this|that|sponsor\w*|licen[cs]\w*)\b"
         + @"|(?:[,;:(]\s*|\s[–—-]\s+)(?:(?:just|sadly|unfortunately|alas|simply|certainly|definitely|obviously|clearly|though|although|but|however)\s+){0,2}(?:not|never)\b(?!\s+(?:only|just|merely)\b)"
-        // "... as rarely as possible."
-        + @"|\bas\s+(?:rarely|seldom|little|infrequently)\s+as\b"
+        // What is offered and is not being offered now, or hardly ever, wherever in the rest of the sentence that is
+        // said: "(currently paused)", "although this is rare", "as rarely as possible".
+        + @"|\b(?:paused|suspended|halted|frozen|discontinued|withdrawn|stopped|ceased|on\s+hold|rare|rarely|seldom|unlikely|unusual|uncommon|as\s+(?:little|infrequently)\s+as)\b"
         // "..., although most roles do not."
         + @"|\b(?:but|however|though|although|yet)\b[^,;.]{0,60}?\b(?:do|does|did|is|are|was|will|would|can|could)\s*(?:not|n't)\s*(?:[.,;!)]|$)", Options, TimeoutMs)]
     private static partial Regex TakenBack();
 
     // Words that take back what a sentence seems to offer, or put it in doubt. "Stopped", "unlikely", "rarely",
-    // "used to" and "we wish we could" are not negations in grammar, and count here.
-    [GeneratedRegex(@"\b(?:not|never|no|cannot|unable|without|neither|nor|nothing|none|nobody|stopped|ceased|discontinued|paused|suspended|unlikely|rarely|seldom|hardly|unfortunately|sadly|regrettably|used\s+to|formerly|wish\s+(?:we|i|that|it)|if\s+only)\b(?!\s+(?:only|just|merely)\b)|n't\b(?!\s+(?:only|just|merely)\b)|\bn/a(?![\w/])|" + Cross, Options, TimeoutMs)]
+    // "used to" and "we wish we could" are not negations in grammar, and count here. "Without" does not: before the
+    // sponsorship it is a refusal of its own, and after it ("for candidates without the right to work") it says
+    // who the sponsorship is for.
+    [GeneratedRegex(@"\b(?:not|never|no|cannot|unable|neither|nor|nothing|none|nobody|stopped|ceased|discontinued|paused|suspended|unlikely|rarely|seldom|hardly|used\s+to|formerly|wish\s+(?:we|i|that|it)|if\s+only)\b(?!\s+(?:only|just|merely)\b)|n't\b(?!\s+(?:only|just|merely)\b)|\bn/a(?![\w/])|" + Cross, Options, TimeoutMs)]
     private static partial Regex Negation();
 }

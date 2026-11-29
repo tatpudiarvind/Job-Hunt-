@@ -16,6 +16,17 @@ import { SPONSORSHIP_MODES, describeSponsorshipMode } from '../jobs/sponsorship'
 /** One role in the editor. The aliases are typed into one field and separated when the form is saved. */
 interface RoleRow { id: number; name: string; aliasesText: string; }
 
+/** A number field that holds nothing. The browser gives null for it, and an empty text when the field was cleared by hand. */
+function isEmpty(value: number | string | null | undefined): boolean {
+  return value === null || value === undefined || value === '';
+}
+
+/** A whole number from 0 to 100. */
+function isWholePercent(value: number | string | null | undefined): boolean {
+  const number = Number(value);
+  return Number.isInteger(number) && number >= 0 && number <= 100;
+}
+
 /** The aliases typed into one field, separated at commas, semicolons and line breaks, without blanks and repeats. */
 export function splitAliases(text: string): string[] {
   const seen = new Set<string>();
@@ -143,6 +154,17 @@ export function listed(values: string[], max = 6): string {
           </div>
 
           <div class="field">
+            <label class="field-label" for="f-minimumFit">Minimum fit score</label>
+            <input class="percent" id="f-minimumFit" pInputText type="number" inputmode="numeric" min="0" max="100" step="1" name="minimumFitScore" [(ngModel)]="form.minimumFitScore" [placeholder]="'' + p.defaults.minimumFitScore" aria-describedby="fit-hint" [attr.aria-invalid]="fitInvalid() ? 'true' : null" />
+            @if (fitInvalid()) { <small class="field-error" role="alert" data-testid="fit-error">Enter a whole number from 0 to 100, or leave the field empty.</small> }
+            <small class="field-hint" id="fit-hint" data-testid="fit-hint">
+              An analysed job is marked as qualified when its fit score reaches this number. The score is worked out by fixed rules from the job's analysis, your verified skills and these preferences, and the job page shows how. A change applies from the next analysis on: a job that is analysed already keeps its status until you analyse it again.
+              @if (p.minimumFitScore === null || p.minimumFitScore === undefined) { While the field is empty, the starting value from the app's configuration applies: {{ p.defaults.minimumFitScore }}. It is not written into your data. }
+              @else { Empty the field and save to go back to the starting value of {{ p.defaults.minimumFitScore }}. }
+            </small>
+          </div>
+
+          <div class="field">
             <label class="field-label" for="sponsorship-mode">Visa sponsorship</label>
             <p-select inputId="sponsorship-mode" name="sponsorshipMode" [(ngModel)]="form.sponsorshipMode" [options]="sponsorshipModeOptions" optionLabel="label" optionValue="value" appendTo="body" />
             <small class="field-hint" data-testid="sponsorship-mode-hint">{{ sponsorshipModeMeaning() }} The setting decides which postings discovery imports and which jobs the Jobs list shows first; no job is hidden for good. What a posting says about sponsorship never says whether you would be granted a visa.</small>
@@ -225,7 +247,7 @@ export class JobSearchPreferencesComponent {
 
   form = {
     preferredCountries: [] as string[], priorityCountries: [] as string[], workModes: [] as WorkMode[],
-    minimumSkillCoveragePercent: null as number | null, sponsorshipMode: 'RELAXED' as SponsorshipMode,
+    minimumSkillCoveragePercent: null as number | null, minimumFitScore: null as number | null, sponsorshipMode: 'RELAXED' as SponsorshipMode,
     includeRemoteWithoutArea: true, locationKeywordsText: '',
     linkedInProfileUrl: '', salaryExpectation: '', workAuthorization: ''
   };
@@ -256,16 +278,10 @@ export class JobSearchPreferencesComponent {
   nameless(role: RoleRow): boolean { return !role.name.trim() && splitAliases(role.aliasesText).length > 0; }
 
   /** An empty field is not a mistake: it means that the user has no minimum of their own. */
-  minimumEmpty(): boolean {
-    const value = this.form.minimumSkillCoveragePercent as number | string | null | undefined;
-    return value === null || value === undefined || value === '';
-  }
-
-  minimumInvalid(): boolean {
-    if (this.minimumEmpty()) return false;
-    const value = Number(this.form.minimumSkillCoveragePercent);
-    return !Number.isInteger(value) || value < 0 || value > 100;
-  }
+  minimumEmpty(): boolean { return isEmpty(this.form.minimumSkillCoveragePercent); }
+  minimumInvalid(): boolean { return !isEmpty(this.form.minimumSkillCoveragePercent) && !isWholePercent(this.form.minimumSkillCoveragePercent); }
+  fitEmpty(): boolean { return isEmpty(this.form.minimumFitScore); }
+  fitInvalid(): boolean { return !isEmpty(this.form.minimumFitScore) && !isWholePercent(this.form.minimumFitScore); }
 
   /**
    * The countries to choose from: those the app can tell from a location, which the API names, and beside them any
@@ -313,8 +329,9 @@ export class JobSearchPreferencesComponent {
 
   async save(): Promise<void> {
     const nameless = this.roles().some(role => this.nameless(role));
-    if (nameless || this.minimumInvalid()) {
-      this.error.set(['Nothing was saved.', nameless ? 'A role with aliases needs a name.' : '', this.minimumInvalid() ? 'The minimum skill match is a whole number from 0 to 100.' : ''].filter(Boolean).join(' '));
+    if (nameless || this.minimumInvalid() || this.fitInvalid()) {
+      this.error.set(['Nothing was saved.', nameless ? 'A role with aliases needs a name.' : '', this.minimumInvalid() ? 'The minimum skill match is a whole number from 0 to 100.' : '',
+        this.fitInvalid() ? 'The minimum fit score is a whole number from 0 to 100.' : ''].filter(Boolean).join(' '));
       return;
     }
 
@@ -338,6 +355,9 @@ export class JobSearchPreferencesComponent {
       // none was saved: saving a role must not make the starting value the user's.
       if (!this.minimumEmpty()) body.minimumSkillCoveragePercent = Number(this.form.minimumSkillCoveragePercent);
       else if (this.preferences()?.minimumSkillCoveragePercent != null) body.resetMinimumSkillCoveragePercent = true;
+      // The same for the fit score from which a job is marked as qualified.
+      if (!this.fitEmpty()) body.minimumFitScore = Number(this.form.minimumFitScore);
+      else if (this.preferences()?.minimumFitScore != null) body.resetMinimumFitScore = true;
       // The box is sent once it is the user's decision, not while it only shows what a search does without one.
       if (this.remoteDecided) body.includeRemoteWithoutArea = this.form.includeRemoteWithoutArea;
       const saved = await this.api.updateJobSearchPreferences(body);
@@ -370,6 +390,7 @@ export class JobSearchPreferencesComponent {
       workModes: [...p.workModes],
       // The user's own number, or nothing: the starting value is shown beside the field, not in it.
       minimumSkillCoveragePercent: p.minimumSkillCoveragePercent ?? null,
+      minimumFitScore: p.minimumFitScore ?? null,
       sponsorshipMode: p.sponsorshipMode ?? 'RELAXED',
       // What a search does now: the user's own decision, or that such roles count while there is none.
       includeRemoteWithoutArea: p.includeRemoteWithoutArea ?? p.effective.includeRemoteWithoutArea ?? true,

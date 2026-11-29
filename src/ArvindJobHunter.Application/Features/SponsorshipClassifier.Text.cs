@@ -33,7 +33,7 @@ public static partial class SponsorshipClassifier
     /// </summary>
     private readonly record struct Part(string Text, bool CutBefore = false, bool CutAfter = false, int CoreStart = 0, int CoreEnd = int.MaxValue);
 
-    /// <summary>A line of the text: whether it began with a list mark, holds list marks inside, and is short and without a full stop.</summary>
+    /// <summary>A line of the text: whether it began with a list mark, holds list marks inside, and is short.</summary>
     private sealed record Line(string Text, bool Bullet, bool Inline, bool Short);
 
     /// <summary>A sentence or a list item, with the heading of the list it stands in.</summary>
@@ -64,13 +64,12 @@ public static partial class SponsorshipClassifier
             foreach (var part in Windows(place)) yield return new Segment(part.Text, CutBefore: part.CutBefore, CutAfter: part.CutAfter, CoreStart: part.CoreStart, CoreEnd: part.CoreEnd);
     }
 
-    private static bool IsValue(string text) =>
-        text.Length <= MaxValueLength && (NegativeValue().IsMatch(text) || PositiveValue().IsMatch(text) || PossibleValue().IsMatch(text));
+    private static bool IsValue(string text) => NegativeValue().IsMatch(text) || PositiveValue().IsMatch(text) || PossibleValue().IsMatch(text);
 
     /// <summary>
     /// The sentences and list items of the lines, each with the heading that introduces it. A heading holds for the
-    /// line right after it and for the list that line begins: the items that follow when it is an item, the short
-    /// lines that follow when it is a short line. It does not hold for the next list.
+    /// line right after it and for the list that line begins: the items that follow when it is an item, and otherwise
+    /// the short lines that follow. It does not hold for the next list.
     /// </summary>
     private static List<Unit> Units(List<Line> lines)
     {
@@ -85,7 +84,7 @@ public static partial class SponsorshipClassifier
             if (current is not null)
             {
                 if (i == headingAt + 1) items = line.Bullet;
-                else if (items ? !line.Bullet : line.Bullet || !line.Short) current = null;
+                else if (items ? !line.Bullet : !line.Short) current = null;
             }
 
             var parts = SentenceEnd().Split(line.Text).Select(part => part.Trim().TrimStart('-', '–', '—', '*', '•', ' ')).Where(part => part.Length > 0).ToList();
@@ -93,8 +92,9 @@ public static partial class SponsorshipClassifier
             for (var p = 0; p < parts.Count; p++)
             {
                 units.Add(new Unit(parts[p], p == 0 ? current : heading));
-                // "We do not offer: • Remote work • Visa sponsorship": what stands before the first mark introduces the rest of the line.
-                if (p == 0 && line.Inline && !line.Bullet && parts.Count > 1 && (parts[0].EndsWith(':') || KindOf(parts[0]) != HeadingKind.Neutral))
+                // "We do not offer: • Remote work • Visa sponsorship": what stands before the first mark introduces the
+                // rest of the line. Under a heading that says what is not offered, it is one of the things not offered.
+                if (p == 0 && line.Inline && !line.Bullet && parts.Count > 1 && current is not { Kind: HeadingKind.Refusing } && (parts[0].EndsWith(':') || KindOf(parts[0]) != HeadingKind.Neutral))
                     heading = new Heading(parts[0], KindOf(parts[0]));
             }
 
@@ -109,24 +109,23 @@ public static partial class SponsorshipClassifier
     }
 
     /// <summary>
-    /// Whether a line introduces what follows it: it ends in a colon, it says by its form that something is to follow
-    /// ("What we don't offer", "We cannot offer the following."), it stands without a full stop right before a list,
-    /// or it is a short line of its own that names what is offered ("Benefits", "What's in it for you?"). A sentence
-    /// introduces the list right after it when it says that something follows, or when what it states is that things
-    /// are offered ("We offer a great package."); a sentence that merely has such a word in it does not.
+    /// Whether a line introduces what follows it: it ends in a colon, it says by its form that something is not
+    /// offered ("What we don't offer", "We cannot offer the following."), it says what is offered ("Benefits", "What's
+    /// in it for you?", and "We offer a great package." right before a list), or it stands without a full stop right
+    /// before a list. A question or a sentence that says neither introduces nothing, and neither does a list item
+    /// that is no heading.
     /// </summary>
     private static bool Introduces(Line line, string last, Line next)
     {
-        var words = WordCount(last);
-        if (words == 0 || words > MaxHeadingWords) return false;
+        if (WordCount(last) == 0) return false;
         if (last.EndsWith(':')) return true;
         var kind = KindOf(last);
         if (kind == HeadingKind.Refusing) return true;
-        // Of the questions, only the few that name what is offered are that kind of heading.
-        if (last[^1] == '?') return kind == HeadingKind.Offering && !line.Bullet;
-        if (last[^1] is '.' or '!') return next.Bullet && (Follows().IsMatch(last) || kind == HeadingKind.Offering && OfferingStatement().IsMatch(last));
         if (line.Bullet) return false;
-        return next.Bullet || kind == HeadingKind.Offering && line.Short && words <= MaxShortHeadingWords;
+        // A question that names what is offered is a heading. A sentence that does so is one for the list right after it.
+        if (last[^1] == '?') return kind == HeadingKind.Offering;
+        if (last[^1] is '.' or '!') return next.Bullet && kind == HeadingKind.Offering;
+        return next.Bullet || kind == HeadingKind.Offering;
     }
 
     private static List<Line> Lines(string text)
@@ -144,8 +143,7 @@ public static partial class SponsorshipClassifier
                 body += " " + raw[++i];
             if (body.Length == 0) continue;
             var words = WordCount(body);
-            var closed = body[^1] is '.' or '!' or '?';
-            lines.Add(new Line(body, mark.Success, InlineMark().IsMatch(body), words > 0 && words <= MaxItemWords && !closed));
+            lines.Add(new Line(body, mark.Success, InlineMark().IsMatch(body), words > 0 && words <= MaxItemWords));
         }
 
         return lines;
@@ -195,12 +193,19 @@ public static partial class SponsorshipClassifier
 
     /// <summary>
     /// The text without tags, with every run of blanks as one blank and every line break as one line break. Done in
-    /// one pass over the characters, so that the time does not grow faster than the text.
+    /// one pass over the characters, so that the time does not grow faster than the text. A text longer than is read
+    /// is cut, and <paramref name="cut"/> says so: what was not read must not be taken for silence.
     /// </summary>
-    private static string Clean(string? text)
+    private static string Clean(string? text, out bool cut)
     {
+        cut = false;
         if (string.IsNullOrWhiteSpace(text)) return "";
-        if (text.Length > MaxRawLength) text = text[..MaxRawLength];
+        if (text.Length > MaxRawLength)
+        {
+            text = text[..MaxRawLength];
+            cut = true;
+        }
+
         // Some sources give the tags themselves as entities ("&lt;li&gt;"), so what is left after the tags have been
         // taken out and the entities read is looked at once more.
         var plain = WebUtility.HtmlDecode(WithoutTags(text));
@@ -209,13 +214,19 @@ public static partial class SponsorshipClassifier
         bool blank = false, lineBreak = false;
         foreach (var raw in plain)
         {
-            var ch = raw switch { '\u2019' or '\u2018' => '\'', '\u00A0' or '\u200B' or '\uFEFF' => ' ', _ => raw };
+            // A blank that has no width, and the mark some files begin with, are no blanks to .NET.
+            var ch = raw switch { '\u2019' or '\u2018' => '\'', '\u200B' or '\uFEFF' => ' ', _ => raw };
             if (ch is '\n' or '\r' or '\u2028' or '\u2029' or '\f' or '\v') { lineBreak = true; continue; }
             if (char.IsWhiteSpace(ch)) { blank = true; continue; }
+            if (builder.Length >= MaxTextLength)
+            {
+                cut = true;
+                break;
+            }
+
             if (builder.Length > 0) builder.Append(lineBreak ? "\n" : blank ? " " : "");
             blank = lineBreak = false;
             builder.Append(ch);
-            if (builder.Length >= MaxTextLength) break;
         }
 
         return builder.ToString();
@@ -253,13 +264,9 @@ public static partial class SponsorshipClassifier
     [GeneratedRegex(@"^\p{Ll}", RegexOptions.None, TimeoutMs)]
     private static partial Regex Continuation();
 
-    // Inside a line: a full stop, question mark or exclamation mark before a new sentence, a list mark, a dash that
-    // starts a list item, or a semicolon. No sentence ends after an abbreviation ("U.S. visa", "e.g. visas"); "No."
-    // is one only before a number ("No. 5"), and otherwise an answer.
-    [GeneratedRegex(@"(?<=[.!?])(?<!\b\p{L}\.)(?<!\b(?i:e\.g|i\.e|etc|incl|approx|inc|ltd|co|corp|mr|ms|mrs|dr|st|vs)\.)(?<!\b(?i:no)\.(?=\s+\p{N}))\s+(?=[\p{Lu}\p{N}""'(\[])|\s*[•·●▪■◦‣▸►]\s*|\s+[-–—*]\s+(?=\p{Lu})|;\s+", RegexOptions.CultureInvariant, TimeoutMs)]
+    // Inside a line: a full stop, question mark or exclamation mark before a new sentence, a list mark, or a semicolon.
+    // No sentence ends after a single letter with a full stop ("U.S. visa", "e.g. visas") or after one of the usual
+    // abbreviations ("incl. visas"); "No." is an abbreviation only before a number ("No. 5"), and otherwise an answer.
+    [GeneratedRegex(@"(?<=[.!?])(?<!\b\p{L}\.)(?<!\b(?i:etc|incl|approx|inc|ltd|co|corp|mr|ms|mrs|dr|st|vs)\.)(?<!\b(?i:no)\.(?=\s+\p{N}))\s+(?=[\p{Lu}\p{N}""'(\[])|\s*[•·●▪■◦‣▸►]\s*|;\s+", RegexOptions.CultureInvariant, TimeoutMs)]
     private static partial Regex SentenceEnd();
-
-    // "We offer the following.", "The package is as follows."
-    [GeneratedRegex(@"\b(?:the\s+following|as\s+follows|below)\W*$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeoutMs)]
-    private static partial Regex Follows();
 }

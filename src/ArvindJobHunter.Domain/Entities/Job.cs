@@ -40,11 +40,16 @@ public sealed record Job(
     public Job WithAnalysis(JobAnalysis analysis) =>
         this with { Analysis = analysis, Status = JobStatus.ANALYZED, CountryCode = ResolveCountryCode(), UpdatedAt = DateTimeOffset.UtcNow };
 
+    /// <summary>
+    /// Stores the fit. The job is marked as qualified when the score reaches the threshold and rests on the skills
+    /// the posting requires: a posting whose analysis names no required skill is not qualified by its title and its
+    /// place alone.
+    /// </summary>
     public Job WithMatch(JobMatch match, int qualificationThreshold) =>
         this with
         {
             Match = match,
-            Status = match.Score >= qualificationThreshold ? JobStatus.QUALIFIED : Status,
+            Status = match.Score >= qualificationThreshold && (match.Fit is null || match.Fit.RestsOnRequiredSkills()) ? JobStatus.QUALIFIED : Status,
             UpdatedAt = DateTimeOffset.UtcNow
         };
 
@@ -59,9 +64,58 @@ public sealed record JobAnalysis(
     IReadOnlyList<string> Responsibilities,
     DateTimeOffset AnalyzedAt);
 
+/// <summary>
+/// How well a job fits. <c>MatchedSkills</c> are verified skills of the user, <c>MissingSkills</c> requirements of
+/// the posting that none of them covers. <c>Fit</c> says how the score was worked out; a match stored by an earlier
+/// version, whose score a model gave, has none.
+/// </summary>
 public sealed record JobMatch(
     int Score,
     IReadOnlyList<string> MatchedSkills,
     IReadOnlyList<string> MissingSkills,
     string Reason,
-    DateTimeOffset MatchedAt);
+    DateTimeOffset MatchedAt,
+    JobFitBreakdown? Fit = null);
+
+/// <summary>The parts a fit score is made of. The keys are stored with a job and read by the pages.</summary>
+public static class JobFitComponents
+{
+    public const string RequiredSkills = "REQUIRED_SKILLS";
+    public const string PreferredSkills = "PREFERRED_SKILLS";
+    public const string Role = "ROLE";
+    public const string Location = "LOCATION";
+    public const string WorkMode = "WORK_MODE";
+    public const string Sponsorship = "SPONSORSHIP";
+    public const string Freshness = "FRESHNESS";
+}
+
+/// <summary>
+/// One part of a fit score: what it can earn, what it earned, and what that rests on. <c>Points</c> is null for a
+/// part that could not be evaluated; such a part is left out of the total.
+/// </summary>
+public sealed record JobFitComponent(
+    string Key,
+    string Label,
+    int Weight,
+    int? Points,
+    string Detail,
+    IReadOnlyList<string> Matched,
+    IReadOnlyList<string> Missing);
+
+/// <summary>
+/// How a fit score was worked out: by which version of the rules, from which parts, out of how many of the 100
+/// points, and with which reservations.
+/// </summary>
+public sealed record JobFitBreakdown(
+    int RulesVersion,
+    IReadOnlyList<JobFitComponent> Components,
+    int EvaluatedWeight,
+    IReadOnlyList<string> Warnings)
+{
+    /// <summary>
+    /// Whether the skills the posting requires were compared with the verified skills. A score that does not rest on
+    /// them marks no job as qualified. A method, so that it is not written to the data file.
+    /// </summary>
+    public bool RestsOnRequiredSkills() =>
+        (Components ?? []).Any(part => part.Key == JobFitComponents.RequiredSkills && part.Points is not null);
+}

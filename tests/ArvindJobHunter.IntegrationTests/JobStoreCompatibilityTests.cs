@@ -92,6 +92,9 @@ public sealed class JobStoreCompatibilityTests : IDisposable
         Assert.Null(offer.Sponsorship.Snippet);
         Assert.Null(offer.Sponsorship.Correction);
         Assert.Equal(80, offer.Match!.Score);
+        // Step 2.4: a model gave that score, so there is no breakdown of it, and the job keeps the status it had.
+        Assert.Null(offer.Match.Fit);
+        Assert.Equal(JobStatus.QUALIFIED, offer.Status);
         Assert.Equal(SponsorshipStatus.EXCLUDED, Assert.Single(stored, j => j.Id == Guid.Parse(Refusal)).Sponsorship!.Status);
         Assert.Null(Assert.Single(stored, j => j.Id == Guid.Parse(NeverRead)).Sponsorship);
     }
@@ -273,6 +276,52 @@ public sealed class JobStoreCompatibilityTests : IDisposable
     }
 
     [Fact]
+    public async Task AMatchWithItsBreakdown_IsWrittenToTheFile_ReadBackAsItWas_AndReadByAnEarlierBuildWithoutIt()
+    {
+        var matchedAt = new DateTimeOffset(2026, 11, 27, 9, 0, 0, TimeSpan.Zero);
+        var fit = new JobFitBreakdown(1,
+            [
+                new JobFitComponent(JobFitComponents.RequiredSkills, "Required skills", 45, 23, "1 of 2 are covered by your verified skills.", ["C#"], ["Kafka"]),
+                new JobFitComponent(JobFitComponents.WorkMode, "Work mode", 5, null, "The posting mentions no work mode.", [], [])
+            ],
+            45, ["Only 45 of 100 points could be evaluated, so the score rests on little."]);
+        var job = (await CreateAsync(Service(), "Fits Inc", "C# and Kafka."))
+            .WithAnalysis(new JobAnalysis(["C#", "Kafka"], [], "Senior", "s", [], matchedAt))
+            .WithMatch(new JobMatch(51, ["C#"], ["Kafka"], "r", matchedAt, fit), 50);
+        await Jobs().UpsertAsync(job, CancellationToken.None);
+
+        var reloaded = Assert.Single(await Jobs().ListAsync(CancellationToken.None), stored => stored.Id == job.Id);
+
+        Assert.Equal(JobStatus.QUALIFIED, reloaded.Status);
+        Assert.Equal(51, reloaded.Match!.Score);
+        Assert.Equal(1, reloaded.Match.Fit!.RulesVersion);
+        Assert.Equal(45, reloaded.Match.Fit.EvaluatedWeight);
+        Assert.Equal(fit.Warnings, reloaded.Match.Fit.Warnings);
+        Assert.Equal(23, reloaded.Match.Fit.Components[0].Points);
+        Assert.Equal(["Kafka"], reloaded.Match.Fit.Components[0].Missing);
+        // A part that could not be evaluated is stored as that, not as a part that earned nothing.
+        Assert.Null(reloaded.Match.Fit.Components[1].Points);
+        Assert.True(reloaded.Match.Fit.RestsOnRequiredSkills());
+
+        var file = File.ReadAllText(JobsPath);
+        Assert.Contains("\"fit\"", file);
+        Assert.Contains("\"points\": null", file);
+        // Only what was worked out is stored, not what is asked of it.
+        Assert.DoesNotContain("restsOnRequiredSkills", file, StringComparison.OrdinalIgnoreCase);
+
+        // A build from before the breakdown reads the job with its score, and passes over what it does not know.
+        var earlier = Assert.Single(JsonSerializer.Deserialize<EarlierEnvelope>(file, EarlierOptions)!.Data, stored => stored.Id == job.Id);
+        using var document = JsonDocument.Parse(file);
+        var match = document.RootElement.GetProperty("data").EnumerateArray().Single(stored => stored.GetProperty("id").GetGuid() == job.Id).GetProperty("match");
+        var earlierMatch = JsonSerializer.Deserialize<EarlierMatch>(match.GetRawText(), EarlierOptions)!;
+        Assert.Equal("Fits Inc", earlier.Company);
+        Assert.Equal(JobStatus.QUALIFIED, earlier.Status);
+        Assert.Equal(51, earlierMatch.Score);
+        Assert.Equal(["C#"], earlierMatch.MatchedSkills);
+        Assert.Equal(["Kafka"], earlierMatch.MissingSkills);
+    }
+
+    [Fact]
     public async Task AStatusNameThisBuildDoesNotKnow_IsPassedOver_AndTheFileIsNotSetAside()
     {
         // As a later build might write it: the name every build knows, and beside it one that only the later build knows.
@@ -368,6 +417,8 @@ public sealed class JobStoreCompatibilityTests : IDisposable
         // Step 2.3: nothing is decided for the user about remote roles without a place, and no place is listed.
         Assert.Null(loaded.IncludeRemoteWithoutArea);
         Assert.Empty(loaded.LocationKeywords);
+        // Step 2.4: no fit score of the user's own, so the one of the configuration applies.
+        Assert.Null(loaded.MinimumFitScore);
         Assert.Equal("https://www.linkedin.com/in/jordan-avery/", loaded.LinkedInProfileUrl);
         // Reading changes nothing in the file.
         Assert.Equal(EarlierPreferences, File.ReadAllText(Path.Combine(directory, "job-search-preferences.json")));
@@ -385,6 +436,7 @@ public sealed class JobStoreCompatibilityTests : IDisposable
             PriorityCountries = ["Netherlands"],
             WorkModes = ["Remote", "Hybrid"],
             MinimumSkillCoveragePercent = 45,
+            MinimumFitScore = 70,
             IncludeRemoteWithoutArea = false,
             LocationKeywords = ["Rhein-Main", "Leiden"]
         }, CancellationToken.None);
@@ -399,6 +451,7 @@ public sealed class JobStoreCompatibilityTests : IDisposable
         // Two modes are not the one mode of earlier versions.
         Assert.Null(reloaded.WorkMode);
         Assert.Equal(45, reloaded.MinimumSkillCoveragePercent);
+        Assert.Equal(70, reloaded.MinimumFitScore);
         Assert.False(reloaded.IncludeRemoteWithoutArea);
         Assert.Equal(["Rhein-Main", "Leiden"], reloaded.LocationKeywords);
         // What was there before is still there.
@@ -409,6 +462,7 @@ public sealed class JobStoreCompatibilityTests : IDisposable
         Assert.Contains("\"roleFamilies\"", file);
         Assert.Contains("\"aliases\"", file);
         Assert.Contains("\"minimumSkillCoveragePercent\": 45", file);
+        Assert.Contains("\"minimumFitScore\": 70", file);
         // Only what the user saved is stored: nothing that is worked out from it.
         Assert.DoesNotContain("\"terms\"", file);
     }
@@ -471,6 +525,9 @@ public sealed class JobStoreCompatibilityTests : IDisposable
         EarlierEvidence? Sponsorship = null, RecruiterContact? Recruiter = null, string? CountryCode = null);
 
     private sealed record EarlierEnvelope(int SchemaVersion, DateTimeOffset LastUpdated, List<EarlierJob> Data);
+
+    // A match as a build from before the breakdown reads it.
+    private sealed record EarlierMatch(int Score, IReadOnlyList<string> MatchedSkills, IReadOnlyList<string> MissingSkills, string Reason, DateTimeOffset MatchedAt);
 
     // The serializer options of those builds.
     private static readonly JsonSerializerOptions EarlierOptions = new()

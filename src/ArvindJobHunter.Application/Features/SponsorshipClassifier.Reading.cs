@@ -23,6 +23,8 @@ public static partial class SponsorshipClassifier
     private static Finding? ReadSentence(Segment segment, string? company, bool isTheJob)
     {
         var s = segment.Text;
+        // A sentence is in view as a whole. Of a long run only a part is, and a rule looks a fixed way around what it found.
+        var whole = !segment.Cut;
         var sponsor = segment.Find(SponsorWord());
         var visa = segment.Find(VisaContext());
         if (!sponsor.Success) return ReadVisaHelp(segment, visa);
@@ -62,7 +64,7 @@ public static partial class SponsorshipClassifier
         // "Without sponsorship" says that the role is for people who need none. As a condition, a preference or a
         // question of either case ("with or without sponsorship") it does not.
         if (segment.Find(RefusalWithoutSponsorship()) is { Success: true } without)
-            return Softened().IsMatch(Near(s, without)) ? mention : Found(Reading.Refusal, without);
+            return Softened().IsMatch(Near(s, without, whole)) ? mention : Found(Reading.Refusal, without);
 
         // "Sponsorship ... is not available". When a verb that offers governs the sponsorship and other words stand
         // before the negation ("we offer sponsorship and relocation is not included"), the negation may belong to
@@ -72,13 +74,15 @@ public static partial class SponsorshipClassifier
 
         // "Candidates who do not require sponsorship": the role is for people who need none.
         if (segment.Find(NoNeed()) is { Success: true } noNeed)
-            return Softened().IsMatch(Near(s, noNeed)) ? mention : Found(Reading.Refusal, noNeed);
+            return Softened().IsMatch(Near(s, noNeed, whole)) ? mention : Found(Reading.Refusal, noNeed);
 
         // What stands before a colon may say what the rest is a list of: "Not included: relocation and visa sponsorship."
         // A part of a long run is neither a list item nor a line with a heading of its own.
         var heading = segment.Cut ? null : segment.Heading;
         var from = 0;
-        if (!segment.Cut && LeadIn(s) is { } lead && SponsorWord().IsMatch(s[lead.From..])) (heading, from) = lead;
+        // Under a heading that says what is not offered, the words before a colon belong to the item ("Benefits: visa
+        // sponsorship" under "What we don't offer"), and do not make of it something that is offered.
+        if (!segment.Cut && heading is not { Kind: HeadingKind.Refusing } && LeadIn(s) is { } lead && SponsorWord().IsMatch(s[lead.From..])) (heading, from) = lead;
         var body = s[from..];
 
         // "What we don't offer:" / "Visa sponsorship". The two are shown together, as the posting means them.
@@ -87,7 +91,7 @@ public static partial class SponsorshipClassifier
 
         // The words that hedge may themselves negate ("cannot guarantee"), so only what stands around them is looked at.
         if (segment.Find(Hedge()) is { Success: true } maybe)
-            return new Finding(NegatedBefore(s, maybe.Index) || NegatedAfter(After(s, maybe.Index + maybe.Length)) ? Reading.Mention : Reading.Possible, s, sponsor.Index, Phrase(maybe));
+            return new Finding(NegatedBefore(s, maybe.Index) || NegatedAfter(After(s, maybe.Index + maybe.Length, whole)) ? Reading.Mention : Reading.Possible, s, sponsor.Index, Phrase(maybe));
 
         // A statement that offers: one of the shapes on the list, standing unqualified.
         if (Offered(segment, body, from > 0 || !segment.CutBefore, company) is { } offered)
@@ -118,7 +122,7 @@ public static partial class SponsorshipClassifier
         if (segment.Find(LicensedSponsor()) is { Success: true } licensed)
         {
             if (NegatedBefore(s, licensed.Index)) return Found(Reading.Refusal, licensed);
-            return Found(Negation().IsMatch(Near(s, licensed)) ? Reading.Mention : Reading.Possible, licensed);
+            return Found(Negation().IsMatch(Near(s, licensed, whole)) ? Reading.Mention : Reading.Possible, licensed);
         }
 
         return mention;
@@ -146,7 +150,7 @@ public static partial class SponsorshipClassifier
         // What the applicant must have or do says nothing about what the employer offers.
         if (ApplicantDuty().IsMatch(scope)) return mention;
         if (segment.Find(VisaSupport()) is not { Success: true } help) return mention;
-        var clear = !Negation().IsMatch(help.Value) && !NegatedBefore(s, help.Index) && !Doubt().IsMatch(s[Math.Max(0, help.Index - Reach)..help.Index]) && !NegatedAfter(After(s, help.Index + help.Length));
+        var clear = !Negation().IsMatch(help.Value) && !NegatedBefore(s, help.Index) && !Doubt().IsMatch(Before(s, help.Index, !segment.Cut)) && !NegatedAfter(After(s, help.Index + help.Length, !segment.Cut));
         return new Finding(clear ? Reading.Possible : Reading.Mention, s, help.Index, Phrase(help));
     }
 
@@ -190,7 +194,6 @@ public static partial class SponsorshipClassifier
         var colon = s.IndexOf(':');
         if (colon <= 0 || colon >= s.Length - 1) return null;
         var before = s[..colon];
-        if (WordCount(before) > MaxHeadingWords) return null;
         var kind = KindOf(before);
         if (kind == HeadingKind.Neutral) return null;
         var from = colon + 1;
@@ -206,9 +209,10 @@ public static partial class SponsorshipClassifier
         if (!HeadingHint().IsMatch(text)) return HeadingKind.Neutral;
         if (RefusingHeading().IsMatch(text)) return HeadingKind.Refusing;
         // "What's in it for you?" names what is offered. Any other question asks, and so does a line that has the
-        // reader choose ("Which benefits matter to you:").
+        // reader choose or answer ("Which benefits matter to you:", "Current compensation:"). A line about duties, or
+        // about what the employer sells ("Our package for clients includes:"), names something else.
         if (OfferingQuestion().IsMatch(text)) return HeadingKind.Offering;
-        if (text.Contains('?') || Negation().IsMatch(text) || Doubt().IsMatch(text) || Duty().IsMatch(text) || AsksTheReader().IsMatch(text)) return HeadingKind.Neutral;
+        if (text.Contains('?') || Negation().IsMatch(text) || Doubt().IsMatch(text) || Duty().IsMatch(text) || AsksTheReader().IsMatch(text) || AboutSomethingElse().IsMatch(text)) return HeadingKind.Neutral;
         return OfferingHeading().IsMatch(text) ? HeadingKind.Offering : HeadingKind.Neutral;
     }
 

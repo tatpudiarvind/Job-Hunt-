@@ -70,7 +70,15 @@ export interface MasterResumeUploadResult {
 export interface DataImportResult { importedFiles: string[]; skippedEntries: string[]; backupDirectory: string; factsResetForReview: number; }
 
 export interface JobAnalysis { requiredSkills: string[]; niceToHaveSkills: string[]; seniorityLevel: string; summary: string; responsibilities: string[]; }
-export interface JobMatch { score: number; matchedSkills: string[]; missingSkills: string[]; reason: string; matchedAt: string; }
+/**
+ * One part of a fit score. `points` is null when the part could not be evaluated: it then counts neither for nor
+ * against the job. `matched` and `missing` are requirements of the posting, in its words.
+ */
+export interface JobFitComponent { key: string; label: string; weight: number; points: number | null; detail: string; matched: string[]; missing: string[]; }
+/** How a fit score was worked out: every part with its weight and its points, and what the score rests on. */
+export interface JobFitBreakdown { rulesVersion: number; components: JobFitComponent[]; evaluatedWeight: number; warnings: string[]; }
+/** `fit` is absent on a match that an earlier version stored: that score came from a model, and has no breakdown. */
+export interface JobMatch { score: number; matchedSkills: string[]; missingSkills: string[]; reason: string; matchedAt: string; fit?: JobFitBreakdown | null; }
 export interface Job {
   id: string; title: string; company: string; location: string; source: string; url: string | null; description: string;
   status: 'DISCOVERED' | 'ANALYZED' | 'QUALIFIED' | 'DISMISSED'; createdAt: string; updatedAt: string;
@@ -186,7 +194,7 @@ export interface RoleFamily { name: string; aliases: string[]; }
 export type WorkMode = 'Remote' | 'Hybrid' | 'Onsite';
 
 /** The starting values of the app's configuration. They apply to a setting only while the user has saved nothing for it. */
-export interface JobSearchDefaults { roleFamilies: RoleFamily[]; countries: string[]; priorityCountries: string[]; minimumSkillCoveragePercent: number; }
+export interface JobSearchDefaults { roleFamilies: RoleFamily[]; countries: string[]; priorityCountries: string[]; minimumSkillCoveragePercent: number; /** The fit score from which a job is marked as qualified while the user has saved none. */ minimumFitScore: number; }
 
 /** What a search uses now: for each setting the saved value, or the starting value while none is saved. */
 export interface EffectiveJobSearchPreferences {
@@ -194,6 +202,8 @@ export interface EffectiveJobSearchPreferences {
   countries: string[]; countriesAreDefaults: boolean;
   priorityCountries: string[]; workModes: WorkMode[];
   minimumSkillCoveragePercent: number; minimumSkillCoverageIsDefault: boolean;
+  /** The fit score from which an analysed job is marked as qualified, and whether that is the starting value. */
+  minimumFitScore: number; minimumFitScoreIsDefault: boolean;
   /** Whether a remote role that names no place is in scope. It is, until the user says otherwise. */
   includeRemoteWithoutArea: boolean;
   locationKeywords: string[];
@@ -219,6 +229,8 @@ export interface JobSearchPreferences {
   sponsorshipMode: SponsorshipMode;
   /** Null until the user has saved one; the starting value applies until then. */
   minimumSkillCoveragePercent: number | null;
+  /** The user's own minimum fit score. Null while none is saved: the starting value then applies. */
+  minimumFitScore: number | null;
   /** Null until the user has decided; such roles count until then. */
   includeRemoteWithoutArea: boolean | null;
   /** Places the user also looks in, as postings write them. */
@@ -240,6 +252,10 @@ export interface JobSearchPreferencesUpdate {
   minimumSkillCoveragePercent?: number;
   /** Takes a saved minimum away, so that the starting value applies again. */
   resetMinimumSkillCoveragePercent?: boolean;
+  /** The user's own minimum fit score. Left out while the field is empty. */
+  minimumFitScore?: number;
+  /** Takes a saved minimum fit score away, so that the starting value applies again. */
+  resetMinimumFitScore?: boolean;
   sponsorshipMode: SponsorshipMode;
   /** Left out until the user has ticked or cleared the box, or had decided it before. */
   includeRemoteWithoutArea?: boolean;

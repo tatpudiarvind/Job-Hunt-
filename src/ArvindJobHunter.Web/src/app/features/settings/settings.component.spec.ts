@@ -15,12 +15,12 @@ const settings: Settings = {
 const preferences: JobSearchPreferences = {
   preferredCountries: ['Germany'], priorityCountries: [], linkedInProfileUrl: null, resumeLinkedInProfileUrl: 'https://www.linkedin.com/in/asha-verma',
   effectiveLinkedInProfileUrl: 'https://www.linkedin.com/in/asha-verma', preferredRoles: ['Backend Engineer'], roleFamilies: [{ name: 'Backend Engineer', aliases: [] }],
-  workMode: null, workModes: [], salaryExpectation: null, workAuthorization: null, sponsorshipMode: 'STRICT', minimumSkillCoveragePercent: 60,
+  workMode: null, workModes: [], salaryExpectation: null, workAuthorization: null, sponsorshipMode: 'STRICT', minimumSkillCoveragePercent: 60, minimumFitScore: null,
   includeRemoteWithoutArea: null, locationKeywords: [], knownCountries: ['Germany'],
-  defaults: { roleFamilies: [], countries: [], priorityCountries: [], minimumSkillCoveragePercent: 60 },
+  defaults: { roleFamilies: [], countries: [], priorityCountries: [], minimumSkillCoveragePercent: 60, minimumFitScore: 60 },
   effective: {
     roleFamilies: [{ name: 'Backend Engineer', aliases: [] }], rolesAreDefaults: false, countries: ['Germany'], countriesAreDefaults: false,
-    priorityCountries: [], workModes: [], minimumSkillCoveragePercent: 60, minimumSkillCoverageIsDefault: false,
+    priorityCountries: [], workModes: [], minimumSkillCoveragePercent: 60, minimumSkillCoverageIsDefault: false, minimumFitScore: 60, minimumFitScoreIsDefault: true,
     includeRemoteWithoutArea: true, locationKeywords: [], countriesMatchedByNameOnly: []
   }
 };

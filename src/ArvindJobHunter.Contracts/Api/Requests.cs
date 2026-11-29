@@ -76,7 +76,8 @@ public sealed record JobSearchDefaultsResponse(
     IReadOnlyList<RoleFamilyDto> RoleFamilies,
     IReadOnlyList<string> Countries,
     IReadOnlyList<string> PriorityCountries,
-    int MinimumSkillCoveragePercent);
+    int MinimumSkillCoveragePercent,
+    int MinimumFitScore = 60);
 
 /// <summary>What a search uses now: for each setting the saved value, or the starting value while none is saved.</summary>
 public sealed record EffectiveJobSearchPreferencesResponse(
@@ -91,7 +92,10 @@ public sealed record EffectiveJobSearchPreferencesResponse(
     bool IncludeRemoteWithoutArea = true,
     IReadOnlyList<string>? LocationKeywords = null,
     // Target countries the application knows no city and no other name of. They are looked for by their name only.
-    IReadOnlyList<string>? CountriesMatchedByNameOnly = null);
+    IReadOnlyList<string>? CountriesMatchedByNameOnly = null,
+    // The fit score from which an analysed job is marked as qualified, and whether that is the starting value.
+    int MinimumFitScore = 60,
+    bool MinimumFitScoreIsDefault = true);
 
 /// <summary>
 /// What the user saved, beside the starting values and what a search uses. <c>PreferredRoles</c> holds the names of
@@ -117,7 +121,9 @@ public sealed record JobSearchPreferencesResponse(
     bool? IncludeRemoteWithoutArea = null,
     IReadOnlyList<string>? LocationKeywords = null,
     // The countries the application can tell from a location, for the form to offer.
-    IReadOnlyList<string>? KnownCountries = null);
+    IReadOnlyList<string>? KnownCountries = null,
+    // Null while the user has saved none: the starting value then applies.
+    int? MinimumFitScore = null);
 
 public sealed record UpdateSettingsRequest(string? Mode, string? LlmProvider, string? LlmDisplayName, string? LlmBaseUrl, string? LlmApiKey, string? LlmModel, string? MasterResumePath);
 
@@ -141,7 +147,10 @@ public sealed record UpdateJobSearchPreferencesRequest(
     int? MinimumSkillCoveragePercent = null,
     bool? IncludeRemoteWithoutArea = null,
     IReadOnlyList<string>? LocationKeywords = null,
-    bool? ResetMinimumSkillCoveragePercent = null);
+    bool? ResetMinimumSkillCoveragePercent = null,
+    // The fit score from which a job is marked as qualified. Left out, the saved one stays; reset, the starting value applies again.
+    int? MinimumFitScore = null,
+    bool? ResetMinimumFitScore = null);
 
 public sealed record UpdateGoogleOAuthSettingsRequest(
     [property: Required] string ClientId,

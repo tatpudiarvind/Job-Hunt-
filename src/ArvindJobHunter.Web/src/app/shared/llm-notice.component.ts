@@ -26,7 +26,7 @@ export function providerHost(baseUrl: string): string {
         @if (remote()) {
           <span>
             <b>{{ s.llmDisplayName }}</b> ({{ s.llmModel }} at {{ host() }}) analyses jobs and writes the proposals.
-            Analysing a job sends it the job's title, company and description, and the names of your verified skills.
+            Analysing a job sends it the job's title, company and description. The fit score is then worked out on this computer, so your skills are not sent for it.
             Preparing an application (“Apply” in the job list) also sends your name, the names of your verified facts and the text of the master resume used for the job, contact details included.
             Drafting a recruiter email sends the job title, the company, your name and the names of your verified facts.
             A job that was not analysed yet, or whose match is out of date, is analysed first, which sends its description as well.

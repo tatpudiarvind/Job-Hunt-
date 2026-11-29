@@ -29,7 +29,7 @@ describe('LlmNoticeComponent', () => {
     const text = show(cloud);
 
     expect(text).toContain('Gateway (llama3.1:8b at llm.example.com:8443) analyses jobs and writes the proposals.');
-    expect(text).toContain("Analysing a job sends it the job's title, company and description, and the names of your verified skills.");
+    expect(text).toContain("Analysing a job sends it the job's title, company and description. The fit score is then worked out on this computer, so your skills are not sent for it.");
     expect(text).toContain('Preparing an application (“Apply” in the job list) also sends your name, the names of your verified facts and the text of the master resume used for the job, contact details included.');
     expect(text).toContain('Drafting a recruiter email sends the job title, the company, your name and the names of your verified facts.');
     // A letter or an email can start an analysis, and an analysis sends the description.

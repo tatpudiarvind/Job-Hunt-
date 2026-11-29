@@ -104,7 +104,7 @@ public sealed class GeneratedContentEvidenceApiTests
         var model = new ScriptedModel(request => request.JsonSchemaName switch
         {
             "JobAnalysis" => """{"requiredSkills":["C#"],"niceToHaveSkills":[],"seniorityLevel":"Senior","summary":"s","responsibilities":[]}""",
-            "JobMatch" => """{"score":90,"matchedSkills":["C#"],"missingSkills":[],"reason":"r"}""",
+            "JobMatch" => throw new InvalidOperationException("No model is asked for a fit score."),
             "ResumeChanges" => $$"""
                 {"changes":[
                   {"section":"SUMMARY","oldText":"{{Summary}}","newText":"Led a team of twenty engineers.","evidence":[]},
@@ -143,7 +143,7 @@ public sealed class GeneratedContentEvidenceApiTests
         var model = new ScriptedModel(request => request.JsonSchemaName switch
         {
             "JobAnalysis" => """{"requiredSkills":["C#"],"niceToHaveSkills":[],"seniorityLevel":"Senior","summary":"s","responsibilities":[]}""",
-            "JobMatch" => """{"score":90,"matchedSkills":["C#"],"missingSkills":[],"reason":"r"}""",
+            "JobMatch" => throw new InvalidOperationException("No model is asked for a fit score."),
             "ResumeChanges" => $$"""
                 {"changes":[
                   {"section":"SUMMARY","oldText":"{{Summary}}","newText":"Backend engineer with nine years of C# experience.","evidence":["C#"]},

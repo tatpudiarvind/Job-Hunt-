@@ -28,11 +28,7 @@ public static partial class SponsorshipClassifier
     public const int Version = 3;
 
     private const int MaxPhraseLength = 100;
-    private const int MaxHeadingWords = 25;
-    private const int MaxShortHeadingWords = 6;
     private const int MaxItemWords = 8;
-
-    private const int MaxValueLength = 60;
     // A posting speaks of the matter in a few sentences. A text that does so in hundreds was not written as one, and
     // is not read to its end.
     private const int MaxSentencesRead = 300;
@@ -85,10 +81,12 @@ public static partial class SponsorshipClassifier
         var address = string.IsNullOrWhiteSpace(url) ? null : url.Trim();
         try
         {
-            // Most postings say nothing of the matter, and are not taken apart to find that out.
-            var (heading, body, place) = (Clean(title), Clean(description), Clean(location));
+            // Most postings say nothing of the matter, and are not taken apart to find that out. Of a text that is
+            // longer than is read, the rest may say something: what was read of it is then not the whole answer.
+            var (heading, body, place) = (Clean(title, out var titleCut), Clean(description, out var bodyCut), Clean(location, out var placeCut));
+            var readToTheEnd = !(titleCut || bodyCut || placeCut);
             if (!Topical(heading) && !Topical(body) && !Topical(place))
-                return new SponsorshipEvidence(SponsorshipStatus.NOT_MENTIONED, null, source, now, null, address, Version);
+                return new SponsorshipEvidence(readToTheEnd ? SponsorshipStatus.NOT_MENTIONED : SponsorshipStatus.UNKNOWN, null, source, now, null, address, Version);
 
             Finding? refusal = null, offer = null, possible = null, mention = null, previous = null;
             string? relocation = null;
@@ -96,7 +94,6 @@ public static partial class SponsorshipClassifier
             var isTheJob = title is not null && HrTitle().IsMatch(title);
 
             var sentencesRead = 0;
-            var readToTheEnd = true;
             foreach (var segment in Segments(heading, body, place))
             {
                 Finding? read = null;
@@ -208,7 +205,6 @@ public static partial class SponsorshipClassifier
             ? read with { Status = earlier.Status, Correction = correction with { ReadFromPosting = read.Status } }
             : read;
     }
-
 
     /// <summary>
     /// A sentence and the one after it, shown together. Where the first was cut off at a semicolon or a line break,

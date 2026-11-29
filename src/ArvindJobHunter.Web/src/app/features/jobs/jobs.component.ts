@@ -7,7 +7,7 @@ import { SelectModule } from 'primeng/select';
 import { AccordionModule } from 'primeng/accordion';
 import { PaginatorModule, PaginatorState } from 'primeng/paginator';
 import { ApiService } from '../../core/api.service';
-import { BorderlinePosting, Job, SkillDemandReport, SponsorshipMode, SponsorshipStatus } from '../../core/models';
+import { BorderlinePosting, Job, JobMatch, SkillDemandReport, SponsorshipMode, SponsorshipStatus } from '../../core/models';
 import { describePrepared } from './prepared-result';
 import { SPONSORSHIP_CAVEAT, SPONSORSHIP_MODES, SPONSORSHIP_STATUSES, SponsorshipDisplay, describeSponsorshipMode, passesSponsorshipSetting, sponsorshipDisplay, sponsorshipOf } from './sponsorship';
 import { describeError } from '../../core/auth.interceptor';
@@ -25,6 +25,8 @@ import { ProgressBarModule } from 'primeng/progressbar';
 type Filter = 'ALL' | 'QUALIFIED' | 'DISCOVERED' | 'DISMISSED';
 /** Which jobs to show by what they say about sponsorship: those the saved setting lets through, all of them, or one status. */
 type SponsorshipFilter = 'SETTING' | 'ALL' | SponsorshipStatus;
+/** The parts of a fit score that the list gives the reason of in words. The skills are shown as chips. */
+const FIT_REASON_PARTS = ['ROLE', 'LOCATION', 'SPONSORSHIP'];
 
 @Component({
   selector: 'app-jobs',
@@ -174,7 +176,7 @@ type SponsorshipFilter = 'SETTING' | 'ALL' | SponsorshipStatus;
 		<div class="list">
 		  @for (j of paged(); track j.id) {
 			<article class="list-card job" [class.dismissed]="j.status === 'DISMISSED'">
-			  <div class="ring" [class.mid]="(j.match?.score ?? 0) >= 40 && (j.match?.score ?? 0) < 70" [class.low]="j.match && j.match.score < 40" [class.none]="!j.match" [style.--value]="j.match?.score ?? 0" [pTooltip]="j.match ? 'Resume match' : 'Not analyzed yet'">
+			  <div class="ring" [class.mid]="(j.match?.score ?? 0) >= 40 && (j.match?.score ?? 0) < 70" [class.low]="j.match && j.match.score < 40" [class.none]="!j.match" [style.--value]="j.match?.score ?? 0" [pTooltip]="scoreTip(j)">
 				<span>{{ j.match ? j.match.score + '%' : '—' }}</span>
 			  </div>
 			  <div class="body">
@@ -194,9 +196,10 @@ type SponsorshipFilter = 'SETTING' | 'ALL' | SponsorshipStatus;
 				@if (j.match; as m) {
 				  <div class="chips">
 					@for (s of m.matchedSkills.slice(0, 4); track s) { <span class="chip success"><span class="material-symbols-rounded">check</span>{{ s }}</span> }
-					@for (s of m.missingSkills.slice(0, 2); track s) { <span class="chip danger" pTooltip="Missing from your resume">{{ s }}</span> }
+					@for (s of m.missingSkills.slice(0, 2); track s) { <span class="chip danger" pTooltip="Not covered by your verified skills">{{ s }}</span> }
 					@if (m.matchedSkills.length + m.missingSkills.length > 6) { <span class="chip more">+{{ m.matchedSkills.length + m.missingSkills.length - 6 }} more</span> }
 				  </div>
+				  @if (fitReasons(m).length) { <p class="muted small fit-reasons" data-testid="fit-reasons">{{ fitReasons(m).join(' ') }}</p> }
 				}
 			  </div>
 			  <div class="job-actions">
@@ -279,7 +282,7 @@ export class JobsComponent {
   readonly pageIndex = signal(0);
   readonly pageSize = signal(25);
   readonly sort = signal<'NEWEST' | 'SCORE'>('NEWEST');
-  readonly sortOptions = [{ label: 'Newest first', value: 'NEWEST' }, { label: 'Highest match score', value: 'SCORE' }];
+  readonly sortOptions = [{ label: 'Newest first', value: 'NEWEST' }, { label: 'Highest fit score', value: 'SCORE' }];
   /** The saved sponsorship setting. Until it is known, relaxed: the setting of a new install. */
   readonly sponsorshipMode = signal<SponsorshipMode>('RELAXED');
   readonly sponsorshipFilter = signal<SponsorshipFilter>('SETTING');
@@ -289,6 +292,21 @@ export class JobsComponent {
     ...SPONSORSHIP_STATUSES.map(status => ({ label: sponsorshipDisplay(status).label, value: status }))
   ]);
   readonly caveat = SPONSORSHIP_CAVEAT;
+  /**
+   * Why a job has its score, in a line: what its title, its place and its posting's words on sponsorship came to.
+   * The skills stand beside it as chips. A score from an earlier version has no such reasons.
+   */
+  fitReasons(match: JobMatch): string[] {
+    return (match.fit?.components ?? []).filter(part => FIT_REASON_PARTS.includes(part.key) && part.points !== null).map(part => part.detail);
+  }
+
+  scoreTip(job: Job): string {
+    if (!job.match) return 'Not analyzed yet';
+    const fit = job.match.fit;
+    if (!fit) return 'Score given by an AI model in an earlier version. Analyse the job again to see what a score rests on.';
+    return fit.evaluatedWeight > 0 ? `Fit score, worked out by fixed rules from ${fit.evaluatedWeight} of 100 points. The job page shows how.` : 'Nothing could be evaluated, so there is no score.';
+  }
+
   /** The jobs that match the search and the status filter, before the sponsorship filter. */
   private readonly matching = computed(() => {
     const q = this.query().trim().toLowerCase();

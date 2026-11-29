@@ -203,6 +203,11 @@ public sealed class SponsorshipApiTests
             Assert.Equal("NL", job.GetProperty("countryCode").GetString());
             Assert.Equal(["C#"], job.GetProperty("analysis").GetProperty("requiredSkills").EnumerateArray().Select(skill => skill.GetString()));
             Assert.Equal(JsonValueKind.Object, job.GetProperty("match").ValueKind);
+            // Step 2.4: the fit is worked out from the job as it is stored when the analysis has come back, so the
+            // status the user set meanwhile is the one that counts in it.
+            var sponsorship = Assert.Single(job.GetProperty("match").GetProperty("fit").GetProperty("components").EnumerateArray(), part => part.GetProperty("key").GetString() == "SPONSORSHIP");
+            Assert.Equal(10, sponsorship.GetProperty("points").GetInt32());
+            Assert.Equal("By your own status, visa sponsorship is available.", sponsorship.GetProperty("detail").GetString());
         }
     }
 
@@ -522,7 +527,7 @@ public sealed class SponsorshipApiTests
             return new LlmResponse(request.JsonSchemaName switch
             {
                 "JobAnalysis" => """{"requiredSkills":["C#"],"niceToHaveSkills":[],"seniorityLevel":"Senior","summary":"s","responsibilities":[]}""",
-                "JobMatch" => """{"score":40,"matchedSkills":["C#"],"missingSkills":[],"reason":"r"}""",
+                "JobMatch" => throw new InvalidOperationException("No model is asked for a fit score."),
                 "CoverLetter" or "RecruiterEmail" => """{"subject":"Backend Engineer","body":"I work with C#."}""",
                 _ => "{}"
             }, "OpenAI", "test-model");

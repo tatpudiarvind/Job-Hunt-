@@ -6,7 +6,7 @@ import { TabsModule } from 'primeng/tabs';
 import { AccordionModule } from 'primeng/accordion';
 import { SelectModule } from 'primeng/select';
 import { ApiService } from '../../core/api.service';
-import { CountryProfile, EmailDraft, Job, JobApplication, ResumeVersion, SponsorshipStatus } from '../../core/models';
+import { CountryProfile, EmailDraft, Job, JobApplication, JobFitBreakdown, ResumeVersion, SponsorshipStatus } from '../../core/models';
 import { describePrepared } from './prepared-result';
 import { SPONSORSHIP_CAVEAT, SPONSORSHIP_STATUSES, SponsorshipDisplay, sponsorshipDisplay, sponsorshipOf } from './sponsorship';
 import { describeError } from '../../core/auth.interceptor';
@@ -40,8 +40,8 @@ const FACT_REFERENCE = 'CandidateFact:';
             @if (application(); as app) { <div class="row small"><span class="muted">Application:</span><app-status-chip [status]="app.status" /><a routerLink="/applications" class="small">manage</a></div> }
           </div>
           @if (j.match; as m) {
-            <div class="score-card" [class.low]="m.score < 60">
-              <b>{{ m.score }}%</b><span>match</span>
+            <div class="score-card" [class.low]="m.score < 60" data-testid="score-card">
+              <b>{{ m.score }}%</b><span>fit</span>
             </div>
           }
         </section>
@@ -162,15 +162,42 @@ const FACT_REFERENCE = 'CandidateFact:';
                 } @else { <div class="empty"><span class="material-symbols-rounded">query_stats</span>Not analyzed yet. Click “Analyze &amp; match”.</div> }
               </section>
               <section class="card">
-                <div class="card-title"><span class="material-symbols-rounded">verified</span>Match against verified facts</div>
+                <div class="card-title"><span class="material-symbols-rounded" aria-hidden="true">verified</span>Fit against your verified facts</div>
                 @if (j.match; as m) {
                   <p class="pre">{{ m.reason }}</p>
-                  <h4 class="mt">Matched</h4>
-                  <div class="chips">@for (s of m.matchedSkills; track s) { <span class="chip success">{{ s }}</span> } @empty { <span class="muted small">none</span> }</div>
-                  <h4 class="mt">Missing</h4>
-                  <div class="chips">@for (s of m.missingSkills; track s) { <span class="chip danger">{{ s }}</span> } @empty { <span class="muted small">none</span> }</div>
-                  <p class="muted small mt">Matched {{ m.matchedAt | date:'medium' }}</p>
-                } @else { <div class="empty"><span class="material-symbols-rounded">rule</span>Match appears after analysis.</div> }
+                  @if (m.fit; as fit) {
+                    <h4 class="mt" id="fit-heading">Why this score?</h4>
+                    <p class="small" data-testid="fit-sum">
+                      @if (fit.evaluatedWeight > 0) { {{ m.score }}% is the share of the points that could be evaluated: {{ earned(fit) }} of {{ fit.evaluatedWeight }}. }
+                      @else { Nothing could be evaluated, so there is no score. }
+                      A part that could not be evaluated counts neither for nor against the job.
+                    </p>
+                    <table class="fit" aria-labelledby="fit-heading" data-testid="fit-breakdown">
+                      <thead><tr><th scope="col">Part</th><th scope="col" class="points">Points</th><th scope="col">What it rests on</th></tr></thead>
+                      <tbody>
+                        @for (part of fit.components; track part.key) {
+                          <tr [class.left-out]="part.points === null" [attr.data-part]="part.key">
+                            <th scope="row">{{ part.label }}</th>
+                            <td class="points">@if (part.points === null) { not evaluated } @else { {{ part.points }} of {{ part.weight }} }</td>
+                            <td>
+                              {{ part.detail }}
+                              @if (part.matched.length) { <div class="chips">@for (s of part.matched; track s) { <span class="chip success">{{ s }}</span> }</div> }
+                              @if (part.missing.length) { <div class="chips"><span class="visually-hidden">Not covered:</span>@for (s of part.missing; track s) { <span class="chip danger">{{ s }}</span> }</div> }
+                            </td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                    @for (w of fit.warnings; track w) { <p class="small fit-warning" data-testid="fit-warning"><span class="material-symbols-rounded" aria-hidden="true">info</span><span>{{ w }}</span></p> }
+                    <p class="muted small mt" data-testid="fit-rules">Worked out by fixed rules (version {{ fit.rulesVersion }}) on {{ m.matchedAt | date:'medium' }}, from the analysis beside it, your verified skills and your job search preferences as they were then. No AI model gives the score; the skills it compares yours with are the ones the analysis read in the posting, so check them there. After you change your skills or your preferences, analyse the job again.</p>
+                  } @else {
+                    <h4 class="mt">Matched</h4>
+                    <div class="chips">@for (s of m.matchedSkills; track s) { <span class="chip success">{{ s }}</span> } @empty { <span class="muted small">none</span> }</div>
+                    <h4 class="mt">Missing</h4>
+                    <div class="chips">@for (s of m.missingSkills; track s) { <span class="chip danger">{{ s }}</span> } @empty { <span class="muted small">none</span> }</div>
+                    <p class="muted small mt" data-testid="fit-legacy">This score was given by an AI model in an earlier version of the app on {{ m.matchedAt | date:'medium' }}, and has no breakdown. Analyse the job again to have the score worked out by fixed rules and to see what it rests on.</p>
+                  }
+                } @else { <div class="empty"><span class="material-symbols-rounded" aria-hidden="true">rule</span>The fit score appears after analysis.</div> }
               </section>
             </div>
           </p-tabpanel>
@@ -261,7 +288,24 @@ const FACT_REFERENCE = 'CandidateFact:';
     .diff .label { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; color: var(--ajh-muted); }
     .diff .before p { color: var(--ajh-muted); text-decoration: line-through; text-decoration-color: rgba(192,57,43,.4); }
     .diff .after p { background: var(--ajh-success-soft); border-radius: 8px; padding: .5rem .75rem; }
-    @media (max-width: 720px) { .hero { flex-direction: column; align-items: flex-start; } .diff { grid-template-columns: 1fr; } }
+    .fit { width: 100%; border-collapse: collapse; margin: .5rem 0 .75rem; font-size: .9rem; line-height: 1.45; }
+    .fit th, .fit td { text-align: left; vertical-align: top; padding: .5rem .75rem .5rem 0; border-top: 1px solid var(--ajh-border); }
+    .fit thead th { border-top: 0; font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; color: var(--ajh-muted); }
+    .fit tbody th { font-weight: 600; white-space: nowrap; }
+    .fit .points { white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .fit .left-out th, .fit .left-out td { color: var(--ajh-muted); font-weight: 400; }
+    .fit .chips { margin-top: .35rem; }
+    .fit-warning { display: flex; gap: .4rem; align-items: flex-start; margin: .25rem 0; }
+    .fit-warning .material-symbols-rounded { font-size: 1.1rem; color: var(--ajh-warn); flex: none; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    @media (max-width: 720px) {
+      .hero { flex-direction: column; align-items: flex-start; } .diff { grid-template-columns: 1fr; }
+      /* The table becomes one block for each part, so that nothing has to be scrolled sideways. */
+      .fit thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+      .fit tr { display: grid; grid-template-columns: 1fr auto; column-gap: .75rem; padding: .5rem 0; border-top: 1px solid var(--ajh-border); }
+      .fit th, .fit td { border-top: 0; padding: 0; }
+      .fit td:last-child { grid-column: 1 / -1; margin-top: .25rem; }
+    }
   `]
 })
 export class JobDetailComponent {
@@ -321,6 +365,9 @@ export class JobDetailComponent {
   evidenceWithdrawn(resume: ResumeVersion): boolean {
     return this.verifiedFacts() !== null && resume.changes.some(c => c.evidence.length === 0 || c.evidence.some(e => this.isVerifiedNow(e) === false));
   }
+
+  /** The points the evaluated parts of a fit score earned together. */
+  earned(fit: JobFitBreakdown): number { return fit.components.reduce((sum, part) => sum + (part.points ?? 0), 0); }
 
   analyze(): Promise<void> { return this.run(async () => { await this.api.analyzeJob(this.jobId); this.notify.success('Analysis and match complete.'); }); }
   prepare(): Promise<void> {

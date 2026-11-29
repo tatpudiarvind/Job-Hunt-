@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { providePrimeNG } from 'primeng/config';
 import { ApiService } from '../../core/api.service';
-import { CountryProfile, Job, JobApplication, JobPipelineResult, ResumeVersion, Settings, SponsorshipEvidence, SponsorshipStatus } from '../../core/models';
+import { CountryProfile, Job, JobApplication, JobFitBreakdown, JobPipelineResult, ResumeVersion, Settings, SponsorshipEvidence, SponsorshipStatus } from '../../core/models';
 import { NotifyService } from '../../shared/notify.service';
 import { JobDetailComponent } from './job-detail.component';
 
@@ -144,6 +144,81 @@ describe('JobDetailComponent', () => {
     fixture.detectChanges();
     expect(component.isVerifiedNow('CandidateFact:Kubernetes')).toBeNull();
     expect(page.querySelector('[data-testid="evidence-withdrawn"]')).toBeNull();
+  });
+
+  describe('fit score', () => {
+    const fit: JobFitBreakdown = {
+      rulesVersion: 1, evaluatedWeight: 85,
+      warnings: ['You have saved no role of your own. The title was compared with the starting values from the configuration.'],
+      components: [
+        { key: 'REQUIRED_SKILLS', label: 'Required skills', weight: 45, points: 23, detail: '1 of 2 are covered by your verified skills.', matched: ['C#'], missing: ['Kafka'] },
+        { key: 'PREFERRED_SKILLS', label: 'Preferred skills', weight: 10, points: null, detail: 'The analysis lists no preferred skill.', matched: [], missing: [] },
+        { key: 'ROLE', label: 'Role', weight: 15, points: 15, detail: 'The title matches "Backend Engineer".', matched: ['Backend Engineer'], missing: [] },
+        { key: 'LOCATION', label: 'Location', weight: 10, points: 0, detail: 'Canada is not one of your target countries.', matched: [], missing: [] },
+        { key: 'WORK_MODE', label: 'Work mode', weight: 5, points: null, detail: 'The posting mentions no work mode.', matched: [], missing: [] },
+        { key: 'SPONSORSHIP', label: 'Visa sponsorship', weight: 10, points: 5, detail: 'The posting says visa sponsorship is possible or considered.', matched: [], missing: [] },
+        { key: 'FRESHNESS', label: 'Freshness', weight: 5, points: 3, detail: 'Posted 20 days ago.', matched: [], missing: [] }
+      ]
+    };
+    const words = (element: Element | null | undefined) => element?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
+    const row = (key: string) => page.querySelector<HTMLElement>(`[data-testid="fit-breakdown"] tr[data-part="${key}"]`)!;
+
+    async function openWith(match: Job['match']): Promise<void> {
+      api['job'].mockResolvedValue({ ...job, match });
+      await open(demo);
+    }
+
+    it('shows every part of the score with its points and what they rest on, and how the parts come to the score', async () => {
+      await openWith({ ...job.match!, score: 54, matchedSkills: ['C#'], missingSkills: ['Kafka'], fit });
+
+      // 23 + 15 + 0 + 5 + 3 of the 85 points that could be evaluated.
+      expect(words(page.querySelector('[data-testid="fit-sum"]'))).toContain('54% is the share of the points that could be evaluated: 46 of 85.');
+      expect(page.querySelectorAll('[data-testid="fit-breakdown"] tbody tr').length).toBe(7);
+      expect(words(row('REQUIRED_SKILLS').querySelector('.points'))).toBe('23 of 45');
+      expect(words(row('REQUIRED_SKILLS'))).toContain('1 of 2 are covered by your verified skills.');
+      expect(Array.from(row('REQUIRED_SKILLS').querySelectorAll('.chip.success')).map(words)).toEqual(['C#']);
+      expect(Array.from(row('REQUIRED_SKILLS').querySelectorAll('.chip.danger')).map(words)).toEqual(['Kafka']);
+      expect(words(row('SPONSORSHIP'))).toContain('The posting says visa sponsorship is possible or considered.');
+      // The table is one for assistive technology too: a caption by its heading, and a header cell for every row.
+      expect(page.querySelector('[data-testid="fit-breakdown"]')!.getAttribute('aria-labelledby')).toBe('fit-heading');
+      expect(row('ROLE').querySelector('th')!.getAttribute('scope')).toBe('row');
+    });
+
+    it('lists a part that could not be evaluated as such, and not as one that earned nothing', async () => {
+      await openWith({ ...job.match!, score: 54, fit });
+
+      expect(words(row('WORK_MODE').querySelector('.points'))).toBe('not evaluated');
+      expect(row('WORK_MODE').classList).toContain('left-out');
+      expect(words(row('LOCATION').querySelector('.points'))).toBe('0 of 10');
+      expect(row('LOCATION').classList).not.toContain('left-out');
+      expect(words(page.querySelector('[data-testid="fit-sum"]'))).toContain('A part that could not be evaluated counts neither for nor against the job.');
+    });
+
+    it('shows what the score is said with reservation about, and that rules worked it out from the analysis and not a model', async () => {
+      await openWith({ ...job.match!, score: 54, fit });
+
+      expect(Array.from(page.querySelectorAll('[data-testid="fit-warning"] span:last-child')).map(words)).toEqual(fit.warnings);
+      expect(page.querySelector('[data-testid="fit-warning"] .material-symbols-rounded')!.getAttribute('aria-hidden')).toBe('true');
+      expect(words(page.querySelector('[data-testid="fit-rules"]'))).toContain('Worked out by fixed rules (version 1)');
+      expect(words(page.querySelector('[data-testid="fit-rules"]'))).toContain('No AI model gives the score; the skills it compares yours with are the ones the analysis read in the posting');
+      expect(page.querySelector('[data-testid="fit-legacy"]')).toBeNull();
+    });
+
+    it('says that there is no score when nothing could be evaluated', async () => {
+      await openWith({ ...job.match!, score: 0, fit: { ...fit, evaluatedWeight: 0, components: fit.components.map(part => ({ ...part, points: null })) } });
+
+      expect(words(page.querySelector('[data-testid="fit-sum"]'))).toContain('Nothing could be evaluated, so there is no score.');
+      expect(words(page.querySelector('[data-testid="fit-sum"]'))).not.toContain('is the share of the points');
+    });
+
+    it('says of a score from an earlier version that a model gave it, and shows no breakdown for it', async () => {
+      await openWith(job.match);
+
+      expect(page.querySelector('[data-testid="fit-breakdown"]')).toBeNull();
+      expect(page.querySelector('[data-testid="fit-rules"]')).toBeNull();
+      expect(words(page.querySelector('[data-testid="fit-legacy"]'))).toContain('This score was given by an AI model in an earlier version of the app');
+      expect(words(page.querySelector('[data-testid="fit-legacy"]'))).toContain('Analyse the job again to have the score worked out by fixed rules');
+    });
   });
 
   describe('visa sponsorship', () => {

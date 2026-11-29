@@ -48,7 +48,8 @@ public sealed class AgentOrchestrator(
     AgentRunService runs,
     AuditService audit,
     ILogger<AgentOrchestrator> logger,
-    IJobSearchPreferencesProvider? searchPreferences = null)
+    IJobSearchPreferencesProvider? searchPreferences = null,
+    JobDiscoveryDefaults? discoveryDefaults = null)
 {
     public async Task<JobPipelineResult> AnalyzeAndMatchAsync(Guid jobId, Guid userId, CancellationToken cancellationToken)
     {
@@ -276,23 +277,29 @@ public sealed class AgentOrchestrator(
         if (!analysis.Succeeded || analysis.Value is null) throw new InvalidOperationException($"Job analysis failed: {analysis.Error ?? "no output"}");
         job = job.WithAnalysis(analysis.Value);
 
+        // The model took its time. The fit is worked out by fixed rules from the job as it is stored now, so that a
+        // sponsorship status the user set meanwhile counts, with the facts and the preferences as they are now.
+        var latest = await jobs.GetAsync(job.Id, cancellationToken) ?? throw new JobDeletedDuringRunException();
         var verified = await facts.ListVerifiedAsync(cancellationToken);
-        var match = await InvokeAsync<MatchJobInput, JobMatch>(session, "MatchJobTool", new MatchJobInput(job, analysis.Value, verified), cancellationToken);
+        var saved = (searchPreferences is null ? new JobSearchPreferences() : await searchPreferences.GetAsync(cancellationToken)).Normalized();
+        var profile = await profiles.GetCurrentAsync(cancellationToken);
+        var match = await InvokeAsync<MatchJobInput, JobMatch>(session, "MatchJobTool",
+            new MatchJobInput(latest.WithAnalysis(analysis.Value), analysis.Value, verified, EffectiveJobSearchPreferences.From(saved, discoveryDefaults), saved.SponsorshipMode, profile?.CurrentRole, DateTimeOffset.UtcNow),
+            cancellationToken);
         if (!match.Succeeded || match.Value is null) throw new InvalidOperationException($"Job matching failed: {match.Error ?? "no output"}");
         var scored = match.Value;
-        if (searchPreferences is not null)
-            scored = CountryProfiles.BoostForPreferredCountry(scored, job.ResolveCountryCode(), (await searchPreferences.GetAsync(cancellationToken)).PreferredCountries);
-        // The model took its time. The analysis and the match are written onto the job as it is stored now, so that
-        // what was saved meanwhile (a sponsorship status the user set, a recruiter contact, a country) is kept, and a
-        // job that was deleted meanwhile is not brought back. A job the user dismissed meanwhile stays dismissed.
-        var threshold = session.Settings.QualificationThreshold;
+        // The analysis and the match are written onto the job as it is stored now, so that what was saved meanwhile
+        // (a sponsorship status the user set, a recruiter contact, a country) is kept, and a job that was deleted
+        // meanwhile is not brought back. A job the user dismissed meanwhile stays dismissed.
+        // From which score a job counts as qualified is the user's setting; the configuration gives the starting value.
+        var threshold = JobFitScoring.QualifyingScore(saved.MinimumFitScore, session.Settings.QualificationThreshold);
         job = await jobs.UpdateAsync(job.Id, stored =>
         {
             var analysed = stored.WithAnalysis(analysis.Value).WithMatch(scored, threshold);
             return stored.Status == JobStatus.DISMISSED && statusAtStart != JobStatus.DISMISSED ? analysed with { Status = JobStatus.DISMISSED } : analysed;
         }, cancellationToken) ?? throw new JobDeletedDuringRunException();
         logger.LogInformation("Job {JobId} scored {Score}/100 against threshold {Threshold} → {Status} (matched: {Matched}; missing: {Missing})",
-            job.Id, scored.Score, session.Settings.QualificationThreshold, job.Status,
+            job.Id, scored.Score, threshold, job.Status,
             string.Join(", ", scored.MatchedSkills), scored.MissingSkills.Count == 0 ? "none" : string.Join(", ", scored.MissingSkills));
 
         var application = await applications.EnsureForJobAsync(job.Id, cancellationToken);

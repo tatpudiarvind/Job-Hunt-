@@ -11,15 +11,15 @@ const startingRoles: RoleFamily[] = [{ name: 'Software Engineer', aliases: ['Sof
 /** What the API answers. By default nothing is saved, and the configuration has starting values. */
 function preferences(saved: Partial<JobSearchPreferences> = {}, starting = true): JobSearchPreferences {
   const defaults = saved.defaults ?? (starting
-    ? { roleFamilies: startingRoles, countries: ['United Kingdom', 'Germany', 'Netherlands'], priorityCountries: ['Germany'], minimumSkillCoveragePercent: 60 }
-    : { roleFamilies: [], countries: [], priorityCountries: [], minimumSkillCoveragePercent: 60 });
+    ? { roleFamilies: startingRoles, countries: ['United Kingdom', 'Germany', 'Netherlands'], priorityCountries: ['Germany'], minimumSkillCoveragePercent: 60, minimumFitScore: 60 }
+    : { roleFamilies: [], countries: [], priorityCountries: [], minimumSkillCoveragePercent: 60, minimumFitScore: 60 });
   const usesStarting = defaults.roleFamilies.length > 0 || defaults.countries.length > 0;
   const roleFamilies = saved.roleFamilies ?? [];
   const preferredCountries = saved.preferredCountries ?? [];
   return {
     preferredCountries, priorityCountries: [], linkedInProfileUrl: null, resumeLinkedInProfileUrl: null, effectiveLinkedInProfileUrl: null,
     preferredRoles: roleFamilies.map(family => family.name), roleFamilies, workMode: null, workModes: [], salaryExpectation: null, workAuthorization: null,
-    sponsorshipMode: 'RELAXED', minimumSkillCoveragePercent: null, includeRemoteWithoutArea: null, locationKeywords: [],
+    sponsorshipMode: 'RELAXED', minimumSkillCoveragePercent: null, minimumFitScore: null, includeRemoteWithoutArea: null, locationKeywords: [],
     knownCountries: ['United Kingdom', 'Germany', 'Netherlands', 'Ireland', 'France', 'United States', 'Other European Countries'], defaults,
     effective: {
       roleFamilies: roleFamilies.length ? roleFamilies : defaults.roleFamilies, rolesAreDefaults: !roleFamilies.length && usesStarting,
@@ -27,6 +27,7 @@ function preferences(saved: Partial<JobSearchPreferences> = {}, starting = true)
       priorityCountries: saved.priorityCountries ?? (preferredCountries.length ? [] : defaults.priorityCountries), workModes: saved.workModes ?? [],
       minimumSkillCoveragePercent: saved.minimumSkillCoveragePercent ?? defaults.minimumSkillCoveragePercent,
       minimumSkillCoverageIsDefault: (saved.minimumSkillCoveragePercent ?? null) === null,
+      minimumFitScore: saved.minimumFitScore ?? defaults.minimumFitScore, minimumFitScoreIsDefault: (saved.minimumFitScore ?? null) === null,
       includeRemoteWithoutArea: saved.includeRemoteWithoutArea ?? true, locationKeywords: saved.locationKeywords ?? [],
       // In these tests every country the form does not offer is one the app does not know.
       countriesMatchedByNameOnly: (preferredCountries.length ? preferredCountries : defaults.countries).filter(country => country === 'Japan' || country === 'Atlantis')
@@ -54,8 +55,8 @@ describe('JobSearchPreferencesComponent', () => {
     api.updateJobSearchPreferences.mockImplementation(async body => {
       const { effective: _, ...before } = answer;
       // A setting the request leaves out stays as it was; taking the minimum away leaves none saved.
-      const { resetMinimumSkillCoveragePercent: reset, ...named } = body;
-      return preferences({ ...before, ...named, ...(reset ? { minimumSkillCoveragePercent: null } : {}), preferredRoles: body.roleFamilies.map((family: RoleFamily) => family.name) });
+      const { resetMinimumSkillCoveragePercent: reset, resetMinimumFitScore: resetFit, ...named } = body;
+      return preferences({ ...before, ...named, ...(reset ? { minimumSkillCoveragePercent: null } : {}), ...(resetFit ? { minimumFitScore: null } : {}), preferredRoles: body.roleFamilies.map((family: RoleFamily) => family.name) });
     });
     fixture = TestBed.createComponent(JobSearchPreferencesComponent);
     page = fixture.nativeElement as HTMLElement;
@@ -260,7 +261,7 @@ describe('JobSearchPreferencesComponent', () => {
     });
 
     it('offers a saved country and a starting country that are not in its own list', async () => {
-      await open(preferences({ preferredCountries: ['Japan'], defaults: { roleFamilies: [], countries: ['Canada', 'Germany'], priorityCountries: [], minimumSkillCoveragePercent: 60 } }));
+      await open(preferences({ preferredCountries: ['Japan'], defaults: { roleFamilies: [], countries: ['Canada', 'Germany'], priorityCountries: [], minimumSkillCoveragePercent: 60, minimumFitScore: 60 } }));
 
       const options = fixture.componentInstance.countryOptions();
       expect(options).toContain('Japan');
@@ -426,6 +427,74 @@ describe('JobSearchPreferencesComponent', () => {
       expect(text('minimum-error')).toBe('Enter a whole number from 0 to 100, or leave the field empty.');
       expect(field().getAttribute('aria-invalid')).toBe('true');
       expect(text('preferences-error')).toContain('The minimum skill match is a whole number from 0 to 100.');
+    });
+  });
+
+  describe('minimum fit score', () => {
+    const field = () => page.querySelector<HTMLInputElement>('#f-minimumFit')!;
+
+    it('leaves the field empty while the user has none, shows the starting value beside it, and says what the number decides and from when', async () => {
+      await open(preferences({ defaults: { roleFamilies: [], countries: [], priorityCountries: [], minimumSkillCoveragePercent: 60, minimumFitScore: 72 } }));
+
+      expect(field().value).toBe('');
+      expect(field().placeholder).toBe('72');
+      expect(text('fit-hint')).toContain('An analysed job is marked as qualified when its fit score reaches this number.');
+      expect(text('fit-hint')).toContain('worked out by fixed rules');
+      expect(text('fit-hint')).toContain('a job that is analysed already keeps its status until you analyse it again');
+      expect(text('fit-hint')).toContain("While the field is empty, the starting value from the app's configuration applies: 72. It is not written into your data.");
+    });
+
+    it('does not write the starting value into the user\'s data when something else is saved', async () => {
+      await open(preferences());
+
+      await click('[data-testid="add-role"]');
+      await type(inputs(rows()[0])[0], 'Backend Engineer');
+      await submit();
+
+      expect('minimumFitScore' in sent()).toBe(false);
+      expect('resetMinimumFitScore' in sent()).toBe(false);
+      expect(field().value).toBe('');
+    });
+
+    it('saves the number the user enters, apart from the minimum skill match, and says how to go back', async () => {
+      await open(preferences());
+
+      await type(field(), '70');
+      await submit();
+
+      expect(sent().minimumFitScore).toBe(70);
+      expect('resetMinimumFitScore' in sent()).toBe(false);
+      // The other minimum is another setting, and is left alone.
+      expect('minimumSkillCoveragePercent' in sent()).toBe(false);
+      expect(field().value).toBe('70');
+      expect(text('fit-hint')).toContain('Empty the field and save to go back to the starting value of 60.');
+      expect(text('fit-hint')).not.toContain('While the field is empty');
+    });
+
+    it('takes a saved score away when the field is emptied, so that the starting value applies again', async () => {
+      await open(preferences({ minimumFitScore: 70 }));
+      expect(field().value).toBe('70');
+
+      await type(field(), '');
+      await submit();
+
+      expect(sent().resetMinimumFitScore).toBe(true);
+      expect('minimumFitScore' in sent()).toBe(false);
+      expect(field().value).toBe('');
+      expect(text('fit-hint')).toContain('While the field is empty');
+    });
+
+    it.each(['70.5', '101', '-1'])('does not save "%s", and says what is expected', async entered => {
+      await open(preferences({ minimumFitScore: 70 }));
+
+      await type(field(), entered);
+      await submit();
+
+      expect(api.updateJobSearchPreferences).not.toHaveBeenCalled();
+      expect(text('fit-error')).toBe('Enter a whole number from 0 to 100, or leave the field empty.');
+      expect(field().getAttribute('aria-invalid')).toBe('true');
+      expect(text('preferences-error')).toContain('The minimum fit score is a whole number from 0 to 100.');
+      expect(page.querySelector('[data-testid="minimum-error"]')).toBeNull();
     });
   });
 

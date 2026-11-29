@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using ArvindJobHunter.Application.Abstractions;
+using ArvindJobHunter.Application.Features;
 using ArvindJobHunter.Domain.Entities;
 
 namespace ArvindJobHunter.Agents.Tools;
@@ -68,27 +69,39 @@ public sealed class AnalyzeJobTool : IAgentTool<AnalyzeJobInput, JobAnalysis>
     private sealed record AnalysisDto(List<string>? RequiredSkills, List<string>? NiceToHaveSkills, string? SeniorityLevel, string? Summary, List<string>? Responsibilities);
 }
 
-public sealed record MatchJobInput(Job Job, JobAnalysis Analysis, IReadOnlyList<CandidateFact> VerifiedFacts);
+/// <summary>
+/// What a job is matched from: its analysis, the verified facts, and the search preferences as they apply now.
+/// Without preferences, the parts of the score that need them are left out.
+/// </summary>
+public sealed record MatchJobInput(
+    Job Job,
+    JobAnalysis Analysis,
+    IReadOnlyList<CandidateFact> VerifiedFacts,
+    EffectiveJobSearchPreferences? Preferences = null,
+    SponsorshipFilterMode SponsorshipMode = SponsorshipFilterMode.RELAXED,
+    string? CurrentRole = null,
+    DateTimeOffset? Now = null);
 
+/// <summary>
+/// Works out the fit of a job by fixed rules (<see cref="JobFitScoring"/>). No model is asked: the score, the skills
+/// that matched and the ones that are missing follow from the analysis, the verified facts and the preferences, and
+/// the same input gives the same result.
+/// </summary>
 public sealed class MatchJobTool : IAgentTool<MatchJobInput, JobMatch>
 {
     public string Name => "MatchJobTool";
-    public string Description => "Scores a job against verified candidate facts only.";
+    public string Description => "Works out the fit of a job from its analysis, the verified facts and the search preferences, by fixed rules. No model is asked.";
     public bool IsHighRisk => false;
 
-    public async Task<ToolResult<JobMatch>> ExecuteAsync(MatchJobInput input, ToolContext context, CancellationToken cancellationToken)
+    public Task<ToolResult<JobMatch>> ExecuteAsync(MatchJobInput input, ToolContext context, CancellationToken cancellationToken)
     {
-        var skills = input.VerifiedFacts.Where(f => f.FactType == "SKILL").Select(f => f.Name).Distinct().ToList();
-        var prompt = $"### REQUIRED_SKILLS: {Prompts.List(input.Analysis.RequiredSkills)}\n### NICE_TO_HAVE_SKILLS: {Prompts.List(input.Analysis.NiceToHaveSkills)}\n" +
-                     $"### VERIFIED_SKILLS: {Prompts.List(skills)}\n{Prompts.EndOfData}\n\nReturn JSON: {{\"score\":0,\"matchedSkills\":[],\"missingSkills\":[],\"reason\":\"\"}}";
-        var response = await context.Llm.CompleteAsync(new LlmRequest(Prompts.Guardrail, [new("user", prompt)], "JobMatch"), cancellationToken);
-        var parsed = LlmJson.Parse<MatchDto>(response.Content);
-        var matched = (parsed.MatchedSkills ?? []).Where(s => skills.Contains(s, StringComparer.OrdinalIgnoreCase)).ToList();
-        var match = new JobMatch(Math.Clamp((int)Math.Round(parsed.Score), 0, 100), matched, parsed.MissingSkills ?? [], parsed.Reason ?? "", DateTimeOffset.UtcNow);
-        return ToolResult<JobMatch>.Ok(match, $"Score {match.Score}; matched {match.MatchedSkills.Count}, missing {match.MissingSkills.Count}");
+        // A fact that is not trusted does not count, whoever passes it in.
+        var skills = input.VerifiedFacts.Where(f => f.FactType == "SKILL" && f.IsTrusted()).Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var preferences = input.Preferences ?? EffectiveJobSearchPreferences.From(new JobSearchPreferences(), null);
+        var match = JobFitScoring.Score(new JobFitInput(input.Job, input.Analysis, skills, preferences, input.SponsorshipMode, input.CurrentRole, input.Now ?? DateTimeOffset.UtcNow));
+        return Task.FromResult(ToolResult<JobMatch>.Ok(match,
+            $"Score {match.Score} from {match.Fit!.EvaluatedWeight} of 100 points (rules version {match.Fit.RulesVersion}); matched {match.MatchedSkills.Count}, missing {match.MissingSkills.Count}"));
     }
-
-    private sealed record MatchDto(double Score, List<string>? MatchedSkills, List<string>? MissingSkills, string? Reason);
 }
 
 public sealed record ReadResumeInput(string Path);

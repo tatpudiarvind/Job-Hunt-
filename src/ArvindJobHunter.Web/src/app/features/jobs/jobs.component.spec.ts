@@ -3,7 +3,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { providePrimeNG } from 'primeng/config';
 import { ApiService } from '../../core/api.service';
-import { Job, JobDiscoveryResult, JobSearchPreferences, Settings, SkillDemandReport, SponsorshipEvidence, SponsorshipMode, SponsorshipStatus } from '../../core/models';
+import { Job, JobDiscoveryResult, JobFitBreakdown, JobSearchPreferences, Settings, SkillDemandReport, SponsorshipEvidence, SponsorshipMode, SponsorshipStatus } from '../../core/models';
 import { NotifyService } from '../../shared/notify.service';
 import { JobsComponent } from './jobs.component';
 
@@ -34,11 +34,11 @@ const settings: Settings = {
 function preferences(sponsorshipMode: SponsorshipMode): JobSearchPreferences {
   return {
     preferredCountries: [], priorityCountries: [], linkedInProfileUrl: null, resumeLinkedInProfileUrl: null, effectiveLinkedInProfileUrl: null, preferredRoles: [], roleFamilies: [],
-    workMode: null, workModes: [], salaryExpectation: null, workAuthorization: null, sponsorshipMode, minimumSkillCoveragePercent: null,
+    workMode: null, workModes: [], salaryExpectation: null, workAuthorization: null, sponsorshipMode, minimumSkillCoveragePercent: null, minimumFitScore: null,
     includeRemoteWithoutArea: null, locationKeywords: [], knownCountries: [],
-    defaults: { roleFamilies: [], countries: [], priorityCountries: [], minimumSkillCoveragePercent: 60 },
+    defaults: { roleFamilies: [], countries: [], priorityCountries: [], minimumSkillCoveragePercent: 60, minimumFitScore: 60 },
     effective: {
-      roleFamilies: [], rolesAreDefaults: false, countries: [], countriesAreDefaults: false, priorityCountries: [], workModes: [], minimumSkillCoveragePercent: 60, minimumSkillCoverageIsDefault: true,
+      roleFamilies: [], rolesAreDefaults: false, countries: [], countriesAreDefaults: false, priorityCountries: [], workModes: [], minimumSkillCoveragePercent: 60, minimumSkillCoverageIsDefault: true, minimumFitScore: 60, minimumFitScoreIsDefault: true,
       includeRemoteWithoutArea: true, locationKeywords: [], countriesMatchedByNameOnly: []
     }
   };
@@ -108,6 +108,47 @@ describe('JobsComponent', () => {
     expect(badge('Refuses GmbH').classList).toContain('danger');
     expect(badge('Silent GmbH').classList).not.toContain('success');
     expect(page.querySelector('[data-testid="sponsorship-hidden"]')).toBeNull();
+  });
+
+  describe('fit score', () => {
+    const fit: JobFitBreakdown = {
+      rulesVersion: 1, evaluatedWeight: 80, warnings: [],
+      components: [
+        { key: 'REQUIRED_SKILLS', label: 'Required skills', weight: 45, points: 23, detail: '1 of 2 are covered by your verified skills.', matched: ['C#'], missing: ['Kafka'] },
+        { key: 'ROLE', label: 'Role', weight: 15, points: 15, detail: 'The title matches "Backend Engineer".', matched: ['Backend Engineer'], missing: [] },
+        { key: 'LOCATION', label: 'Location', weight: 10, points: 10, detail: 'Berlin is in Germany. Germany is one of your priority countries.', matched: [], missing: [] },
+        { key: 'WORK_MODE', label: 'Work mode', weight: 5, points: null, detail: 'The posting mentions no work mode.', matched: [], missing: [] },
+        { key: 'SPONSORSHIP', label: 'Visa sponsorship', weight: 10, points: null, detail: 'The posting does not say whether visa sponsorship is offered.', matched: [], missing: [] }
+      ]
+    };
+    const scored = (more: Partial<Job['match'] & object> = {}): Job => ({
+      ...silent, status: 'QUALIFIED',
+      match: { score: 60, matchedSkills: ['C#'], missingSkills: ['Kafka'], reason: 'r', matchedAt: '2026-11-26T09:05:00Z', ...more }
+    });
+    const reasons = () => page.querySelector('[data-testid="fit-reasons"]')?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
+
+    it('says in a line what the title and the place came to, and leaves out the parts that could not be evaluated', async () => {
+      await open('OFF', [scored({ fit })]);
+
+      expect(reasons()).toBe('The title matches "Backend Engineer". Berlin is in Germany. Germany is one of your priority countries.');
+      expect(fixture.componentInstance.scoreTip(scored({ fit }))).toBe('Fit score, worked out by fixed rules from 80 of 100 points. The job page shows how.');
+    });
+
+    it('gives no reasons for a score of an earlier version, and says that a model gave it', async () => {
+      await open('OFF', [scored()]);
+
+      expect(reasons()).toBeNull();
+      expect(fixture.componentInstance.scoreTip(scored())).toContain('given by an AI model in an earlier version');
+      expect(fixture.componentInstance.scoreTip(silent)).toBe('Not analyzed yet');
+    });
+
+    it('says that there is no score when nothing could be evaluated', async () => {
+      const nothing: JobFitBreakdown = { ...fit, evaluatedWeight: 0, components: fit.components.map(part => ({ ...part, points: null })) };
+      await open('OFF', [scored({ score: 0, fit: nothing })]);
+
+      expect(reasons()).toBeNull();
+      expect(fixture.componentInstance.scoreTip(scored({ score: 0, fit: nothing }))).toBe('Nothing could be evaluated, so there is no score.');
+    });
   });
 
   it('does not list the jobs before the sponsorship setting is known, so that they are never filtered by a setting that is not the user\'s', async () => {

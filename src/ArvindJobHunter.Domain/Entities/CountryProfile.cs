@@ -50,21 +50,6 @@ public static class CountryProfiles
             ["A short personal-details section is common.", "Mention notice period and current/expected CTC when asked."]),
     ];
 
-    public const int PreferredCountryBonus = 5;
-
-    /// <summary>Raises the score of a job in one of the user's preferred countries (names, aliases or ISO codes).</summary>
-    public static JobMatch BoostForPreferredCountry(JobMatch match, string? jobCountryCode, IEnumerable<string> preferredCountries)
-    {
-        if (jobCountryCode is null) return match;
-        var preferred = preferredCountries.Select(Normalize).Where(c => c is not null).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        if (!preferred.Contains(jobCountryCode)) return match;
-        return match with
-        {
-            Score = Math.Min(100, match.Score + PreferredCountryBonus),
-            Reason = $"{match.Reason} (+{PreferredCountryBonus}: {Get(jobCountryCode).Name} is a preferred country)".Trim()
-        };
-    }
-
     public static CountryProfile Get(string? code) =>
         All.FirstOrDefault(p => string.Equals(p.Code, Normalize(code), StringComparison.OrdinalIgnoreCase)) ?? Default;
 

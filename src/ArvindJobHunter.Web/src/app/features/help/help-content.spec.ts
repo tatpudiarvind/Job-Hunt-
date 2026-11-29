@@ -18,10 +18,21 @@ describe('Help content', () => {
 
     expect(first.id).toBe('ai-provider-data');
     expect(first.answer).toContain('The Demo provider works on this computer and sends nothing.');
-    expect(first.answer).toContain('Analysing a job sends its title, company and description, and the names of your verified skills.');
+    expect(first.answer).toContain('Analysing a job sends its title, company and description; the fit score is then worked out on this computer by fixed rules, and your verified skills are not sent for it.');
     expect(first.answer).toContain(
       'A job that has not been analysed yet, or whose match is out of date because your verified skills changed, is analysed first when you prepare an application or draft an email, which sends its description as well.');
     expect(first.answer).toContain('This applies in Demo and Dry Run modes as well');
+  });
+
+  it('says how a fit score is worked out, that no model gives it, and what a part that is left out means', () => {
+    const [first] = queryHelpArticles(HELP_ARTICLES, 'How is the fit score worked out?');
+
+    expect(first.id).toBe('fit-score');
+    // The weights of JobFitScoring, in its order.
+    expect(first.answer).toContain('required skills (45 points), preferred skills (10), role (15), location (10), work mode (5), visa sponsorship (10) and freshness (5)');
+    expect(first.answer).toContain('A skill of the posting counts only when one of your verified skills covers it.');
+    expect(first.answer).toContain('missing information neither raises nor lowers it');
+    expect(first.answer).toContain('only when the score rests on required skills');
   });
 
   it('says what executing an approved action does in each mode, and that the mode does not choose the provider', () => {

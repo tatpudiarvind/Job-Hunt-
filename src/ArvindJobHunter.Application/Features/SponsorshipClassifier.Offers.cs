@@ -16,7 +16,7 @@ public static partial class SponsorshipClassifier
         {
             // In a part of a long run, only what lies around the word the part was cut out for is read here.
             if (segment.Cut && !(shape.Index >= segment.CoreStart && shape.Index <= segment.CoreEnd)) continue;
-            var reading = Judge(body, fromStart, !segment.CutAfter, shape);
+            var reading = Judge(body, fromStart, !segment.CutAfter, !segment.Cut, shape);
             if (reading == Reading.Offer) return (reading, shape);
             if (best is null || reading == Reading.Possible && best.Value.Reading == Reading.Mention) best = (reading, shape);
         }
@@ -39,7 +39,7 @@ public static partial class SponsorshipClassifier
         // "Contoso offers visa sponsorship": the employer by name. Any other name says nothing about this employer.
         foreach (var name in EmployerNames(company))
         {
-            for (var at = body.IndexOf(name, StringComparison.OrdinalIgnoreCase); at >= 0; at = body.IndexOf(name, at + name.Length, StringComparison.OrdinalIgnoreCase))
+            for (var at = body.IndexOf(name, StringComparison.OrdinalIgnoreCase); at >= 0; at = body.IndexOf(name, at + Math.Max(1, name.Length), StringComparison.OrdinalIgnoreCase))
             {
                 // A name inside a longer word ("Megacorp" for "Corp") has the rest of that word before it, and no
                 // statement begins there.
@@ -71,8 +71,8 @@ public static partial class SponsorshipClassifier
         for (var count = Math.Min(words.Length, 4); count >= 1; count--)
         {
             var name = string.Join(' ', words[..count]).TrimEnd(',', '.');
-            // One short or common word ("The", "A") is not a name.
-            if (name.Length >= 3 && !(count == 1 && NotAName().IsMatch(name))) yield return name;
+            // One common word ("The", "Most") is not a name, and neither is nothing at all (a name of marks only).
+            if (name.Length > 0 && !(count == 1 && NotAName().IsMatch(name))) yield return name;
         }
     }
 
@@ -82,7 +82,7 @@ public static partial class SponsorshipClassifier
     /// before them, or when what follows negates them or takes them back. A condition or a restriction makes them
     /// possible.
     /// </summary>
-    private static Reading Judge(string body, bool fromStart, bool toEnd, Shape shape)
+    private static Reading Judge(string body, bool fromStart, bool toEnd, bool whole, Shape shape)
     {
         var words = body.Substring(shape.Index, shape.Length);
         if (Negation().IsMatch(words) || Doubt().IsMatch(words)) return Reading.Mention;
@@ -93,35 +93,26 @@ public static partial class SponsorshipClassifier
         var lead = body[start..shape.Index];
         if (!AllowedLead().IsMatch(lead) && !(shape.OwnSubject ? AfterAnotherClause(lead) : AfterAnotherItem(lead, shape.OwnVerb))) return Reading.Mention;
 
-        // A word that asks or doubts counts within reach of the statement, and so does what follows it.
-        var reachedFrom = Math.Max(0, shape.Index - Reach);
-        var before = body[reachedFrom..shape.Index];
+        // A word that asks or doubts counts wherever it stands before the statement, and so does what follows it.
+        var before = Before(body, shape.Index, whole);
         var conditional = false;
         if (Doubt().IsMatch(before))
         {
             // "If the business case is approved, we sponsor your visa" says when, where the sentence begins with it.
-            // "Ask us whether we sponsor visas" says nothing.
-            if (!(reachedFrom == 0 && fromStart && ConditionFirst().IsMatch(before))) return Reading.Mention;
+            // "Ask us whether we sponsor visas" says nothing. Of a long run it is not known where a sentence begins.
+            if (!(whole && ConditionFirst().IsMatch(before))) return Reading.Mention;
             conditional = true;
         }
 
         // What follows may take the statement back. Where a long run was cut before all of that could be seen, the
         // statement is not claimed: an offer is read only with everything that could qualify it in view.
         if (!toEnd && shape.Index + shape.Length + Reach > body.Length) return Reading.Mention;
-        var rest = After(body, shape.Index + shape.Length);
+        var rest = After(body, shape.Index + shape.Length, whole);
         // "Visa sponsorship available: TBC". The words are a label, and its value is not one that says yes.
         if (NegatedAfter(rest) || ValueFollows().IsMatch(rest)) return Reading.Mention;
-        return conditional || shape.Soft || Restricted().IsMatch(words) || RestrictedAfter(rest) || ConditionAfter().IsMatch(rest) ? Reading.Possible : Reading.Offer;
-    }
-
-    /// <summary>
-    /// Whether what follows restricts the words before it: in the rest of their own clause ("... for senior roles
-    /// only"), or in a clause added for that ("..., but only for senior roles").
-    /// </summary>
-    private static bool RestrictedAfter(string rest)
-    {
-        var next = ClauseEnd().Match(rest);
-        return Restricted().IsMatch(next.Success ? rest[..next.Index] : rest) || OnlyAfter().IsMatch(rest);
+        // A restriction counts wherever it stands in what follows ("..., limited to senior roles"). It may belong to
+        // something else there ("... and only hire in Germany"); the statement is then read as possible, which costs little.
+        return conditional || shape.Soft || Restricted().IsMatch(words) || Restricted().IsMatch(rest) || Excepted().IsMatch(rest) || ConditionAfter().IsMatch(rest) ? Reading.Possible : Reading.Offer;
     }
 
     /// <summary>
@@ -155,12 +146,18 @@ public static partial class SponsorshipClassifier
         return ownVerb || Benefit().IsMatch(before);
     }
 
-    /// <summary>What follows the words that end at <paramref name="end"/>, as far as a rule looks.</summary>
-    private static string After(string s, int end) => s[end..Math.Min(s.Length, end + Reach)];
+    /// <summary>
+    /// What follows the words that end at <paramref name="end"/>. In a sentence that is all of it. In a part of a long
+    /// run a rule looks as far as <see cref="Reach"/>, so that it finds the same wherever the run was cut.
+    /// </summary>
+    private static string After(string s, int end, bool whole) => whole ? s[end..] : s[end..Math.Min(s.Length, end + Reach)];
 
-    /// <summary>The words that were found, with what stands within reach before and after them.</summary>
-    private static string Near(string s, Match match) =>
-        s[Math.Max(0, match.Index - Reach)..Math.Min(s.Length, match.Index + match.Length + Reach)];
+    /// <summary>What stands before the words at <paramref name="index"/>: all of it in a sentence, as far as a rule looks in a part of a long run.</summary>
+    private static string Before(string s, int index, bool whole) => whole ? s[..index] : s[Math.Max(0, index - Reach)..index];
+
+    /// <summary>The words that were found, with what stands before and after them.</summary>
+    private static string Near(string s, Match match, bool whole) =>
+        Before(s, match.Index, whole) + match.Value + After(s, match.Index + match.Length, whole);
 
     /// <summary>Whether a negation stands between the start of the clause and the words at <paramref name="index"/>.</summary>
     private static bool NegatedBefore(string sentence, int index) => Negation().IsMatch(sentence[ClauseStart(sentence, index)..index]);
@@ -203,7 +200,9 @@ public static partial class SponsorshipClassifier
             if (s[at] != ',') return at + 1;
             if (OpenWord().IsMatch(LastWord(s[..at]))) { position = at; continue; }
             var earlier = LastBreak(s, at);
-            if (earlier >= 0 && s[earlier] == ',' && Insertion().IsMatch(s[(earlier + 1)..at].Trim())) { position = earlier; continue; }
+            // Between two commas stands a phrase that was set into the clause: one of the usual ones (", at this
+            // time,"), or any phrase after a word that cannot end a clause ("we cannot, for reasons of size, offer").
+            if (earlier >= 0 && s[earlier] == ',' && (Insertion().IsMatch(s[(earlier + 1)..at].Trim()) || OpenWord().IsMatch(LastWord(s[..earlier])))) { position = earlier; continue; }
             return at + 1;
         }
     }

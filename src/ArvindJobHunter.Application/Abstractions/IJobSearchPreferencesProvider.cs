@@ -63,6 +63,12 @@ public sealed record JobSearchPreferences
     public int? MinimumSkillCoveragePercent { get; init; }
 
     /// <summary>
+    /// The fit score from which an analysed job is marked as qualified, 0 to 100. Not set, the starting value of the
+    /// configuration applies.
+    /// </summary>
+    public int? MinimumFitScore { get; init; }
+
+    /// <summary>
     /// Whether a remote role that names no country and no wider area is in scope. Such a role is not a role in every
     /// country; it is listed as "remote, area not stated". Not set, it counts.
     /// </summary>
@@ -115,6 +121,7 @@ public sealed record JobSearchPreferences
             WorkAuthorization = CleanOptional(WorkAuthorization),
             SponsorshipMode = Enum.IsDefined(SponsorshipMode) ? SponsorshipMode : SponsorshipFilterMode.RELAXED,
             MinimumSkillCoveragePercent = MinimumSkillCoveragePercent is { } percent ? Math.Clamp(percent, 0, 100) : null,
+            MinimumFitScore = MinimumFitScore is { } fit ? Math.Clamp(fit, 0, 100) : null,
             LocationKeywords = CleanList(LocationKeywords)
         };
     }

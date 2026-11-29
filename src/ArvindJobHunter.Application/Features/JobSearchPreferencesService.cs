@@ -14,12 +14,16 @@ public sealed record JobSearchPreferencesUpdateResult(JobSearchPreferencesRespon
 /// Reads and changes the job search preferences. It says what the user saved, what the starting values of the
 /// configuration are, and which of the two a search uses, so that no page has to work that out for itself.
 /// </summary>
-public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider provider, AuditService audit, JobDiscoveryDefaults? defaults = null)
+public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider provider, AuditService audit, JobDiscoveryDefaults? defaults = null, IRuntimeSettingsProvider? settings = null)
 {
     private readonly JobDiscoveryDefaults starting = (defaults ?? JobDiscoveryDefaults.None).Normalized();
 
     public async Task<JobSearchPreferencesResponse> GetAsync(CancellationToken cancellationToken) =>
-        Describe(await provider.GetAsync(cancellationToken));
+        Describe(await provider.GetAsync(cancellationToken), await StartingFitScoreAsync(cancellationToken));
+
+    /// <summary>The fit score from which a job is marked as qualified while the user has saved none: the one of the configuration.</summary>
+    private async Task<int> StartingFitScoreAsync(CancellationToken cancellationToken) =>
+        JobFitScoring.QualifyingScore(null, settings is null ? new RuntimeSettings().QualificationThreshold : (await settings.GetAsync(cancellationToken)).QualificationThreshold);
 
     /// <summary>What a search uses now: the saved value of each setting, or the starting value while none is saved.</summary>
     public async Task<EffectiveJobSearchPreferences> GetEffectiveAsync(CancellationToken cancellationToken) =>
@@ -63,6 +67,10 @@ public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider pr
         else if (request.MinimumSkillCoveragePercent is not null && request.ResetMinimumSkillCoveragePercent == true)
             errors["minimumSkillCoveragePercent"] = ["Give a minimum skill match or go back to the starting value, not both."];
 
+        if (request.MinimumFitScore is < 0 or > 100) errors["minimumFitScore"] = ["The minimum fit score is a whole number from 0 to 100."];
+        else if (request.MinimumFitScore is not null && request.ResetMinimumFitScore == true)
+            errors["minimumFitScore"] = ["Give a minimum fit score or go back to the starting value, not both."];
+
         // Left out, the saved places stay.
         var keywords = request.LocationKeywords is null ? current.LocationKeywords : CleanList(request.LocationKeywords);
         if (keywords.Count > JobSearchPreferences.MaxLocationKeywords) errors["locationKeywords"] = [$"Save at most {JobSearchPreferences.MaxLocationKeywords} places."];
@@ -104,6 +112,7 @@ public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider pr
             SponsorshipMode = sponsorshipMode ?? current.SponsorshipMode,
             // Left out, the saved minimum stays. Taken away, the starting value applies again.
             MinimumSkillCoveragePercent = request.ResetMinimumSkillCoveragePercent == true ? null : request.MinimumSkillCoveragePercent ?? current.MinimumSkillCoveragePercent,
+            MinimumFitScore = request.ResetMinimumFitScore == true ? null : request.MinimumFitScore ?? current.MinimumFitScore,
             IncludeRemoteWithoutArea = request.IncludeRemoteWithoutArea ?? current.IncludeRemoteWithoutArea,
             LocationKeywords = keywords
         }).Normalized();
@@ -113,10 +122,10 @@ public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider pr
         await audit.RecordAsync(userId, "JOB_SEARCH_PREFERENCES_UPDATED", "JobSearchPreferences", "local", "SUCCESS",
             $"Countries={updated.PreferredCountries.Count}; Priority={updated.PriorityCountries.Count}; Roles={updated.RoleFamilies.Count}; Aliases={updated.RoleFamilies.Sum(family => family.Aliases.Count)}; "
             + $"WorkModes={(updated.WorkModes.Count == 0 ? "(none)" : string.Join("+", updated.WorkModes))}; Sponsorship={updated.SponsorshipMode}; "
-            + $"MinimumSkillMatch={(updated.MinimumSkillCoveragePercent is { } percent ? $"{percent}%" : "(starting value)")}; LinkedIn={(updated.EffectiveLinkedInProfileUrl is null ? "missing" : "set")}; "
+            + $"MinimumSkillMatch={(updated.MinimumSkillCoveragePercent is { } percent ? $"{percent}%" : "(starting value)")}; MinimumFit={(updated.MinimumFitScore is { } fit ? $"{fit}" : "(starting value)")}; LinkedIn={(updated.EffectiveLinkedInProfileUrl is null ? "missing" : "set")}; "
             + $"Places={updated.LocationKeywords.Count}; RemoteWithoutArea={(updated.IncludeRemoteWithoutArea switch { true => "counted", false => "left out", _ => "(not decided)" })}",
             cancellationToken);
-        return new JobSearchPreferencesUpdateResult(Describe(updated), errors);
+        return new JobSearchPreferencesUpdateResult(Describe(updated, await StartingFitScoreAsync(cancellationToken)), errors);
     }
 
     /// <summary>
@@ -182,7 +191,7 @@ public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider pr
         return ([], null);
     }
 
-    private JobSearchPreferencesResponse Describe(JobSearchPreferences saved)
+    private JobSearchPreferencesResponse Describe(JobSearchPreferences saved, int startingFitScore)
     {
         saved = saved.Normalized();
         var effective = EffectiveJobSearchPreferences.From(saved, starting);
@@ -200,16 +209,18 @@ public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider pr
             saved.PriorityCountries,
             saved.WorkModes,
             saved.MinimumSkillCoveragePercent,
-            new JobSearchDefaultsResponse(ToContract(starting.RoleFamilies), starting.Countries, starting.PriorityCountries, starting.MinimumSkillCoveragePercent),
+            new JobSearchDefaultsResponse(ToContract(starting.RoleFamilies), starting.Countries, starting.PriorityCountries, starting.MinimumSkillCoveragePercent, startingFitScore),
             new EffectiveJobSearchPreferencesResponse(
                 ToContract(effective.RoleFamilies), effective.RolesAreDefaults,
                 effective.Countries, effective.CountriesAreDefaults,
                 effective.PriorityCountries, effective.WorkModes,
                 effective.MinimumSkillCoveragePercent, effective.MinimumSkillCoverageIsDefault,
-                effective.IncludeRemoteWithoutArea, effective.LocationKeywords, effective.CountriesMatchedByNameOnly),
+                effective.IncludeRemoteWithoutArea, effective.LocationKeywords, effective.CountriesMatchedByNameOnly,
+                JobFitScoring.QualifyingScore(saved.MinimumFitScore, startingFitScore), saved.MinimumFitScore is null),
             saved.IncludeRemoteWithoutArea,
             saved.LocationKeywords,
-            CountryCatalogue.Names);
+            CountryCatalogue.Names,
+            saved.MinimumFitScore);
     }
 
     private static IReadOnlyList<RoleFamilyDto> ToContract(IReadOnlyList<RoleFamily> families) =>

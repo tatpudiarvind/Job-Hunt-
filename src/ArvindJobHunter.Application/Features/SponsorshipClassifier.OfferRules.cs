@@ -35,8 +35,9 @@ public static partial class SponsorshipClassifier
     private const string Needing = @"(?:(?:you\s+)?(?:need|needed|require|required|necessary|applicable)\b|you\s+(?:do\s+not|don't)\s+(?:(?:yet|already|currently)\s+)?(?:have|hold)\b|you(?:'re|\s+are)\s+(?:relocating|moving|joining|coming|based|from|outside|not\s+(?:a|an|from|based|yet))\b)";
 
     // A word of the first thing said of a subject, before "and" and a second one: "we [are a licensed sponsor] and can
-    // sponsor visas". A word that negates, doubts, hedges or begins another clause is not one.
-    private const string Said = @"(?!(?:not|no|never|nor|neither|none|nobody|nothing|without|cannot|unable|rarely|seldom|hardly|barely|if|whether|unless|until|but|however|although|though|while|whereas|who|whom|whose|which|that|may|might|could|would|should|must|ask\w*|question\w*|wonder\w*|doubt\w*|need\w*|requir\w*|only|used|formerly|stopped|ceased|and)\b)(?![\w']*n't\b)[\w'/&+.#-]+";
+    // sponsor visas". A word that doubts, hedges or begins another clause is not one. A word that negates may stand
+    // there; the statement as a whole then has a negation in it, and is not read as an offer.
+    private const string Said = @"(?!(?:if|whether|unless|until|but|however|although|though|while|whereas|who|whom|whose|which|that|may|might|could|would|should|must|ask\w*|question\w*|wonder\w*|doubt\w*|need\w*|requir\w*|only|and)\b)[\w'/&+.#-]+";
 
     // Words that leave the statement after them as it is.
     private const string Opener = @"(?:and|but|so|also|plus|because|as|since|however|therefore|thus|yes|additionally|furthermore|moreover|fortunately|luckily|happily|importantly|finally|lastly|here|now|today|currently|then|still|naturally|indeed|well|nb|ps|fyi|in\s+addition|of\s+course|as\s+well|in\s+fact|good\s+news|great\s+news|best\s+of\s+all|on\s+top\s+of\s+that|what's\s+more|(?:please\s+|do\s+)?note(?:\s+that)?|please\s+be\s+(?:aware|advised)\s+that|rest\s+assured(?:\s+that)?|the\s+good\s+news\s+is(?:\s+that)?|we(?:\s+are|'re)\s+(?:pleased|happy|proud|delighted|glad|excited|thrilled)\s+to\s+(?:say|confirm|announce|share|report)\s+that|we\s+can\s+confirm\s+that|(?:this|that|which)\s+means(?:\s+that)?|(?:here\s+)?at\s+(?-i:[A-Z][\w&.'-]*(?:\s+[A-Z][\w&.'-]*){0,2})|for\s+(?:this|the|our|all)\s+(?:role|position|job|vacancy|opening|team)s?|(?:if|where|when)\s+(?:needed|required|necessary|applicable)|(?:if|should)\s+you\s+(?:need|require)\s+(?:it|one|sponsorship|a\s+visa))";
@@ -109,7 +110,7 @@ public static partial class SponsorshipClassifier
         + @"(?=\s*(?:[.,;:!)(]|$)|\s+(?:who|whose|that|which|and|or|with|without|from|in|on|at|of|if|when|where|is|are|will|may|can|as|to|under|through|but|so|already|currently|across|within|outside|based|joining|relocating|moving|requiring|needing|seeking)\b)", Options, TimeoutMs)]
     private static partial Regex PeopleOrRole();
 
-    [GeneratedRegex(@"^(?:the|a|an|our|your|this|that|we|you|they|it|visa|job|jobs|work|team|group|company|hr|global|digital|tech|new|one|all|any)$", Options, TimeoutMs)]
+    [GeneratedRegex(@"^(?:the|a|an|our|your|this|that|we|you|they|it|i|he|she|us|them|who|which|what|visa|job|jobs|work|team|group|company|hr|global|digital|tech|new|one|all|any|most|many|some|few|several|others|each|every|both|none|nobody|everyone|anyone|someone|people|employers|companies)$", Options, TimeoutMs)]
     private static partial Regex NotAName();
 
     [GeneratedRegex(@"^[\s""'“”(\[✅✓✔☑•*-]*(?:" + Opener + @"[\s,:!–—-]*)*$", Options, TimeoutMs)]
@@ -158,12 +159,13 @@ public static partial class SponsorshipClassifier
     [GeneratedRegex(@"\b(?:say|says|said|think|thinks|believe|believes|know|knows|confirm|confirms|guarantee|guarantees|promise|promises|claim|claims|assume|assumes|expect|expects|mean|means|suggest|suggests|imply|implies|true|case|sure|certain|that)\b", Options, TimeoutMs)]
     private static partial Regex Reporting();
 
-    // "Only", "limited to", "for certain roles": offered to some, which is not offered for this posting.
-    [GeneratedRegex(@"(?<!\bnot\s+)\b(?:only|solely|exclusively)\b|\b(?:limited|restricted)\s+to\b|\b(?:for|in|at|from|with)\s+(?:certain|some|selected|select|specific|particular|senior|other)\s+\w+|\belsewhere\b", Options, TimeoutMs)]
+    // "Only", "limited to", "for certain roles", "in rare cases": offered to some, which is not offered for this posting.
+    [GeneratedRegex(@"(?<!\bnot\s+)\b(?:only|solely|exclusively)\b|\b(?:limited|restricted)\s+to\b|\b(?:for|in|at|from|with)\s+(?:certain|some|selected|select|specific|particular|senior|other|rare|special|limited|individual|a\s+few|few)\s+\w+|\belsewhere\b", Options, TimeoutMs)]
     private static partial Regex Restricted();
 
-    [GeneratedRegex(@"(?:[,;(]\s*|\s[–—-]\s+|\b(?:but|though|although)\s+)(?:(?:but|though|although|and)\s+)?(?:only|solely|exclusively)\b|\b(?:except|excluding|apart\s+from|other\s+than|with\s+the\s+exception\s+of|save\s+for)\b", Options, TimeoutMs)]
-    private static partial Regex OnlyAfter();
+    // "Except for contractors", "apart from interns": offered, and not to everyone.
+    [GeneratedRegex(@"\b(?:except|excluding|apart\s+from|other\s+than|with\s+the\s+exception\s+of|save\s+for)\b", Options, TimeoutMs)]
+    private static partial Regex Excepted();
 
     // What is offered once something else has happened, where something else holds, or later, is not offered as it
     // stands: "once we hold a licence", "after probation", "where the role qualifies", "from 2027". "If needed" and
@@ -174,7 +176,6 @@ public static partial class SponsorshipClassifier
     // A short value after a colon: "...: N", "...: see below".
     [GeneratedRegex(@"^\s*[:=|]\s*\S+(?:\s+\S+){0,2}\s*$", Options, TimeoutMs)]
     private static partial Regex ValueFollows();
-
 
     // A question without its mark: "Do you sponsor visas", "Is visa sponsorship available for this position".
     [GeneratedRegex(@"^\W*(?:(?:faq|q|question)\W+)?(?:do|does|did|will|would|can|could|is|are|has|have)\s+(?:(?:you|we|they|i|it|there|the|this|that|these|those|your|our|my|a|an|any|visa|visas|sponsorship|candidates|applicants|employers?|compan(?:y|ies))\b|(?-i:[A-Z][\w&.'-]*)\s+(?:offer|provide|sponsor|support)\b)", Options, TimeoutMs)]
@@ -211,8 +212,7 @@ public static partial class SponsorshipClassifier
     [GeneratedRegex(@"^\W*(?:yes|available|offered|provided|included|supported)\b", Options, TimeoutMs)]
     private static partial Regex PositiveStart();
 
-
-    [GeneratedRegex(@"not\b|n't\b|\bno\b|\bnever\b|\bunable\b|\bexclu|\bmissing\b|\bbenefit|\bperk|\breward|\boffer|\bpackage|\bcompensation|\bget\b|\breceive\b|\benjoy\b|\bin\s+return\b|\bwhy\s+(?:join|work)\b|\bin\s+it\s+for\s+you\b|\bprovide\b|\bexpect\b", Options, TimeoutMs)]
+    [GeneratedRegex(@"not\b|n't\b|\bno\b|\bnever\b|\bunable\b|\bexclu|\bmissing\b|\bbenefit|\bperk|\breward|\boffer|\bpackage|\bcompensation|\bget\b|\breceive\b|\benjoy\b|\bin\s+return\b|\bwhy\s+(?:join|work)\b|\bin\s+it\s+for\s+you\b|\bprovide\b|\bgive\b|\bexpect\b", Options, TimeoutMs)]
     private static partial Regex HeadingHint();
 
     // A heading that says what is not offered. The verb stands at its end, so that something is still to follow:
@@ -223,8 +223,15 @@ public static partial class SponsorshipClassifier
         + @"|(?:\b(?:not|no\s+longer|never)|n't)\s+(?:included|offered|provided|available|on\s+offer|covered)\s*$|\bexcluded\s*$", Options, TimeoutMs)]
     private static partial Regex RefusingHeading();
 
-    // A heading that says what is offered: "Benefits", "What we offer", "What you'll get", "Our package".
-    [GeneratedRegex(@"\b(?:benefits?|perks?|rewards?|we\s+(?:also\s+)?(?:offer|provide)|on\s+offer|our\s+offer|the\s+offer|package|compensation|what\s+you(?:'ll|\s+will)?\s+(?:get|receive|enjoy)|what's\s+in\s+it\s+for\s+you|what\s+you\s+can\s+expect\s+from\s+us|in\s+return|why\s+(?:join|work)|you(?:'ll|\s+will)\s+(?:get|receive|enjoy))\b", Options, TimeoutMs)]
+    // A heading says what is offered by what it begins with: "Benefits", "Our perks and benefits", "What we offer",
+    // "In return, you will get", "Why join us", "Here is what we offer to everyone who joins". A line that has such
+    // a word somewhere in it ("Send your CV and current compensation with the subject line") is not one.
+    [GeneratedRegex(
+        @"^[^\p{L}\p{N}]*(?:"
+        + @"(?:(?:our|your|the|company|employee|staff|additional|other|key|great|more|some|all|many|few|a|of|top|core|extra|full|total|main|salary|pay|bonus|compensation|and)\b[\s,/&]*){0,4}(?:benefits?|perks?|rewards?|package|compensation)\b"
+        + @"|(?:(?:in\s+return|in\s+addition|on\s+top\s+of\s+that|here(?:'s|\s+is)\s+what|plus|and|also)[,\s]+)?(?:we(?:'ll|\s+will|\s+can)?\s+(?:also\s+)?(?:offer|provide|give)\b|what\s+we\s+(?:can\s+|also\s+)?(?:offer|provide|give)\b"
+        + @"|what\s+you(?:'ll|\s+will|\s+can)?\s+(?:also\s+)?(?:get|receive|enjoy|expect)\b|what's\s+in\s+it\s+for\s+you\b|you(?:'ll|\s+will|\s+can)?\s+(?:also\s+)?(?:get|receive|enjoy|benefit\s+from)\b"
+        + @"|why\s+(?:join|work)\b|(?:on|our|the)\s+offer\b|in\s+return\b))", Options, TimeoutMs)]
     private static partial Regex OfferingHeading();
 
     // The questions that postings use as a heading for what they offer. The whole line is the question.
@@ -233,15 +240,14 @@ public static partial class SponsorshipClassifier
         + @"|what\s+can\s+you\s+expect(?:\s+from\s+us)?|why\s+(?:join|work\s+(?:with|for|at))\s+(?:us|[\w&.'-]+))\W*$", Options, TimeoutMs)]
     private static partial Regex OfferingQuestion();
 
-    // A line that has the reader choose or say something: what follows it is a choice, not what is offered.
-    [GeneratedRegex(@"\b(?:which|select|choose|tick|pick|prefer\w*|interested|looking\s+for|matters?|important\s+to\s+you|do\s+you|would\s+you|are\s+you|tell\s+us|let\s+us\s+know|please\s+(?:indicate|state|list|specify)|you\s+(?:need|want|require|expect|would\s+like))\b", Options, TimeoutMs)]
+    // A line that has the reader choose or say something: what follows it is a choice or an answer, not what is offered.
+    [GeneratedRegex(@"\b(?:which|select|choose|tick|pick|prefer\w*|interested|looking\s+for|matters?|important\s+to\s+you|do\s+you|would\s+you|are\s+you|tell\s+us|please\s+(?:indicate|state|list|specify)|you\s+(?:need|want|require|expect|would\s+like)|current|previous|expected|desired|required|requested|expectations?|history)\b", Options, TimeoutMs)]
     private static partial Regex AsksTheReader();
 
-    // A sentence whose statement is that things are offered: "We offer a great package.", "Our benefits include ...".
-    [GeneratedRegex(
-        @"^\W*(?:(?:in\s+return|in\s+addition|on\s+top\s+of\s+that|here(?:'s|\s+is)\s+what)[,\s]+)?(?:we(?:'ll|\s+will|\s+can)?\s+(?:also\s+)?(?:offer|provide|give)\b"
-        + @"|(?:our|the|your)\s+(?:benefits|perks|package|rewards)(?:\s+package)?\s+(?:also\s+)?(?:include|includes|are|is|cover|covers)\b|you(?:'ll|\s+will|\s+can)?\s+(?:also\s+)?(?:get|receive|enjoy|benefit\s+from)\b|what\s+we\s+offer\b|what\s+you(?:'ll|\s+will)?\s+get\b)", Options, TimeoutMs)]
-    private static partial Regex OfferingStatement();
+    // A line about what the employer sells or about those it sells to, not about what is offered to the person hired:
+    // "Our package for clients includes".
+    [GeneratedRegex(@"\b(?:clients?|customers?|users?|products?|platform|solutions?|software|competitors?)\b", Options, TimeoutMs)]
+    private static partial Regex AboutSomethingElse();
 
     // Words of a line that names what the person hired does or must know, not what is offered.
     [GeneratedRegex(@"\b(?:responsib\w+|duties|tasks|requirements?|qualifications?|skills|experience|knowledge|understanding|familiarity|expertise|background|exposure|ability|proficiency|awareness|what\s+you(?:'ll|\s+will)\s+do|your\s+role|the\s+role|about\s+you|must[- ]haves?|nice\s+to\s+have|day[- ]to[- ]day|managing|handling|administration|administering|processing|supporting|advising|coordinating|overseeing|ensuring|maintaining|topics?|agenda|training\s+on)\b", Options, TimeoutMs)]

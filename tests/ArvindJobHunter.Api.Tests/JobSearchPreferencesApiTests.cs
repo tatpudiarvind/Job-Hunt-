@@ -53,6 +53,11 @@ public sealed class JobSearchPreferencesApiTests
         Assert.Equal(35, effective.GetProperty("countries").GetArrayLength());
         Assert.Equal(["United Kingdom", "Germany", "Netherlands", "Ireland", "Singapore"], Strings(effective.GetProperty("priorityCountries")));
         Assert.Equal(60, effective.GetProperty("minimumSkillCoveragePercent").GetInt32());
+        // Step 2.4: the fit score from which a job is marked as qualified. None is the user's own; the configured one applies.
+        Assert.Equal(JsonValueKind.Null, answer.GetProperty("minimumFitScore").ValueKind);
+        Assert.Equal(60, defaults.GetProperty("minimumFitScore").GetInt32());
+        Assert.Equal(60, effective.GetProperty("minimumFitScore").GetInt32());
+        Assert.True(effective.GetProperty("minimumFitScoreIsDefault").GetBoolean());
     }
 
     [Fact]
@@ -72,6 +77,7 @@ public sealed class JobSearchPreferencesApiTests
             },
             workModes = new[] { "Remote", "Hybrid" },
             minimumSkillCoveragePercent = 45,
+            minimumFitScore = 75,
             sponsorshipMode = "STRICT",
             salaryExpectation = "EUR 85,000",
             workAuthorization = "Needs a Skilled Worker visa"
@@ -99,6 +105,10 @@ public sealed class JobSearchPreferencesApiTests
             Assert.False(effective.GetProperty("minimumSkillCoverageIsDefault").GetBoolean());
             Assert.Equal(["Germany", "Netherlands"], Strings(effective.GetProperty("countries")));
             Assert.Equal(45, effective.GetProperty("minimumSkillCoveragePercent").GetInt32());
+            Assert.Equal(75, answer.GetProperty("minimumFitScore").GetInt32());
+            Assert.Equal(75, effective.GetProperty("minimumFitScore").GetInt32());
+            Assert.False(effective.GetProperty("minimumFitScoreIsDefault").GetBoolean());
+            Assert.Equal(60, answer.GetProperty("defaults").GetProperty("minimumFitScore").GetInt32());
             // The starting values are still shown beside the user's own.
             Assert.Equal(7, answer.GetProperty("defaults").GetProperty("roleFamilies").GetArrayLength());
         }
@@ -109,7 +119,8 @@ public sealed class JobSearchPreferencesApiTests
         // The starting values are configuration. They are not copied into the user's file.
         Assert.DoesNotContain("Applied AI Engineer", file);
         var entry = Assert.Single(await ListAsync(client, "/api/audit-logs"), e => e.GetProperty("action").GetString() == "JOB_SEARCH_PREFERENCES_UPDATED");
-        Assert.Equal("Countries=2; Priority=1; Roles=2; Aliases=2; WorkModes=Remote+Hybrid; Sponsorship=STRICT; MinimumSkillMatch=45%; LinkedIn=missing; Places=0; RemoteWithoutArea=(not decided)", entry.GetProperty("details").GetString());
+        // Step 2.4 added MinimumFit.
+        Assert.Equal("Countries=2; Priority=1; Roles=2; Aliases=2; WorkModes=Remote+Hybrid; Sponsorship=STRICT; MinimumSkillMatch=45%; MinimumFit=75; LinkedIn=missing; Places=0; RemoteWithoutArea=(not decided)", entry.GetProperty("details").GetString());
     }
 
     [Fact]
@@ -143,6 +154,7 @@ public sealed class JobSearchPreferencesApiTests
             roleFamilies = new[] { new { name = "Backend Engineer", aliases = new[] { "Backend Developer" } } },
             workModes = new[] { "Remote", "Onsite" },
             minimumSkillCoveragePercent = 45,
+            minimumFitScore = 75,
             sponsorshipMode = "OFF"
         })).EnsureSuccessStatusCode();
 
@@ -170,6 +182,7 @@ public sealed class JobSearchPreferencesApiTests
         // What the earlier page does not know stays.
         Assert.Equal(["Germany"], Strings(answer.GetProperty("priorityCountries")));
         Assert.Equal(45, answer.GetProperty("minimumSkillCoveragePercent").GetInt32());
+        Assert.Equal(75, answer.GetProperty("minimumFitScore").GetInt32());
         Assert.Equal("OFF", answer.GetProperty("sponsorshipMode").GetString());
         Assert.Equal("https://www.linkedin.com/in/jordan-avery/", answer.GetProperty("effectiveLinkedInProfileUrl").GetString());
     }
@@ -187,12 +200,14 @@ public sealed class JobSearchPreferencesApiTests
             priorityCountries = new[] { "Singapore" },
             roleFamilies = new[] { new { name = "", aliases = new[] { "C# Developer" } } },
             workModes = new[] { "Anywhere" },
-            minimumSkillCoveragePercent = 101
+            minimumSkillCoveragePercent = 101,
+            minimumFitScore = 150
         });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var errors = (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors");
-        Assert.Equal(["minimumSkillCoveragePercent", "priorityCountries", "roleFamilies", "workModes"], errors.EnumerateObject().Select(error => error.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(["minimumFitScore", "minimumSkillCoveragePercent", "priorityCountries", "roleFamilies", "workModes"], errors.EnumerateObject().Select(error => error.Name).Order(StringComparer.Ordinal));
+        Assert.Equal("The minimum fit score is a whole number from 0 to 100.", errors.GetProperty("minimumFitScore")[0].GetString());
         Assert.Equal("A priority country must be one of your target countries. Not among them: Singapore.", errors.GetProperty("priorityCountries")[0].GetString());
         var answer = await client.GetFromJsonAsync<JsonElement>(Url);
         Assert.Equal(["Germany"], Strings(answer.GetProperty("preferredCountries")));
