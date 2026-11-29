@@ -585,7 +585,7 @@ public sealed class JobSourceTests
     }
 
     [Fact]
-    public async Task Arbeitnow_ReadsNoMorePagesThanItIsToldTo()
+    public async Task Arbeitnow_ReadsNoMorePagesThanItIsToldTo_AndSaysThatThePagesAfterThemWereNotRead()
     {
         var provider = Answering(address => Json(ArbeitnowPage(ArbeitnowJob($"job{PageOf(address)}"))));
 
@@ -593,9 +593,12 @@ public sealed class JobSourceTests
 
         Assert.Equal((2, 2), (result.Asked, result.Answered));
         Assert.Equal(2, provider.Requested.Count);
-        Assert.Equal(JobSourceState.OK, result.State);
-        // The board goes on beyond the pages that were read: of a posting that is not on them, it is not known
-        // whether it is still listed.
+        Assert.Equal(["job1", "job2"], result.Postings.Select(posting => posting.ExternalId));
+        // Review 4: this was "OK", a source read in full. The board goes on beyond the pages that were read, so the
+        // source was read in part, and the reason is given.
+        Assert.Equal(JobSourceState.PARTIAL, result.State);
+        Assert.Equal("Pages after page 2 were not read (Discovery:Arbeitnow:MaxPages)", Assert.Single(result.Problems).ToString());
+        // Of a posting that is not on the pages that were read, it is not known whether it is still listed.
         Assert.Empty(result.Listings);
     }
 
@@ -616,17 +619,37 @@ public sealed class JobSourceTests
     }
 
     [Fact]
-    public async Task Arbeitnow_APageThatDoesNotExist_IsTheEndOfTheBoard_AndNotAProblem()
+    public async Task Arbeitnow_APageThatIsNotFound_IsAProblem_AndNotTheEndOfTheBoard()
     {
+        // The board answers a page after its end with an empty list. A page that is not found is a fault, and the
+        // postings after it may still be listed. Review 4: this was taken for the end of the board, which would have
+        // marked every job of the later pages as no longer listed.
         var provider = Answering(address => PageOf(address) == 3 ? Json("{}", HttpStatusCode.NotFound) : Json(ArbeitnowPage(ArbeitnowJob($"job{PageOf(address)}"))));
 
         var result = await Arbeitnow(provider).SearchAsync(Search, CancellationToken.None);
 
-        Assert.Equal(JobSourceState.OK, result.State);
-        Assert.Equal((2, 2), (result.Asked, result.Answered));
-        Assert.Empty(result.Problems);
+        Assert.Equal(JobSourceState.PARTIAL, result.State);
+        Assert.Equal((3, 2), (result.Asked, result.Answered));
+        Assert.Equal("Page 3 was not found (404)", Assert.Single(result.Problems).ToString());
         Assert.Equal(["job1", "job2"], result.Postings.Select(posting => posting.ExternalId));
-        Assert.Equal(["job1", "job2"], Assert.Single(result.Listings).ExternalIds.Order(StringComparer.Ordinal));
+        Assert.Empty(result.Listings);
+        Assert.Equal(3, provider.Requested.Count);
+    }
+
+    [Fact]
+    public async Task Arbeitnow_ABoardThatEndsOnTheLastPageThatMayBeRead_IsReadToItsEnd_OnlyWhenAnEmptyPageSaysSo()
+    {
+        // Two pages of postings and a third that is empty: with three pages to read the end is seen, with two it is not.
+        var provider = Answering(address => PageOf(address) <= 2 ? Json(ArbeitnowPage(ArbeitnowJob($"job{PageOf(address)}"))) : Json(ArbeitnowPage()));
+
+        var three = await Arbeitnow(provider, pages: 3).SearchAsync(Search, CancellationToken.None);
+        var two = await Arbeitnow(provider, pages: 2).SearchAsync(Search, CancellationToken.None);
+
+        Assert.Equal(JobSourceState.OK, three.State);
+        Assert.Empty(three.Problems);
+        Assert.Equal(["job1", "job2"], Assert.Single(three.Listings).ExternalIds.Order(StringComparer.Ordinal));
+        Assert.Equal(JobSourceState.PARTIAL, two.State);
+        Assert.Empty(two.Listings);
     }
 
     [Theory]

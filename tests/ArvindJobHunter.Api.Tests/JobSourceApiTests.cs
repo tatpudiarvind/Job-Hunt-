@@ -81,6 +81,7 @@ public sealed class JobSourceApiTests
         var notes = body.GetProperty("notes").EnumerateArray().Select(note => note.GetString()!).ToList();
         Assert.Contains("Alpha could not be read, so its postings are missing from this result. The board could not be reached.", notes);
         Assert.Contains("No source could be read, so no posting was found. Check the connection to the internet and search again.", notes);
+        Assert.DoesNotContain(notes, note => note.StartsWith("No jobs were found") || note.StartsWith("None of the postings"));
     }
 
     [Fact]

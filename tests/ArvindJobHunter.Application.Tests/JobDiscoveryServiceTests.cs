@@ -872,6 +872,61 @@ public sealed class JobDiscoveryServiceTests
         Assert.Empty(result.Sources);
         Assert.All(result.SourceStatuses, status => Assert.Equal(JobSourceState.FAILED, status.Status));
         Assert.Contains("No source could be read, so no posting was found. Check the connection to the internet and search again.", result.Notes);
+        // Review 4: the run also said that no jobs were found "with the current filters", which blamed the filters.
+        Assert.DoesNotContain(result.Notes, note => note.StartsWith("No jobs were found") || note.StartsWith("None of the postings"));
+    }
+
+    [Fact]
+    public async Task ARunThatReadASourceInPart_AndFoundNothing_SaysThatNoneOfWhatItReadMatched_NotThatThereIsNoJob()
+    {
+        var part = new ScriptedSource("Part", (_, _) => Task.FromResult(new JobSourceResult([Posting("Part SARL", "Paris, France")], [new JobSourceProblem("Board b", "answered 503")], 2, 1, 1)));
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [part]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Empty(result.Jobs);
+        Assert.Contains("Part was read in part (1 of 2 request(s) answered), so some of its postings may be missing from this result. Board b answered 503.", result.Notes);
+        Assert.Contains("None of the postings that were read matched the countries searched (Germany) and the current skill, role, and sponsorship filters.", result.Notes);
+        Assert.DoesNotContain(result.Notes, note => note.StartsWith("No jobs were found") || note.StartsWith("No source"));
+    }
+
+    [Fact]
+    public async Task ARunThatReadEverySourceItAskedInFull_AndFoundNothing_SaysThatNoJobWasFound()
+    {
+        // A source the user switched off was not asked by the user's choice; the run read in full what it asked.
+        var discovery = await DiscoveryAsync(InGermany with { DisabledSources = ["Quiet"] }, [], sources: [Answers("Good", Posting("Good SARL", "Paris, France")), Answers("Quiet")]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Empty(result.Jobs);
+        Assert.Contains("No jobs were found for the countries searched (Germany) with the current skill, role, and sponsorship filters.", result.Notes);
+        Assert.Contains("Switched off in Settings and not asked: Quiet.", result.Notes);
+        Assert.DoesNotContain(result.Notes, note => note.StartsWith("None of the postings") || note.StartsWith("No source"));
+    }
+
+    [Fact]
+    public async Task ARunThatAskedNoSource_SaysSo_AndNotThatNoJobWasFound()
+    {
+        var empty = new ScriptedSource("Empty", (_, _) => Task.FromResult(new JobSourceResult([], [new JobSourceProblem("Nothing to ask:", "no board is configured (Discovery:Empty:Boards)")], 0, 0, 0)));
+        var discovery = await DiscoveryAsync(InGermany with { DisabledSources = ["Good"] }, [], sources: [Answers("Good", Posting("Good GmbH", "Berlin, Germany")), empty]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Empty(result.Jobs);
+        Assert.Contains("No source was asked, so no posting was found.", result.Notes);
+        Assert.DoesNotContain(result.Notes, note => note.StartsWith("No jobs were found") || note.StartsWith("None of the postings") || note.StartsWith("No source could be read"));
+    }
+
+    [Fact]
+    public async Task ASourceThatAnsweredEveryRequest_ButWasReadInPart_IsNotGivenNumbersThatSayNothingIsMissing()
+    {
+        var limited = new ScriptedSource("Pages", (_, _) => Task.FromResult(new JobSourceResult([Posting("Pages GmbH", "Berlin, Germany")], [new JobSourceProblem("Pages after page 5", "were not read (Discovery:Pages:MaxPages)")], 5, 5, 50)));
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [limited]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(JobSourceState.PARTIAL, Assert.Single(result.SourceStatuses).Status);
+        Assert.Contains("Pages was read in part, so some of its postings may be missing from this result. Pages after page 5 were not read (Discovery:Pages:MaxPages).", result.Notes);
     }
 
     [Fact]

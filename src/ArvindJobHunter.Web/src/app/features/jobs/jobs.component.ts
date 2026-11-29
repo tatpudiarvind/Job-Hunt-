@@ -450,15 +450,26 @@ export class JobsComponent {
     return this.run(async () => {
       const result = askAgain ? await this.api.discoverJobs(20, true) : await this.api.discoverJobs(20);
       this.discoveryNotes.set(result.notes);
-      this.sourceStatuses.set(result.sourceStatuses ?? []);
+      const statuses = result.sourceStatuses ?? [];
+      this.sourceStatuses.set(statuses);
       this.borderline.set(result.borderline ?? []);
       this.belowSkillThreshold.set(result.belowSkillThreshold ?? 0);
       this.discoveryMinimum.set(result.minimumSkillCoveragePercent);
+      // A run that read no source found nothing. It does not say that it found no posting: the notes say why nothing was read.
+      if (!result.sources.length) {
+        this.discoverySummary.set('');
+        if (statuses.some(s => s.status === 'FAILED')) this.notify.error('No source could be read, so this search found nothing. The notes say why.');
+        else this.notify.info('No source was asked, so this search found nothing. The notes say why.');
+        return;
+      }
       // The numbers are the run's own: the minimum skill match is the user's setting, not a fixed 60%.
-      // Named are the sources that gave postings. When none did, the notes say why, and no source is named here.
-      const from = result.sources.length ? `, from ${result.sources.join(', ')}` : '';
-      this.discoverySummary.set(`Found ${result.jobs.length} posting(s) in scope with at least ${result.minimumSkillCoveragePercent}% of their skills among your verified skills${from}. Sponsorship setting: ${this.modeLabel(result.sponsorshipMode ?? this.sponsorshipMode()).toLowerCase()}. Imported ${result.imported}, updated ${result.updated}, skipped ${result.skipped}.`);
-      this.notify.success(result.imported > 0 ? `Imported ${result.imported} role(s).` : 'Discovery finished.');
+      // Named are the sources that gave postings. One that was read in part, or not at all, leaves postings out, and the summary says so.
+      const incomplete = statuses.some(s => s.status === 'FAILED' || s.status === 'PARTIAL');
+      this.discoverySummary.set(`Found ${result.jobs.length} posting(s) in scope with at least ${result.minimumSkillCoveragePercent}% of their skills among your verified skills, from ${result.sources.join(', ')}. Sponsorship setting: ${this.modeLabel(result.sponsorshipMode ?? this.sponsorshipMode()).toLowerCase()}. Imported ${result.imported}, updated ${result.updated}, skipped ${result.skipped}.`
+        + (incomplete ? ' Not every source was read in full, so postings may be missing: see "Sources of this search".' : ''));
+      const done = result.imported > 0 ? `Imported ${result.imported} role(s).` : 'Discovery finished.';
+      if (incomplete) this.notify.info(`${done} Not every source was read in full.`);
+      else this.notify.success(done);
     });
   }
 

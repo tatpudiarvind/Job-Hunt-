@@ -44,6 +44,27 @@ Before the first change the file is copied to `backups/pre-fact-review-<time>/ca
 
 If the check fails, for example because the copy cannot be written, the error is logged and the API starts all the same. The facts in question stay unused, and the check runs again at the next start.
 
+## Jobs
+
+`jobs.json` holds one entry per job. These properties were added without changing the schema version. All are optional, so files written before them load unchanged:
+
+| Property | Meaning |
+|---|---|
+| `sponsorship` | Besides `status`, `matchedPhrase`, `source` and `checkedAt`, which it had before: `snippet` (the sentence the status rests on), `sourceUrl`, `classifierVersion` (the version of the rules that read it), `relocationSnippet`, `conflictingSnippet`, and `correction` when the user set the status: `status` is then the user's, and `correction` keeps what was read from the posting (`readFromPosting`), who set it and when (`correctedBy`, `correctedAt`) and the user's `note`. |
+| `match.fit` | The breakdown of the fit score: `rulesVersion`, `evaluatedWeight`, `warnings` and one entry per part (`key`, `label`, `weight`, `points`, `detail`, `matched`, `missing`). `points` is `null` for a part that could not be evaluated. Absent for a score of an earlier version. |
+| `externalId` | The name of the posting at its source: `board/id` for Greenhouse and Lever, the posting's slug for Arbeitnow. |
+| `postedAt` | The date the source gives for the posting. |
+| `lastSeenAt` | When a search last found the posting listed at its source. |
+| `lastCheckedAt` | When a search last read the posting's whole board. A job whose `lastCheckedAt` is later than its `lastSeenAt` is shown as no longer listed. |
+
+**Sponsorship statuses and earlier builds.** Builds from before Phase 2 know three statuses: `UNKNOWN`, `MENTIONED` and `EXCLUDED`, and cannot read an entry with any other name in `status`. So `status` always holds one of these three, and a status that has no such name is written beside it as `reading` (`Infrastructure/Persistence/JsonStorage.cs`). This build reads `reading` where there is one, and `status` where there is none. A job read by earlier rules is read again when it is listed; its entry changes only when the job is next saved.
+
+**Saving with an earlier build.** An earlier build that saves `jobs.json` drops what it does not know: of `sponsorship` everything but `status`, `matchedPhrase`, `source` and `checkedAt` (so also a user's own status), the breakdown, and the four properties of the posting at its source. This build then reads the status again from the posting's text, shows no breakdown until the score is updated, and knows nothing of the posting at its source until a search finds it again.
+
+## Job search preferences
+
+`job-search-preferences.json` holds one entry. The properties of earlier versions are kept and still written: `preferredRoles` holds the role names, and `workMode` holds the work mode while exactly one is chosen. Added, all optional: `roleFamilies` (each role with its aliases), `priorityCountries`, `workModes`, `sponsorshipMode` (`STRICT`, `RELAXED` or `OFF`; a file without it means `RELAXED`), `minimumSkillCoveragePercent`, `minimumFitScore`, `includeRemoteWithoutArea`, `locationKeywords` and `disabledSources`. A file of an earlier version has its roles read as roles without aliases. Roles, target and priority countries and the minimum skill match that the file does not set take the starting values of the configuration (`Discovery:Defaults`), and the minimum fit score takes `Runtime:QualificationThreshold`, each time they are used; nothing writes these values into the file.
+
 ## Account
 
 `account.json` holds the one local account: the user name, the password as a PBKDF2-SHA512 hash (210,000 iterations) with its salt, and three properties added for the recovery code: `recoveryCodeSalt`, `recoveryCodeHash` and `recoveryCodeIssuedAt`. The code itself is never stored. All three are optional, so a file written by an earlier version loads unchanged; such an account has no recovery code until the user creates one in Settings or changes the password. The file is never part of an export. Like every data file it has one backup copy, `account.json.bak`, which holds the account as it was before the last change.

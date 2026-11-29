@@ -1,4 +1,3 @@
-using System.Net;
 using System.Text.Json;
 using ArvindJobHunter.Application.Abstractions;
 using ArvindJobHunter.Application.Features;
@@ -8,7 +7,9 @@ namespace ArvindJobHunter.Infrastructure.Jobs;
 
 /// <summary>
 /// A public job board for Europe (https://www.arbeitnow.com/api/job-board-api), free and without a key. It is read
-/// page by page; how many pages is configuration (<c>Discovery:Arbeitnow:MaxPages</c>).
+/// page by page; how many pages is configuration (<c>Discovery:Arbeitnow:MaxPages</c>). The board is read to its end
+/// only when a page without postings is reached. When the last page that may be read still lists postings, the board
+/// may go on, and the result says that the pages after it were not read.
 /// </summary>
 public sealed class ArbeitnowJobDiscoverySource(HttpClient http, JobSourceOptions options, ILogger<ArbeitnowJobDiscoverySource> logger) : IJobDiscoverySource
 {
@@ -52,21 +53,20 @@ public sealed class ArbeitnowJobDiscoverySource(HttpClient http, JobSourceOption
                     if (relevant.Includes(posting)) kept.Add(posting);
                 }
             }
-            catch (JobSourceException ex) when (page > 1 && ex.Status == HttpStatusCode.NotFound)
-            {
-                // There is no such page: the board ended with the page before.
-                asked--;
-                readToItsEnd = true;
-                break;
-            }
             catch (JobSourceException ex)
             {
                 // The pages after it are not asked. What the board holds from here on is not known, and the result says so.
+                // A page that is not found is no end of the board either: the board answers a page after its end with
+                // an empty list, so a missing page is a fault, and the postings after it may still be listed.
                 problems.Add(new JobSourceProblem($"Page {page}", ex.Message));
                 logger.LogWarning(ex.InnerException, "Job discovery: Arbeitnow page {Page} {Reason}", page, ex.Message);
                 break;
             }
         }
+
+        // Every page that may be read listed postings: the board may go on, and what it lists after them is not known.
+        if (!readToItsEnd && problems.Count == 0)
+            problems.Add(new JobSourceProblem($"Pages after page {options.ArbeitnowMaxPages}", "were not read (Discovery:Arbeitnow:MaxPages)"));
 
         return new JobSourceResult(kept, problems, asked, answered, read)
         {

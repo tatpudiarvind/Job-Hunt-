@@ -137,12 +137,14 @@ Discovery asks the job sources of the app: the public career boards at Greenhous
 | Status | Meaning |
 |---|---|
 | **Read** | Everything that was asked of the source answered. |
-| **Read in part** | Some boards or pages answered and some did not. The postings of those that did not are missing from this result. |
+| **Read in part** | Some boards or pages answered and some did not, or the source has more pages than a search reads. The postings that were not read are missing from this result. |
 | **Not read** | Nothing answered. All postings of the source are missing from this result. |
 | **Switched off** | You cleared its box under **Job sources to ask** in Settings, so it was not asked. |
 | **Not asked** | The source had nothing to ask, for example because the configuration names no board for it. |
 
-Beside the status are how many requests were answered, how many postings the source listed and how many of them were kept. Kept are the postings whose title is close to one of your roles or that name one of your verified skills; your countries, the sponsorship setting and the minimum skill match are applied to those. What went wrong is listed under the source: a board that was not found, one that did not answer in time, an answer that was too large or could not be read. The note at the top of the page says the same in words. A search that could read no source says so and imports nothing. It does not say that there are no jobs.
+Beside the status are how many requests were answered, how many postings the source listed and how many of them were kept. Kept are the postings whose title is close to one of your roles or that name one of your verified skills; your countries, the sponsorship setting and the minimum skill match are applied to those. What went wrong is listed under the source: a board that was not found, one that did not answer in time, an answer that was too large or could not be read. The note at the top of the page says the same in words. A search that could read no source says so and imports nothing. It does not say that there are no jobs. When a source was read in part or not at all, the summary says that postings may be missing, and a search that found nothing says that none of the postings it read matched, not that there are no such jobs.
+
+Arbeitnow is one long board that is read page by page, five pages unless the configuration says otherwise (`Discovery:Arbeitnow:MaxPages`, at most 20). It has more pages than that, so it is usually **Read in part**, with the reason "Pages after page 5 were not read". It is **Read** only when a search reaches a page without postings, which is the end of the board.
 
 A source that answered the same search within the last 10 minutes is not asked again. Its answer is used, and the list says from when it is. **Ask the sources again** asks every source anew; use it after a source was read in part. A search with other preferences or other verified skills is another search and is always asked. The answers are kept in memory only, until the app is stopped. A source that could not be read is asked again by the next search.
 

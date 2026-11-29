@@ -262,11 +262,17 @@ public sealed class JobDiscoveryService(
         logger.LogInformation("Job discovery completed: fetched={Fetched}, ranked={Ranked}, imported={Imported}, updated={Updated}, skipped={Skipped}, sponsorship={SponsorshipMode}",
             fetched.Count, ranked.Count, imported, updated, skipped, mode);
 
-        if (qualified.Count == 0)
+        // Only a run that read in full every source it asked can say that no job was found. One that read a source in
+        // part, or could not read it, can say only that nothing it read matched: the notes above say what it did not
+        // read. A run that read no source at all has said so already.
+        if (qualified.Count == 0 && statuses.Any(status => status.Status is JobSourceState.OK or JobSourceState.PARTIAL))
         {
-            notes.Add(request.TargetRegions.Count == 0
-                ? "No jobs were found with the current skill, role, and sponsorship filters."
-                : $"No jobs were found for the countries searched ({Listed(request.TargetRegions)}) with the current skill, role, and sponsorship filters.");
+            var places = request.TargetRegions.Count == 0 ? "" : $"the countries searched ({Listed(request.TargetRegions)}) and ";
+            notes.Add(statuses.Any(status => status.Status is JobSourceState.FAILED or JobSourceState.PARTIAL)
+                ? $"None of the postings that were read matched {places}the current skill, role, and sponsorship filters."
+                : request.TargetRegions.Count == 0
+                    ? "No jobs were found with the current skill, role, and sponsorship filters."
+                    : $"No jobs were found for the countries searched ({Listed(request.TargetRegions)}) with the current skill, role, and sponsorship filters.");
         }
 
         return new JobDiscoveryResult(
@@ -349,7 +355,8 @@ public sealed class JobDiscoveryService(
             if (status.Status == JobSourceState.FAILED)
                 notes.Add($"{status.Source} could not be read, so its postings are missing from this result. {Problems(status)}");
             else if (status.Status == JobSourceState.PARTIAL)
-                notes.Add($"{status.Source} was read in part ({status.Answered} of {status.Asked} request(s) answered), so some of its postings may be missing from this result. {Problems(status)}");
+                // The numbers say something only when a request went unanswered; the problems say why the rest is missing.
+                notes.Add($"{status.Source} was read in part{(status.Answered < status.Asked ? $" ({status.Answered} of {status.Asked} request(s) answered)" : "")}, so some of its postings may be missing from this result. {Problems(status)}");
             else if (status.Status == JobSourceState.DISABLED && status.ProblemCount > 0)
                 notes.Add($"{status.Source} was not asked. {Problems(status)}");
         }
@@ -365,8 +372,11 @@ public sealed class JobDiscoveryService(
                 + $"A source is asked again after {(int)JobSourceMemory.Lifetime.TotalMinutes} minutes, or when you choose to ask the sources again.");
         }
 
-        if (statuses.Any(status => status.Status == JobSourceState.FAILED) && !statuses.Any(status => status.Status is JobSourceState.OK or JobSourceState.PARTIAL))
-            notes.Add("No source could be read, so no posting was found. Check the connection to the internet and search again.");
+        // A run that read no source found nothing, and says why, not that there is nothing to find.
+        if (!statuses.Any(status => status.Status is JobSourceState.OK or JobSourceState.PARTIAL))
+            notes.Add(statuses.Any(status => status.Status == JobSourceState.FAILED)
+                ? "No source could be read, so no posting was found. Check the connection to the internet and search again."
+                : "No source was asked, so no posting was found.");
     }
 
     private static string Listed(IReadOnlyList<string> values) =>

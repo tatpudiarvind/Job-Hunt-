@@ -517,7 +517,7 @@ describe('JobsComponent', () => {
       expect(api['discoverJobs']).toHaveBeenLastCalledWith(20, true);
     });
 
-    it('are not shown before a discovery, and none is named in the summary when none gave postings', async () => {
+    it('are not shown before a discovery, and a run that read no source says so instead of a count of postings', async () => {
       await open('RELAXED');
       expect(page.querySelector('[data-testid="sources"]')).toBeNull();
 
@@ -525,9 +525,44 @@ describe('JobsComponent', () => {
       await fixture.componentInstance.discover();
       await settle();
 
-      // The text used to end in "from ." when no source had answered.
-      expect(fixture.componentInstance.discoverySummary()).toBe('Found 0 posting(s) in scope with at least 60% of their skills among your verified skills. Sponsorship setting: relaxed. Imported 0, updated 0, skipped 0.');
+      // Review 4: the page said "Found 0 posting(s) in scope…" and "Discovery finished." when no source could be read.
+      expect(fixture.componentInstance.discoverySummary()).toBe('');
+      expect(page.textContent).not.toContain('Found 0 posting(s)');
+      expect(notify.error).toHaveBeenCalledWith('No source could be read, so this search found nothing. The notes say why.');
+      expect(notify.success).not.toHaveBeenCalled();
       expect(rows().length).toBe(1);
+    });
+
+    it('say in the summary that postings may be missing when a source was read in part or not at all', async () => {
+      await open('RELAXED');
+      const partly = [status('Greenhouse', {}), status('Lever', { status: 'PARTIAL', asked: 6, answered: 4 })];
+      const notAtAll = [status('Greenhouse', {}), status('Arbeitnow', { status: 'FAILED', asked: 5, answered: 0 })];
+
+      for (const sourceStatuses of [result.sourceStatuses, partly, notAtAll]) {
+        notify.info.mockClear();
+        api['discoverJobs'].mockResolvedValue({ ...result, sourceStatuses });
+        await fixture.componentInstance.discover();
+        await settle();
+
+        expect(fixture.componentInstance.discoverySummary()).toBe('Found 1 posting(s) in scope with at least 60% of their skills among your verified skills, from Greenhouse, Lever. Sponsorship setting: relaxed. Imported 1, updated 0, skipped 0. Not every source was read in full, so postings may be missing: see "Sources of this search".');
+        expect(notify.info).toHaveBeenCalledWith('Imported 1 role(s). Not every source was read in full.');
+      }
+      expect(notify.success).not.toHaveBeenCalled();
+    });
+
+    it('say that nothing was asked when every source was switched off', async () => {
+      await discover({ ...result, jobs: [], imported: 0, sources: [], sourceStatuses: [status('Greenhouse', { status: 'DISABLED', asked: 0, answered: 0 })] });
+
+      expect(fixture.componentInstance.discoverySummary()).toBe('');
+      expect(notify.info).toHaveBeenCalledWith('No source was asked, so this search found nothing. The notes say why.');
+      expect(notify.success).not.toHaveBeenCalled();
+    });
+
+    it('call a run complete only when every source it asked was read in full', async () => {
+      await discover({ ...result, sourceStatuses: [status('Greenhouse', {}), status('Lever', { status: 'DISABLED', asked: 0, answered: 0 })] });
+
+      expect(fixture.componentInstance.discoverySummary()).toBe('Found 1 posting(s) in scope with at least 60% of their skills among your verified skills, from Greenhouse, Lever. Sponsorship setting: relaxed. Imported 1, updated 0, skipped 0.');
+      expect(notify.success).toHaveBeenCalledWith('Imported 1 role(s).');
     });
   });
 });
