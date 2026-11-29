@@ -1,0 +1,218 @@
+using System.Text.RegularExpressions;
+
+namespace ArvindJobHunter.Application.Features;
+
+/// <summary>When words that look like an offer are one: the clause they stand in, what leads up to it and what follows.</summary>
+public static partial class SponsorshipClassifier
+{
+    /// <summary>
+    /// The best reading of the words in a sentence that have the shape of an offer: an offer when any of them stands
+    /// unqualified, otherwise possible when one is restricted, otherwise unclear. Null when nothing has such a shape.
+    /// </summary>
+    private static (Reading Reading, Shape Shape)? Offered(string body, bool fromStart, string? company)
+    {
+        (Reading Reading, Shape Shape)? best = null;
+        foreach (var shape in Shapes(body, company))
+        {
+            var reading = Judge(body, fromStart, shape);
+            if (reading == Reading.Offer) return (reading, shape);
+            if (best is null || reading == Reading.Possible && best.Value.Reading == Reading.Mention) best = (reading, shape);
+        }
+
+        return best;
+    }
+
+    private static IEnumerable<Shape> Shapes(string body, string? company)
+    {
+        // "Visa sponsorship is available": the sponsorship is the subject. Without "is", the words still state it
+        // ("visa sponsorship available"), but no verb shows that a clause of their own begins.
+        foreach (Match match in OfferAvailable().Matches(body))
+            if (!ForSomethingElse(body, match)) yield return new Shape(match.Index, match.Length, false, match.Groups["be"].Success, match.Groups["soft"].Success);
+
+        // "We offer ...", "we sponsor ...", "this role is eligible for ...", "you will receive ...": subject and verb.
+        foreach (var rule in (Regex[])[OfferWeOffer(), OfferWeSponsor(), OfferAlso(), OfferEligible(), OfferYouGet(), OfferTelegraphic()])
+            foreach (Match match in rule.Matches(body))
+                if (!ForSomethingElse(body, match)) yield return new Shape(match.Index, match.Length, true, true, match.Groups["soft"].Success);
+
+        // "Contoso offers visa sponsorship": the employer by name. Any other name says nothing about this employer.
+        foreach (var name in EmployerNames(company))
+        {
+            for (var at = body.IndexOf(name, StringComparison.OrdinalIgnoreCase); at >= 0; at = body.IndexOf(name, at + name.Length, StringComparison.OrdinalIgnoreCase))
+            {
+                if (at > 0 && char.IsLetterOrDigit(body[at - 1])) continue;
+                var rest = OfferByName().Match(body, at + name.Length);
+                if (rest.Success) yield return new Shape(at, name.Length + rest.Length, true, true, false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// "We offer sponsorship for your ACCA", "sponsorship is available for professional qualifications": where no visa
+    /// is named, sponsorship "for" something that is neither the role nor the people hired is of another kind.
+    /// </summary>
+    private static bool ForSomethingElse(string body, Match match)
+    {
+        var words = match.Groups["np"];
+        if (!words.Success || VisaContext().IsMatch(words.Value)) return false;
+        return OtherPurpose().IsMatch(body[(words.Index + words.Length)..]) || OtherPurpose().IsMatch(body[(match.Index + match.Length)..]);
+    }
+
+    /// <summary>The employer's name as a posting may write it: in full, and without its last words ("Contoso" for "Contoso Ltd").</summary>
+    private static IEnumerable<string> EmployerNames(string? company)
+    {
+        if (string.IsNullOrWhiteSpace(company)) yield break;
+        var words = company.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        for (var count = Math.Min(words.Length, 4); count >= 1; count--)
+        {
+            var name = string.Join(' ', words[..count]).TrimEnd(',', '.');
+            // One short or common word ("The", "A") is not a name.
+            if (name.Length >= 3 && !(count == 1 && NotAName().IsMatch(name))) yield return name;
+        }
+    }
+
+    /// <summary>
+    /// Whether words that have the shape of an offer are one. They are not when a negation stands inside them, when
+    /// what leads up to them in their clause is not known to leave them as they are, when the sentence asks or doubts
+    /// before them, or when what follows negates them or takes them back. A condition or a restriction makes them
+    /// possible.
+    /// </summary>
+    private static Reading Judge(string body, bool fromStart, Shape shape)
+    {
+        var words = body.Substring(shape.Index, shape.Length);
+        if (Negation().IsMatch(words) || Doubt().IsMatch(words)) return Reading.Mention;
+
+        var start = ClauseStart(body, shape.Index);
+        // The clause may have begun before the place where a long run was cut.
+        if (start == 0 && !fromStart) return Reading.Mention;
+        var lead = body[start..shape.Index];
+        if (!AllowedLead().IsMatch(lead) && !(shape.OwnSubject ? AfterAnotherClause(lead) : AfterAnotherItem(lead, shape.OwnVerb))) return Reading.Mention;
+
+        var before = body[..shape.Index];
+        var conditional = false;
+        if (Doubt().IsMatch(before))
+        {
+            // "If you join us from abroad, we sponsor your visa" says when. "Ask us whether we sponsor visas" says nothing.
+            var condition = ConditionFirst().Match(before);
+            if (!condition.Success || Doubt().IsMatch(before[condition.Length..])) return Reading.Mention;
+            conditional = true;
+        }
+
+        var rest = body[(shape.Index + shape.Length)..];
+        // "Visa sponsorship available: TBC". The words are a label, and its value is not one that says yes.
+        if (NegatedAfter(rest) || ValueFollows().IsMatch(rest)) return Reading.Mention;
+        return conditional || shape.Soft || Restricted().IsMatch(words) || RestrictedAfter(rest) || ConditionAfter().IsMatch(rest) ? Reading.Possible : Reading.Offer;
+    }
+
+    /// <summary>
+    /// Whether what follows restricts the words before it: in the rest of their own clause ("... for senior roles
+    /// only"), or in a clause added for that ("..., but only for senior roles").
+    /// </summary>
+    private static bool RestrictedAfter(string rest)
+    {
+        var next = ClauseEnd().Match(rest);
+        return Restricted().IsMatch(next.Success ? rest[..next.Index] : rest) || OnlyAfter().IsMatch(rest);
+    }
+
+    /// <summary>
+    /// "... and we sponsor visas": the statement brings its own subject and verb, so what stands before "and" is
+    /// another clause. A clause that denies what is said ("we cannot say that ... and ...") is not passed over.
+    /// </summary>
+    private static bool AfterAnotherClause(string lead)
+    {
+        var join = ClauseJoin().Match(lead);
+        if (!join.Success || !AllowedLead().IsMatch(join.Groups["tail"].Value)) return false;
+        var before = join.Groups["before"].Value;
+        return !(Negation().IsMatch(before) && Reporting().IsMatch(before));
+    }
+
+    /// <summary>
+    /// "Relocation assistance and visa sponsorship provided": one of several things offered together. Words that put
+    /// the sponsorship under something else ("more information about relocation and visa sponsorship is available")
+    /// do not lead up to an offer.
+    /// </summary>
+    private static bool AfterAnotherItem(string lead, bool ownVerb)
+    {
+        if (Negation().IsMatch(lead)) return false;
+        if (WithLead().IsMatch(lead)) return true;
+        var join = ItemJoin().Match(lead);
+        if (!join.Success) return false;
+        var before = join.Groups["before"].Value;
+        if (Benefit().IsMatch(before) && !GoverningTail().IsMatch(before)) return true;
+        return ownVerb && !Doubt().IsMatch(before) && !Reporting().IsMatch(before) && !GoverningTail().IsMatch(before) && !OpenWord().IsMatch(LastWord(before));
+    }
+
+    /// <summary>Whether a negation stands between the start of the clause and the words at <paramref name="index"/>.</summary>
+    private static bool NegatedBefore(string sentence, int index) => Negation().IsMatch(sentence[ClauseStart(sentence, index)..index]);
+
+    /// <summary>
+    /// Whether a verb that offers, and is not itself negated, governs the sponsorship at <paramref name="index"/>:
+    /// "we offer relocation and visa sponsorship ...". A verb further away ("you will provide technical leadership to
+    /// the team visa sponsorship is not available") does not.
+    /// </summary>
+    private static bool OfferedBefore(string sentence, int index)
+    {
+        var verb = GoverningVerb().Match(sentence[..index]);
+        return verb.Success && !Negation().IsMatch(sentence[ClauseStart(sentence, verb.Index)..verb.Index]);
+    }
+
+    /// <summary>
+    /// Whether what follows negates the words before it: in the rest of their own clause ("we sponsor visas for no
+    /// one"), or in a later clause that takes them back ("..., though not for contractors", "(not for interns)").
+    /// A later clause about something else ("... and do not accept agency CVs") does not.
+    /// </summary>
+    private static bool NegatedAfter(string rest)
+    {
+        var next = ClauseEnd().Match(rest);
+        var sameClause = next.Success ? rest[..next.Index] : rest;
+        return Negation().IsMatch(sameClause) || TakenBack().IsMatch(rest);
+    }
+
+    /// <summary>
+    /// Where the clause begins that holds the words at <paramref name="index"/>. A comma begins a clause, unless the
+    /// words before it cannot end one ("we cannot, unfortunately, offer") or a phrase is set between two commas ("we
+    /// are unable, at this time, to offer"): then the clause began earlier.
+    /// </summary>
+    private static int ClauseStart(string s, int index)
+    {
+        var position = index;
+        while (true)
+        {
+            var at = LastBreak(s, position);
+            if (at < 0) return 0;
+            if (s[at] != ',') return at + 1;
+            if (OpenWord().IsMatch(LastWord(s[..at]))) { position = at; continue; }
+            var earlier = LastBreak(s, at);
+            if (earlier >= 0 && s[earlier] == ',' && Insertion().IsMatch(s[(earlier + 1)..at].Trim())) { position = earlier; continue; }
+            return at + 1;
+        }
+    }
+
+    /// <summary>The place of the last mark before <paramref name="position"/> that can end a clause, or -1.</summary>
+    private static int LastBreak(string s, int position)
+    {
+        for (var i = Math.Min(position, s.Length) - 1; i >= 0; i--)
+        {
+            switch (s[i])
+            {
+                case ';' or ':' or '(' or ')' or '!' or '?' or '|' or '–' or '—' or '•':
+                    return i;
+                // "60,000" is a number.
+                case ',' when !(i > 0 && i + 1 < s.Length && char.IsDigit(s[i - 1]) && char.IsDigit(s[i + 1])):
+                    return i;
+                case '-' when i > 0 && i + 1 < s.Length && s[i - 1] == ' ' && s[i + 1] == ' ':
+                    return i;
+            }
+        }
+
+        return -1;
+    }
+
+    private static string LastWord(string text)
+    {
+        var end = text.Length;
+        while (end > 0 && !char.IsLetterOrDigit(text[end - 1])) end--;
+        var start = end;
+        while (start > 0 && (char.IsLetterOrDigit(text[start - 1]) || text[start - 1] == '\'')) start--;
+        return text[start..end];
+    }
+}

@@ -242,7 +242,7 @@ public sealed class SponsorshipApiTests
         Assert.Equal(HttpStatusCode.NotFound, analysed.StatusCode);
         var problem = await analysed.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("Job not found", problem.GetProperty("title").GetString());
-        Assert.Equal("The job was deleted while it was being analysed, so the result was not saved.", problem.GetProperty("detail").GetString());
+        Assert.Equal("The job was deleted while this run was working on it, so nothing more was saved for it.", problem.GetProperty("detail").GetString());
         Assert.Empty(await ListAsync(client, "/api/jobs?all=true"));
         Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/jobs/{id}")).StatusCode);
         Assert.DoesNotContain(await ListAsync(client, "/api/applications"), application => application.GetProperty("jobId").GetGuid() == id);
@@ -250,7 +250,71 @@ public sealed class SponsorshipApiTests
         var run = Assert.Single(await ListAsync(client, "/api/agent-runs"));
         Assert.Equal(problem.GetProperty("runId").GetGuid(), run.GetProperty("id").GetGuid());
         Assert.Equal("FAILED", run.GetProperty("status").GetString());
-        Assert.Contains("deleted while it was being analysed", run.GetProperty("error").GetString());
+        Assert.Contains("deleted while this run was working on it", run.GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task AJobDeletedWhileItsApplicationIsBeingPrepared_GetsNoApplicationAndNoLetter()
+    {
+        // Second review, issue 9: the job was looked for only where the analysis is written. Deleted during the later
+        // answers of the model, it still got a cover letter and an application made anew, which the Applications page
+        // then showed with nothing behind it.
+        var model = new InterruptedModel { During = "CoverLetter" };
+        using var factory = new SponsorshipApiFactory(model);
+        var client = await SignedInClientAsync(factory);
+        await VerifySkillsAsync(client, "C#");
+        var id = await CreateJobAsync(client, "Backend Engineer", "Silent GmbH", "C# and Azure. Hybrid working.");
+        model.Meanwhile = async () => (await client.DeleteAsync($"/api/jobs/{id}")).EnsureSuccessStatusCode();
+
+        var prepared = await client.PostAsync($"/api/jobs/{id}/prepare", null);
+
+        Assert.True(model.Interrupted);
+        Assert.Equal(HttpStatusCode.NotFound, prepared.StatusCode);
+        var problem = await prepared.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Job not found", problem.GetProperty("title").GetString());
+        Assert.Equal("The job was deleted while this run was working on it, so nothing more was saved for it.", problem.GetProperty("detail").GetString());
+        Assert.Empty(await ListAsync(client, "/api/jobs?all=true"));
+        Assert.DoesNotContain(await ListAsync(client, "/api/applications"), application => application.GetProperty("jobId").GetGuid() == id);
+        Assert.DoesNotContain(await ListAsync(client, "/api/emails"), email => email.GetProperty("jobId").GetGuid() == id);
+        Assert.DoesNotContain(await ListAsync(client, "/api/approvals"), approval => approval.ToString().Contains(id.ToString(), StringComparison.OrdinalIgnoreCase));
+        var run = (await ListAsync(client, "/api/agent-runs")).Single(run => run.GetProperty("id").GetGuid() == problem.GetProperty("runId").GetGuid());
+        Assert.Equal("FAILED", run.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task AJobDeletedWhileARecruiterEmailIsBeingWritten_GetsNoDraft()
+    {
+        var model = new InterruptedModel { During = "RecruiterEmail" };
+        using var factory = new SponsorshipApiFactory(model);
+        var client = await SignedInClientAsync(factory);
+        await VerifySkillsAsync(client, "C#");
+        var id = await CreateJobAsync(client, "Backend Engineer", "Silent GmbH", "C# and Azure. Hybrid working.");
+        model.Meanwhile = async () => (await client.DeleteAsync($"/api/jobs/{id}")).EnsureSuccessStatusCode();
+
+        var drafted = await client.PostAsJsonAsync($"/api/jobs/{id}/recruiter-email", new { recipient = "recruiter@silent.example" });
+
+        Assert.True(model.Interrupted);
+        Assert.Equal(HttpStatusCode.NotFound, drafted.StatusCode);
+        Assert.Equal("Job not found", (await drafted.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
+        Assert.DoesNotContain(await ListAsync(client, "/api/emails"), email => email.GetProperty("jobId").GetGuid() == id);
+        Assert.DoesNotContain(await ListAsync(client, "/api/applications"), application => application.GetProperty("jobId").GetGuid() == id);
+    }
+
+    [Fact]
+    public async Task AJobThatStays_IsPreparedAsBefore_WithItsLetterAndItsApplication()
+    {
+        // The same run, with nothing happening to the job meanwhile: the checks stand in nobody's way.
+        var model = new InterruptedModel { During = "CoverLetter" };
+        using var factory = new SponsorshipApiFactory(model);
+        var client = await SignedInClientAsync(factory);
+        await VerifySkillsAsync(client, "C#");
+        var id = await CreateJobAsync(client, "Backend Engineer", "Silent GmbH", "C# and Azure. Hybrid working.");
+
+        var prepared = await client.PostAsync($"/api/jobs/{id}/prepare", null);
+
+        Assert.Equal(HttpStatusCode.OK, prepared.StatusCode);
+        Assert.Contains(await ListAsync(client, "/api/emails"), email => email.GetProperty("jobId").GetGuid() == id && email.GetProperty("kind").GetString() == "COVER_LETTER");
+        Assert.Contains(await ListAsync(client, "/api/applications"), application => application.GetProperty("jobId").GetGuid() == id);
     }
 
     [Fact]
@@ -434,19 +498,21 @@ public sealed class SponsorshipApiTests
     }
 
     /// <summary>
-    /// A configured language model that takes its time: while it is answering the first request, something else
-    /// happens to the job, as it does when the user works on in another tab.
+    /// A configured language model that takes its time: while it is answering a request, something else happens to
+    /// the job, as it does when the user works on in another tab. The request is the first one, or the first one for
+    /// the kind of answer named in <c>During</c>.
     /// </summary>
     private sealed class InterruptedModel : ILlmProvider, ILlmProviderResolver
     {
         public Func<Task>? Meanwhile { get; set; }
+        public string? During { get; init; }
         public bool Interrupted { get; private set; }
         public string Name => "OpenAI";
         public bool IsConfigured => true;
 
         public async Task<LlmResponse> CompleteAsync(LlmRequest request, CancellationToken cancellationToken)
         {
-            if (Meanwhile is { } happens)
+            if (Meanwhile is { } happens && (During is null || During == request.JsonSchemaName))
             {
                 Meanwhile = null;
                 await happens();
@@ -456,7 +522,8 @@ public sealed class SponsorshipApiTests
             return new LlmResponse(request.JsonSchemaName switch
             {
                 "JobAnalysis" => """{"requiredSkills":["C#"],"niceToHaveSkills":[],"seniorityLevel":"Senior","summary":"s","responsibilities":[]}""",
-                "JobMatch" => """{"score":40,"matchedSkills":[],"missingSkills":["C#"],"reason":"r"}""",
+                "JobMatch" => """{"score":40,"matchedSkills":["C#"],"missingSkills":[],"reason":"r"}""",
+                "CoverLetter" or "RecruiterEmail" => """{"subject":"Backend Engineer","body":"I work with C#."}""",
                 _ => "{}"
             }, "OpenAI", "test-model");
         }

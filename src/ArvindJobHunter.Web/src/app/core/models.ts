@@ -229,11 +229,21 @@ export interface JobSearchPreferences {
   effective: EffectiveJobSearchPreferences;
 }
 
-/** What the preferences form saves. Every setting is named, so that nothing is left to what the API keeps. */
+/**
+ * What the preferences form saves. Every setting the user has chosen is named, so that nothing is left to what the
+ * API keeps. The two that have a starting value are named only once the user has decided them: a save of something
+ * else must not write the starting value into the user's data.
+ */
 export interface JobSearchPreferencesUpdate {
   preferredCountries: string[]; priorityCountries: string[]; roleFamilies: RoleFamily[]; workModes: WorkMode[];
-  minimumSkillCoveragePercent: number; sponsorshipMode: SponsorshipMode;
-  includeRemoteWithoutArea: boolean; locationKeywords: string[];
+  /** The user's own minimum. Left out while the field is empty. */
+  minimumSkillCoveragePercent?: number;
+  /** Takes a saved minimum away, so that the starting value applies again. */
+  resetMinimumSkillCoveragePercent?: boolean;
+  sponsorshipMode: SponsorshipMode;
+  /** Left out until the user has ticked or cleared the box, or had decided it before. */
+  includeRemoteWithoutArea?: boolean;
+  locationKeywords: string[];
   linkedInProfileUrl: string | null; salaryExpectation: string | null; workAuthorization: string | null;
 }
 export interface GoogleOAuthSettings { clientId: string; redirectUri: string; clientSecretConfigured: boolean; configured: boolean; }

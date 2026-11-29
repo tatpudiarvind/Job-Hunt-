@@ -288,6 +288,60 @@ public sealed class JobStoreCompatibilityTests : IDisposable
         Assert.Empty(Directory.GetFiles(directory, "*.corrupt.*"));
     }
 
+    [Fact]
+    public async Task ANameThatStandsTwiceInAnEntryChangedByHand_IsReadAsTheLastOne_AndTheFileIsNotSetAside()
+    {
+        // Second review, issue 11: such an entry made every load fail, with an error that is not the one a damaged
+        // file is set aside for.
+        File.WriteAllText(JobsPath, EarlierJobs.Replace(
+            "\"sponsorship\": { \"status\": \"EXCLUDED\", \"matchedPhrase\": \"no visa sponsorship\"",
+            "\"sponsorship\": { \"status\": \"MENTIONED\", \"reading\": \"POSSIBLE_OR_CONSIDERED\", \"status\": \"EXCLUDED\", \"reading\": \"EXPLICITLY_NOT_AVAILABLE\", \"matchedPhrase\": \"no visa sponsorship\""));
+
+        var stored = await Jobs().ListAsync(CancellationToken.None);
+
+        Assert.Equal(5, stored.Count);
+        var refusal = Assert.Single(stored, job => job.Id == Guid.Parse(Refusal)).Sponsorship!;
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, refusal.Status);
+        Assert.Equal("no visa sponsorship", refusal.MatchedPhrase);
+        Assert.Empty(Directory.GetFiles(directory, "*.corrupt.*"));
+    }
+
+    [Theory]
+    [InlineData("42")]
+    [InlineData("-1")]
+    public async Task ANumberThatIsNoStatus_IsReadAsUnknown_AndTheFileCanBeSavedAgain(string number)
+    {
+        // Such a file loaded, and then every save of the jobs failed.
+        File.WriteAllText(JobsPath, EarlierJobs.Replace(
+            "\"sponsorship\": { \"status\": \"EXCLUDED\", \"matchedPhrase\": \"no visa sponsorship\"",
+            $"\"sponsorship\": {{ \"status\": {number}, \"matchedPhrase\": \"no visa sponsorship\""));
+        var service = Service();
+
+        var before = await Jobs().ListAsync(CancellationToken.None);
+        var dismissed = await service.DismissAsync(Guid.Parse(Offer), Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Equal(SponsorshipStatus.UNKNOWN, Assert.Single(before, job => job.Id == Guid.Parse(Refusal)).Sponsorship!.Status);
+        Assert.NotNull(dismissed);
+        using var file = JsonDocument.Parse(File.ReadAllText(JobsPath));
+        var written = file.RootElement.GetProperty("data").EnumerateArray().Single(job => job.GetProperty("id").GetString() == Refusal).GetProperty("sponsorship");
+        Assert.Equal("UNKNOWN", written.GetProperty("status").GetString());
+        Assert.False(written.TryGetProperty("reading", out _));
+        Assert.Equal(5, (await Jobs().ListAsync(CancellationToken.None)).Count);
+    }
+
+    [Fact]
+    public async Task ANumberThatIsAStatus_IsReadAsThatStatus_AsThePlainReaderReadsIt()
+    {
+        // 2 is EXCLUDED in the order the statuses were first written in.
+        File.WriteAllText(JobsPath, EarlierJobs.Replace(
+            "\"sponsorship\": { \"status\": \"MENTIONED\", \"matchedPhrase\": \"relocation package\"",
+            "\"sponsorship\": { \"status\": 2, \"matchedPhrase\": \"relocation package\""));
+
+        var stored = await Jobs().ListAsync(CancellationToken.None);
+
+        Assert.Equal(SponsorshipStatus.EXCLUDED, Assert.Single(stored, job => job.Id == Guid.Parse(RelocationOnly)).Sponsorship!.Status);
+    }
+
     private static Task<Job> CreateAsync(JobService service, string company, string description) =>
         service.CreateAsync("Engineer", company, "Berlin, Germany", "MANUAL", null, description, Guid.NewGuid(), CancellationToken.None);
 

@@ -34,7 +34,7 @@ type SponsorshipFilter = 'SETTING' | 'ALL' | SponsorshipStatus;
     <div class="page">
       <app-page-header eyebrow="Pipeline" title="Jobs" icon="work" subtitle="Every job you added or discovered, with what its posting says about visa sponsorship. Discover roles from supported public career sites, then review or start the approval-gated apply workflow.">
         <div class="row actions-header">
-          <button pButton outlined [disabled]="busy()" (click)="discover()"><span class="material-symbols-rounded">travel_explore</span>Discover jobs</button>
+          <button pButton outlined [disabled]="busy()" (click)="discover()"><span class="material-symbols-rounded" aria-hidden="true">travel_explore</span>Discover jobs</button>
           <button pButton (click)="formOpen.set(!formOpen())"><span class="material-symbols-rounded">{{ formOpen() ? 'close' : 'add' }}</span>{{ formOpen() ? 'Close' : 'Add a job' }}</button>
         </div>
       </app-page-header>
@@ -48,7 +48,7 @@ type SponsorshipFilter = 'SETTING' | 'ALL' | SponsorshipStatus;
       <!-- Postings the last discovery found and did not import, because too few of the skills they name are verified skills. Shown, not stored. -->
       @if (borderline().length) {
         <section class="card" data-testid="borderline">
-          <div class="card-title"><span class="material-symbols-rounded">rule</span>Below your minimum skill match</div>
+          <div class="card-title"><span class="material-symbols-rounded" aria-hidden="true">rule</span>Below your minimum skill match</div>
           <p class="muted small">{{ borderlineSummary() }} They were not imported and are not stored. Open one to read it, or put it into the form to add it yourself.</p>
           <ul class="borderline">
             @for (b of borderline(); track b.url) {
@@ -58,7 +58,7 @@ type SponsorshipFilter = 'SETTING' | 'ALL' | SponsorshipStatus;
                   <span class="muted small">{{ b.company }}@if (b.location) { · {{ b.location }}} · {{ b.source }}</span>
                 </div>
                 <span class="chip" [class.warn]="b.skillCoveragePercent !== null" data-testid="borderline-share">{{ b.skillCoveragePercent === null ? 'Share not measurable' : b.skillCoveragePercent + '% of its skills' }}</span>
-                <a pButton text [href]="b.url" target="_blank" rel="noopener noreferrer external">Open posting<span class="material-symbols-rounded">open_in_new</span></a>
+                <a pButton text [href]="b.url" target="_blank" rel="noopener noreferrer external">Open posting<span class="material-symbols-rounded" aria-hidden="true">open_in_new</span></a>
                 <button pButton text type="button" data-testid="borderline-prefill" [disabled]="busy()" (click)="prefillFrom(b.url)">Put into the form</button>
               </li>
             }
@@ -122,7 +122,7 @@ type SponsorshipFilter = 'SETTING' | 'ALL' | SponsorshipStatus;
         <section class="card">
           <p-accordion class="demand"><p-accordion-panel value="demand">
             <p-accordion-header>
-              <span class="panel-title"><span class="material-symbols-rounded">insights</span>&nbsp;Skills employers ask for</span>
+              <span class="panel-title"><span class="material-symbols-rounded" aria-hidden="true">insights</span>&nbsp;Skills employers ask for</span>
               <span class="panel-desc" data-testid="demand-summary">{{ d.postingsMatchingResume }} of {{ d.postings }} posting(s) in scope name skills of which at least {{ d.minimumSkillCoveragePercent }}% are among your verified skills</span>
             </p-accordion-header><p-accordion-content>
             @if (!d.postings) {
@@ -164,7 +164,7 @@ type SponsorshipFilter = 'SETTING' | 'ALL' | SponsorshipStatus;
         </div>
         <!-- A job is never missing without a word: what the sponsorship setting keeps out of this view is counted, with a way to see it. -->
         @if (hiddenBySetting(); as hidden) {
-          <div class="alert info" data-testid="sponsorship-hidden" role="status"><span class="material-symbols-rounded">filter_alt</span>
+          <div class="alert info" data-testid="sponsorship-hidden" role="status"><span class="material-symbols-rounded" aria-hidden="true">filter_alt</span>
             <span>{{ hidden }} job{{ hidden === 1 ? ' is' : 's are' }} not shown because of your sponsorship setting ({{ modeLabel(sponsorshipMode()) }}: {{ modeMeaning(sponsorshipMode()) }}) You can change the setting in Settings.</span>
             <button pButton text type="button" data-testid="show-all-sponsorship" (click)="sponsorshipFilter.set('ALL'); pageIndex.set(0)">Show all</button>
           </div>
@@ -212,7 +212,7 @@ type SponsorshipFilter = 'SETTING' | 'ALL' | SponsorshipStatus;
 			@if (!loaded()) {
 			  <app-loading-skeleton variant="table" [rows]="6" [columns]="6" label="Loading jobs" />
 			} @else {
-			  <div class="empty"><span class="material-symbols-rounded">work_off</span>{{ jobs().length ? 'No jobs match this filter.' : 'No jobs yet — discover roles or add one manually.' }}</div>
+			  <div class="empty"><span class="material-symbols-rounded" aria-hidden="true">work_off</span>{{ jobs().length ? 'No jobs match this filter.' : 'No jobs yet — discover roles or add one manually.' }}</div>
 			}
 		  }
 		</div>

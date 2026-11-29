@@ -76,7 +76,7 @@ const FACT_REFERENCE = 'CandidateFact:';
         <!-- What the posting says about visa sponsorship, with the sentence it rests on, and the user's own status in its place. -->
         <section class="card" data-testid="sponsorship-card">
           <div class="row actions">
-            <div class="card-title"><span class="material-symbols-rounded">badge</span>Visa sponsorship</div>
+            <div class="card-title"><span class="material-symbols-rounded" aria-hidden="true">badge</span>Visa sponsorship</div>
             <span [class]="'chip ' + sponsorship(j).chip" data-testid="sponsorship-status"><span class="material-symbols-rounded" aria-hidden="true">{{ sponsorship(j).icon }}</span>{{ sponsorship(j).label }}</span>
           </div>
           @if (j.sponsorship; as s) {
@@ -86,10 +86,10 @@ const FACT_REFERENCE = 'CandidateFact:';
               <p class="small" data-testid="sponsorship-origin">{{ sponsorship(j).meaning }} Read from the stored posting text on {{ s.checkedAt | date:'mediumDate' }}.</p>
             }
             @if (s.snippet) {
-              <blockquote class="quote" data-testid="sponsorship-snippet">“{{ s.snippet }}”@if (s.sourceUrl) { <a [href]="s.sourceUrl" target="_blank" rel="noopener noreferrer external" class="small">posting <span class="material-symbols-rounded">open_in_new</span></a> }</blockquote>
+              <blockquote class="quote" data-testid="sponsorship-snippet">“{{ s.snippet }}”@if (s.sourceUrl) { <a [href]="s.sourceUrl" target="_blank" rel="noopener noreferrer external" class="small">posting <span class="material-symbols-rounded" aria-hidden="true">open_in_new</span></a> }</blockquote>
             }
             @if (s.conflictingSnippet) {
-              <div class="alert warn" data-testid="sponsorship-conflict"><span class="material-symbols-rounded">warning</span><span>Another sentence of the posting reads as an offer: “{{ s.conflictingSnippet }}” A refusal counts for more than an offer, so check the posting.</span></div>
+              <div class="alert warn" data-testid="sponsorship-conflict"><span class="material-symbols-rounded" aria-hidden="true">warning</span><span>Another sentence of the posting reads as an offer: “{{ s.conflictingSnippet }}” A refusal counts for more than an offer, so check the posting.</span></div>
             }
             @if (s.relocationSnippet) {
               <p class="small muted" data-testid="sponsorship-relocation">About relocation, which is not sponsorship: “{{ s.relocationSnippet }}”</p>
@@ -105,7 +105,7 @@ const FACT_REFERENCE = 'CandidateFact:';
               <label class="field-label" for="f-sponsorshipNote">How you know (optional)</label>
               <input id="f-sponsorshipNote" pInputText name="sponsorshipNote" [(ngModel)]="sponsorshipNote" maxlength="300" placeholder="e.g. the recruiter confirmed it by email" />
             </div>
-            <button pButton outlined type="button" data-testid="save-sponsorship" [disabled]="busy() || !sponsorshipChoice" (click)="saveSponsorship()"><span class="material-symbols-rounded">edit</span>Save my status</button>
+            <button pButton outlined type="button" data-testid="save-sponsorship" [disabled]="busy() || !sponsorshipChoice" (click)="saveSponsorship()"><span class="material-symbols-rounded" aria-hidden="true">edit</span>Save my status</button>
             @if (j.sponsorship?.correction) { <button pButton text type="button" data-testid="clear-sponsorship" [disabled]="busy()" (click)="clearSponsorship()">Use what the posting says</button> }
           </div>
         </section>

@@ -1,5 +1,5 @@
+using System.Buffers;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using ArvindJobHunter.Domain.Entities;
 
@@ -36,6 +36,10 @@ internal static class JsonStorage
 /// A name in "reading" that this build does not know is passed over, and "status" stands: a later build can add a
 /// status without this one losing the file.
 /// </para>
+/// <para>
+/// A file that was changed by hand is read as the plain reader would read it: of a name that stands twice the last
+/// one counts, and a number that is no status is read as UNKNOWN, which is also what is written for it.
+/// </para>
 /// </summary>
 internal sealed class StoredSponsorshipEvidenceConverter(JsonSerializerOptions plain) : JsonConverter<SponsorshipEvidence>
 {
@@ -57,29 +61,48 @@ internal sealed class StoredSponsorshipEvidenceConverter(JsonSerializerOptions p
 
     public override SponsorshipEvidence? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
-        if (JsonNode.Parse(ref reader) is not JsonObject stored) throw new JsonException("What a job says about sponsorship must be an object.");
-        var reading = stored[Reading];
-        stored.Remove(Reading);
-        if (reading is JsonValue value && value.TryGetValue<string>(out var name)
-            && Enum.GetNames<SponsorshipStatus>().Contains(name, StringComparer.OrdinalIgnoreCase))
+        using var document = JsonDocument.ParseValue(ref reader);
+        if (document.RootElement.ValueKind != JsonValueKind.Object) throw new JsonException("What a job says about sponsorship must be an object.");
+        // Of a name that stands twice, the last one counts, as it does for every other entry of the file.
+        var properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        foreach (var property in document.RootElement.EnumerateObject()) properties[property.Name] = property.Value;
+        var name = properties.Remove(Reading, out var reading) && reading.ValueKind == JsonValueKind.String
+            ? Enum.GetNames<SponsorshipStatus>().FirstOrDefault(known => known.Equals(reading.GetString(), StringComparison.OrdinalIgnoreCase))
+            : null;
+
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
         {
-            stored[status] = name;
+            writer.WriteStartObject();
+            foreach (var (key, value) in properties)
+            {
+                if (name is not null && key == status) continue;
+                writer.WritePropertyName(key);
+                value.WriteTo(writer);
+            }
+
+            if (name is not null) writer.WriteString(status, name);
+            writer.WriteEndObject();
         }
 
-        return stored.Deserialize<SponsorshipEvidence>(plain);
+        var evidence = JsonSerializer.Deserialize<SponsorshipEvidence>(buffer.WrittenSpan, plain);
+        // A number that is no status says nothing that could be acted on.
+        return evidence is not null && !Enum.IsDefined(evidence.Status) ? evidence with { Status = SponsorshipStatus.UNKNOWN } : evidence;
     }
 
     public override void Write(Utf8JsonWriter writer, SponsorshipEvidence value, JsonSerializerOptions options)
     {
-        var stored = JsonSerializer.SerializeToNode(value, plain)!.AsObject();
         var known = KnownToEarlierBuilds(value.Status);
-        if (known != value.Status)
+        // What is written as the status is the name an earlier build knows. The status itself stands beside it when
+        // it is another one, and when it is a status at all.
+        var stored = JsonSerializer.SerializeToElement(value with { Status = known }, plain);
+        writer.WriteStartObject();
+        foreach (var property in stored.EnumerateObject())
         {
-            var written = stored[status]!.GetValue<string>();
-            stored.Insert(stored.IndexOf(status) + 1, Reading, written);
-            stored[status] = JsonSerializer.SerializeToNode(known, plain);
+            property.WriteTo(writer);
+            if (property.NameEquals(status) && known != value.Status && Enum.IsDefined(value.Status)) writer.WriteString(Reading, value.Status.ToString());
         }
 
-        stored.WriteTo(writer, plain);
+        writer.WriteEndObject();
     }
 }

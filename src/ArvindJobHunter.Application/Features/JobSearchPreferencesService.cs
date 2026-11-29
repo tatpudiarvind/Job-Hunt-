@@ -48,7 +48,7 @@ public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider pr
         }
 
         var families = ReadRoleFamilies(request, current, errors);
-        var (modes, earlierMode) = ReadWorkModes(request, errors);
+        var (modes, earlierMode) = ReadWorkModes(request, current, errors);
 
         // Left out, the saved setting stays.
         SponsorshipFilterMode? sponsorshipMode = null;
@@ -60,6 +60,8 @@ public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider pr
         }
 
         if (request.MinimumSkillCoveragePercent is < 0 or > 100) errors["minimumSkillCoveragePercent"] = ["The minimum skill match is a whole number from 0 to 100."];
+        else if (request.MinimumSkillCoveragePercent is not null && request.ResetMinimumSkillCoveragePercent == true)
+            errors["minimumSkillCoveragePercent"] = ["Give a minimum skill match or go back to the starting value, not both."];
 
         // Left out, the saved places stay.
         var keywords = request.LocationKeywords is null ? current.LocationKeywords : CleanList(request.LocationKeywords);
@@ -100,7 +102,8 @@ public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider pr
             SalaryExpectation = CleanOptional(request.SalaryExpectation),
             WorkAuthorization = CleanOptional(request.WorkAuthorization),
             SponsorshipMode = sponsorshipMode ?? current.SponsorshipMode,
-            MinimumSkillCoveragePercent = request.MinimumSkillCoveragePercent ?? current.MinimumSkillCoveragePercent,
+            // Left out, the saved minimum stays. Taken away, the starting value applies again.
+            MinimumSkillCoveragePercent = request.ResetMinimumSkillCoveragePercent == true ? null : request.MinimumSkillCoveragePercent ?? current.MinimumSkillCoveragePercent,
             IncludeRemoteWithoutArea = request.IncludeRemoteWithoutArea ?? current.IncludeRemoteWithoutArea,
             LocationKeywords = keywords
         }).Normalized();
@@ -156,8 +159,11 @@ public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider pr
         return families;
     }
 
-    /// <summary>The work modes of the request, or the one mode that a request of an earlier version names.</summary>
-    private static (IReadOnlyList<string> Modes, string? EarlierMode) ReadWorkModes(UpdateJobSearchPreferencesRequest request, Dictionary<string, string[]> errors)
+    /// <summary>
+    /// The work modes of the request, or the one mode that a request of an earlier version names. Such a request cannot
+    /// name two modes, and is answered with no mode when two are saved; when it sends that back, the two stay.
+    /// </summary>
+    private static (IReadOnlyList<string> Modes, string? EarlierMode) ReadWorkModes(UpdateJobSearchPreferencesRequest request, JobSearchPreferences current, Dictionary<string, string[]> errors)
     {
         if (request.WorkModes is not null)
         {
@@ -168,7 +174,7 @@ public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider pr
         }
 
         var single = CleanOptional(request.WorkMode);
-        if (single is null) return ([], null);
+        if (single is null) return (current.Normalized().WorkModes is { Count: > 1 } several ? several : [], null);
         if (JobSearchPreferences.CanonicalWorkMode(single) is { } known) return ([known], null);
         // "Flexible" was a choice of earlier versions. It names no mode, so it is kept as written and has no effect.
         if (single.Equals("Flexible", StringComparison.OrdinalIgnoreCase)) return ([], "Flexible");

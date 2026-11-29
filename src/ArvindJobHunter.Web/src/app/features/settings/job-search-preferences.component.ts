@@ -1,4 +1,4 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, ElementRef, Injector, afterNextRender, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
@@ -8,7 +8,7 @@ import { TextareaModule } from 'primeng/textarea';
 import { TooltipModule } from 'primeng/tooltip';
 import { ApiService } from '../../core/api.service';
 import { describeError } from '../../core/auth.interceptor';
-import { JobSearchPreferences, RoleFamily, SponsorshipMode, WorkMode } from '../../core/models';
+import { JobSearchPreferences, JobSearchPreferencesUpdate, RoleFamily, SponsorshipMode, WorkMode } from '../../core/models';
 import { LoadingSkeletonComponent } from '../../shared/loading-skeleton.component';
 import { NotifyService } from '../../shared/notify.service';
 import { SPONSORSHIP_MODES, describeSponsorshipMode } from '../jobs/sponsorship';
@@ -47,7 +47,7 @@ export function listed(values: string[], max = 6): string {
   template: `
     @if (preferences(); as p) {
       <section class="card" data-testid="job-search-preferences">
-        <div class="card-title"><span class="material-symbols-rounded">travel_explore</span>Job search preferences</div>
+        <div class="card-title"><span class="material-symbols-rounded" aria-hidden="true">travel_explore</span>Job search preferences</div>
         <p class="muted small intro">What job discovery looks for and how it orders what it finds. Your verified skills decide the match; these settings decide where to look and for which roles.</p>
         <form class="stack" (ngSubmit)="save()">
           <div class="field" role="group" aria-labelledby="roles-heading">
@@ -63,18 +63,18 @@ export function listed(values: string[], max = 6): string {
                   <label class="field-label" [for]="'role-aliases-' + role.id">Also called</label>
                   <input pInputText [id]="'role-aliases-' + role.id" [name]="'roleAliases' + role.id" [(ngModel)]="role.aliasesText" placeholder="e.g. Backend Developer, API Engineer" autocomplete="off" />
                 </div>
-                <button pButton text rounded severity="secondary" data-icon type="button" pTooltip="Remove this role" [attr.aria-label]="'Remove role ' + (role.name.trim() || i + 1)" (click)="removeRole(role.id)"><span class="material-symbols-rounded">delete</span></button>
+                <button pButton text rounded severity="secondary" data-icon type="button" [id]="'role-remove-' + role.id" pTooltip="Remove this role" [attr.aria-label]="'Remove role ' + (role.name.trim() || i + 1)" (click)="removeRole(role.id)"><span class="material-symbols-rounded" aria-hidden="true">delete</span></button>
                 @if (nameless(role)) { <small class="field-error" role="alert" data-testid="role-error">Give this role a name, or remove the row.</small> }
               </div>
             }
             <div class="row">
-              <button pButton outlined type="button" data-testid="add-role" (click)="addRole()"><span class="material-symbols-rounded">add</span>Add a role</button>
+              <button pButton outlined type="button" data-testid="add-role" (click)="addRole()"><span class="material-symbols-rounded" aria-hidden="true">add</span>Add a role</button>
               @if (roles().length) { <span class="field-hint">Separate aliases with commas.</span> }
             </div>
             @if (!hasNamedRole()) {
               @if (p.defaults.roleFamilies.length) {
                 <div class="alert info compact" data-testid="starting-roles">
-                  <span class="material-symbols-rounded">info</span>
+                  <span class="material-symbols-rounded" aria-hidden="true">info</span>
                   <span class="grow">You have no role of your own here. Until you save one, discovery uses the starting values from the app's configuration: <b>{{ names(p.defaults.roleFamilies) }}</b>.</span>
                   <button pButton text type="button" data-testid="copy-starting-roles" (click)="copyStartingRoles()">Copy them into my list</button>
                 </div>
@@ -105,10 +105,10 @@ export function listed(values: string[], max = 6): string {
           </div>
 
           <div class="field">
-            <label class="check"><input type="checkbox" name="includeRemoteWithoutArea" data-testid="remote-without-area" [(ngModel)]="form.includeRemoteWithoutArea" aria-describedby="remote-hint" />Count remote roles that do not say where they can be done from</label>
+            <label class="check"><input type="checkbox" name="includeRemoteWithoutArea" data-testid="remote-without-area" [(ngModel)]="form.includeRemoteWithoutArea" (ngModelChange)="remoteDecided = true" aria-describedby="remote-hint" />Count remote roles that do not say where they can be done from</label>
             <small class="field-hint" id="remote-hint" data-testid="remote-hint">
               Such a posting is listed as remote with its area not stated. It is never counted as being in one of your countries, and each discovery says how many there were.
-              @if (p.includeRemoteWithoutArea === null) { You have not decided this yet; they count until you save otherwise. }
+              @if (p.includeRemoteWithoutArea === null) { You have not decided this yet; they count until you clear the box and save. }
             </small>
           </div>
 
@@ -133,11 +133,12 @@ export function listed(values: string[], max = 6): string {
 
           <div class="field">
             <label class="field-label" for="f-minimumSkillMatch">Minimum skill match (%)</label>
-            <input class="percent" id="f-minimumSkillMatch" pInputText type="number" inputmode="numeric" min="0" max="100" step="1" name="minimumSkillCoveragePercent" [(ngModel)]="form.minimumSkillCoveragePercent" aria-describedby="minimum-hint" [attr.aria-invalid]="minimumInvalid() ? 'true' : null" />
-            @if (minimumInvalid()) { <small class="field-error" role="alert" data-testid="minimum-error">Enter a whole number from 0 to 100.</small> }
+            <input class="percent" id="f-minimumSkillMatch" pInputText type="number" inputmode="numeric" min="0" max="100" step="1" name="minimumSkillCoveragePercent" [(ngModel)]="form.minimumSkillCoveragePercent" [placeholder]="'' + p.defaults.minimumSkillCoveragePercent" aria-describedby="minimum-hint" [attr.aria-invalid]="minimumInvalid() ? 'true' : null" />
+            @if (minimumInvalid()) { <small class="field-error" role="alert" data-testid="minimum-error">Enter a whole number from 0 to 100, or leave the field empty.</small> }
             <small class="field-hint" id="minimum-hint" data-testid="minimum-hint">
               Discovery imports a posting when at least this share of the skills it names are among your verified skills. Postings below it are counted and the closest are shown, so none is left out without a word. 0 imports every posting in scope.
-              @if (p.effective.minimumSkillCoverageIsDefault) { {{ p.defaults.minimumSkillCoveragePercent }} is the starting value from the app's configuration; it becomes yours when you save. }
+              @if (p.minimumSkillCoveragePercent === null) { While the field is empty, the starting value from the app's configuration applies: {{ p.defaults.minimumSkillCoveragePercent }}%. It is not written into your data. }
+              @else { Empty the field and save to go back to the starting value of {{ p.defaults.minimumSkillCoveragePercent }}%. }
             </small>
           </div>
 
@@ -154,7 +155,7 @@ export function listed(values: string[], max = 6): string {
           </div>
 
           <div class="alert info compact">
-            <span class="material-symbols-rounded">person_search</span>
+            <span class="material-symbols-rounded" aria-hidden="true">person_search</span>
             <span>
               Effective LinkedIn URL: <span class="mono">{{ p.effectiveLinkedInProfileUrl || 'not available yet' }}</span>
               @if (p.resumeLinkedInProfileUrl) {
@@ -173,7 +174,7 @@ export function listed(values: string[], max = 6): string {
             <textarea id="f-workAuthorization" pTextarea name="workAuthorization" [(ngModel)]="form.workAuthorization" rows="2" placeholder="e.g. Requires visa sponsorship / Eligible to work across the EU"></textarea>
           </div>
 
-          @if (error()) { <div class="alert error" role="alert" data-testid="preferences-error"><span class="material-symbols-rounded">error</span><span>{{ error() }}</span></div> }
+          @if (error()) { <div class="alert error" role="alert" data-testid="preferences-error"><span class="material-symbols-rounded" aria-hidden="true">error</span><span>{{ error() }}</span></div> }
 
           <div class="row between">
             <span class="muted small">These values are saved locally in the app data directory.</span>
@@ -183,8 +184,8 @@ export function listed(values: string[], max = 6): string {
       </section>
     } @else if (error()) {
       <section class="card" data-testid="job-search-preferences">
-        <div class="card-title"><span class="material-symbols-rounded">travel_explore</span>Job search preferences</div>
-        <div class="alert error" role="alert" data-testid="preferences-error"><span class="material-symbols-rounded">error</span><span class="grow">{{ error() }}</span><button pButton text type="button" (click)="reload()">Try again</button></div>
+        <div class="card-title"><span class="material-symbols-rounded" aria-hidden="true">travel_explore</span>Job search preferences</div>
+        <div class="alert error" role="alert" data-testid="preferences-error"><span class="material-symbols-rounded" aria-hidden="true">error</span><span class="grow">{{ error() }}</span><button pButton text type="button" (click)="reload()">Try again</button></div>
       </section>
     } @else {
       <app-loading-skeleton variant="form" [rows]="5" label="Loading job search preferences" />
@@ -210,6 +211,11 @@ export function listed(values: string[], max = 6): string {
 export class JobSearchPreferencesComponent {
   private readonly api = inject(ApiService);
   private readonly notify = inject(NotifyService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+
+  /** Whether remote roles without a place are the user's own decision: saved before, or changed in the form now. */
+  remoteDecided = false;
 
   /** What the API returned last: what is saved, the starting values and what a search uses. */
   readonly preferences = signal<JobSearchPreferences | null>(null);
@@ -249,9 +255,16 @@ export class JobSearchPreferencesComponent {
   /** A row with aliases and no name cannot be saved, and is not dropped without a word either. */
   nameless(role: RoleRow): boolean { return !role.name.trim() && splitAliases(role.aliasesText).length > 0; }
 
+  /** An empty field is not a mistake: it means that the user has no minimum of their own. */
+  minimumEmpty(): boolean {
+    const value = this.form.minimumSkillCoveragePercent as number | string | null | undefined;
+    return value === null || value === undefined || value === '';
+  }
+
   minimumInvalid(): boolean {
-    const value = this.form.minimumSkillCoveragePercent;
-    return value === null || value === undefined || !Number.isInteger(Number(value)) || Number(value) < 0 || Number(value) > 100;
+    if (this.minimumEmpty()) return false;
+    const value = Number(this.form.minimumSkillCoveragePercent);
+    return !Number.isInteger(value) || value < 0 || value > 100;
   }
 
   /**
@@ -280,7 +293,17 @@ export class JobSearchPreferencesComponent {
   }
 
   addRole(): void { this.roles.update(rows => [...rows, this.row('', '')]); }
-  removeRole(id: number): void { this.roles.update(rows => rows.filter(row => row.id !== id)); }
+  /**
+   * Takes a row away. The button that was pressed goes with it, so the keyboard focus is put on the button of the row
+   * that takes its place, or of the last row, or on "Add a role" when no row is left.
+   */
+  removeRole(id: number): void {
+    const index = this.roles().findIndex(row => row.id === id);
+    this.roles.update(rows => rows.filter(row => row.id !== id));
+    const rows = this.roles();
+    const target = rows.length ? `#role-remove-${rows[Math.min(Math.max(index, 0), rows.length - 1)].id}` : '[data-testid="add-role"]';
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(target)?.focus(), { injector: this.injector });
+  }
 
   /** Puts the starting roles into the form as the user's own, to be changed and saved. Nothing is saved by this. */
   copyStartingRoles(): void {
@@ -298,21 +321,26 @@ export class JobSearchPreferencesComponent {
     this.busy.set(true);
     this.error.set('');
     try {
-      const saved = await this.api.updateJobSearchPreferences({
+      const body: JobSearchPreferencesUpdate = {
         preferredCountries: this.form.preferredCountries,
         priorityCountries: this.form.priorityCountries,
         // One role per row: a row is never joined with another, so two roles stay two roles however often the form is saved.
         roleFamilies: this.roles().filter(role => role.name.trim()).map(role => ({ name: role.name.trim(), aliases: splitAliases(role.aliasesText) })),
         workModes: this.form.workModes,
-        minimumSkillCoveragePercent: Number(this.form.minimumSkillCoveragePercent),
         sponsorshipMode: this.form.sponsorshipMode,
-        includeRemoteWithoutArea: this.form.includeRemoteWithoutArea,
         locationKeywords: splitAliases(this.form.locationKeywordsText),
         // Only the URL the user entered belongs here; saving the form must not turn a resume's URL into theirs.
         linkedInProfileUrl: this.form.linkedInProfileUrl.trim() || null,
         salaryExpectation: this.form.salaryExpectation.trim() || null,
         workAuthorization: this.form.workAuthorization.trim() || null
-      });
+      };
+      // A number in the field is the user's own minimum. An empty field takes a saved one away, and says nothing when
+      // none was saved: saving a role must not make the starting value the user's.
+      if (!this.minimumEmpty()) body.minimumSkillCoveragePercent = Number(this.form.minimumSkillCoveragePercent);
+      else if (this.preferences()?.minimumSkillCoveragePercent != null) body.resetMinimumSkillCoveragePercent = true;
+      // The box is sent once it is the user's decision, not while it only shows what a search does without one.
+      if (this.remoteDecided) body.includeRemoteWithoutArea = this.form.includeRemoteWithoutArea;
+      const saved = await this.api.updateJobSearchPreferences(body);
       this.show(saved);
       this.notify.success('Job search preferences saved.');
     } catch (e) {
@@ -327,13 +355,21 @@ export class JobSearchPreferencesComponent {
     const known = p.knownCountries ?? [];
     const extra = [...p.defaults.countries, ...p.preferredCountries];
     this.countryOptions.set([...known, ...extra.filter((country, index) => !known.includes(country) && extra.indexOf(country) === index)]);
-    this.roles.set(p.roleFamilies.map(family => this.row(family.name, family.aliases.join(', '))));
+    // A role that was in the form keeps its row, so that the field the user is in stays where it is after a save.
+    const before = this.roles();
+    const kept = new Set<number>();
+    this.roles.set(p.roleFamilies.map(family => {
+      const same = before.find(row => !kept.has(row.id) && row.name.trim().toLowerCase() === family.name.toLowerCase());
+      if (same) kept.add(same.id);
+      return { id: same?.id ?? this.nextRoleId++, name: family.name, aliasesText: family.aliases.join(', ') };
+    }));
+    this.remoteDecided = p.includeRemoteWithoutArea !== null && p.includeRemoteWithoutArea !== undefined;
     this.form = {
       preferredCountries: [...p.preferredCountries],
       priorityCountries: [...p.priorityCountries],
       workModes: [...p.workModes],
-      // The number a search uses now: the user's own, or the starting value while none is saved.
-      minimumSkillCoveragePercent: p.minimumSkillCoveragePercent ?? p.effective.minimumSkillCoveragePercent,
+      // The user's own number, or nothing: the starting value is shown beside the field, not in it.
+      minimumSkillCoveragePercent: p.minimumSkillCoveragePercent ?? null,
       sponsorshipMode: p.sponsorshipMode ?? 'RELAXED',
       // What a search does now: the user's own decision, or that such roles count while there is none.
       includeRemoteWithoutArea: p.includeRemoteWithoutArea ?? p.effective.includeRemoteWithoutArea ?? true,

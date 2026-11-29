@@ -21,11 +21,11 @@ public sealed class AgentRunFailedException(Guid runId, string message, Exceptio
 }
 
 /// <summary>
-/// The job was deleted while a run was working on it. What the run found is not saved: saving it would bring the
-/// deleted job back.
+/// The job was deleted while a run was working on it. What the run found is not saved from then on: saving it would
+/// bring the deleted job back, or leave an application, a resume version or a letter for a job that is not there.
 /// </summary>
 public sealed class JobDeletedDuringRunException() : InvalidOperationException(
-    "The job was deleted while it was being analysed, so the result was not saved.");
+    "The job was deleted while this run was working on it, so nothing more was saved for it.");
 
 /// <summary>Nothing about the candidate is verified, so nothing may be written about them. No run is started and no model is called.</summary>
 public sealed class NoVerifiedFactsException() : InvalidOperationException(
@@ -112,6 +112,8 @@ public sealed class AgentOrchestrator(
                 // there is nothing to approve, and the user is told why instead.
                 if (changes.Succeeded && changes.Value is { Changes.Count: > 0 } proposal)
                 {
+                    // The model took its time. A job that was deleted meanwhile gets no resume version and no approval.
+                    await ThrowIfDeletedAsync(job.Id, cancellationToken);
                     resume = await resumes.ProposeAsync(job.Id, proposal.Changes, userId, cancellationToken, countryCode);
                     approval = await resumes.RequestApprovalAsync(resume.Id, userId, cancellationToken);
                     if (proposal.LeftOut > 0) notes.Add(changes.Summary);
@@ -125,6 +127,9 @@ public sealed class AgentOrchestrator(
 
             var email = await InvokeAsync<GenerateEmailInput, GeneratedEmail>(session, "GenerateCoverLetterTool",
                 new GenerateEmailInput(job, job.Match!, profile?.Name ?? "Candidate", "COVER_LETTER", null, verified), cancellationToken);
+            // Again after the model's second answer: no letter for a job that is gone, and no application made anew
+            // for it. Deleting a job deletes its application, and this would bring one back with nothing to belong to.
+            await ThrowIfDeletedAsync(job.Id, cancellationToken);
             if (email.Succeeded && email.Value is not null)
             {
                 letter = await emails.CreateAsync(job.Id, "COVER_LETTER", "", email.Value.Subject, email.Value.Body, userId, cancellationToken);
@@ -187,6 +192,7 @@ public sealed class AgentOrchestrator(
             var email = await InvokeAsync<GenerateEmailInput, GeneratedEmail>(session, "GenerateCoverLetterTool",
                 new GenerateEmailInput(job, job.Match!, profile?.Name ?? "Candidate", "RECRUITER", recipient, verified), cancellationToken);
             if (!email.Succeeded || email.Value is null) throw new InvalidOperationException($"Email generation failed: {email.Error ?? "no output"}");
+            await ThrowIfDeletedAsync(job.Id, cancellationToken);
             var draft = await emails.CreateAsync(job.Id, "RECRUITER", recipient, email.Value.Subject, email.Value.Body, userId, cancellationToken);
             session.Run = session.Run.Complete();
             return draft;
@@ -205,6 +211,15 @@ public sealed class AgentOrchestrator(
         {
             await FinishAsync(session, userId);
         }
+    }
+
+    /// <summary>
+    /// Stops a run whose job is no longer stored, before it writes something for that job. A model call takes seconds,
+    /// and the user can delete the job in that time; what is checked here is read again right before each write.
+    /// </summary>
+    private async Task ThrowIfDeletedAsync(Guid jobId, CancellationToken cancellationToken)
+    {
+        if (await jobs.GetAsync(jobId, cancellationToken) is null) throw new JobDeletedDuringRunException();
     }
 
     private async Task<AgentSession> StartAsync(string agent, string workflow, Job job, Guid userId, CancellationToken cancellationToken)

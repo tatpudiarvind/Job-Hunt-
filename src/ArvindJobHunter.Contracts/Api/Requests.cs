@@ -124,7 +124,8 @@ public sealed record UpdateSettingsRequest(string? Mode, string? LlmProvider, st
 /// <summary>
 /// The settings up to <c>WorkAuthorization</c> are replaced by what the request holds. Each later one is kept as saved
 /// when the request leaves it out. <c>RoleFamilies</c> stands in for <c>PreferredRoles</c>, and <c>WorkModes</c> for
-/// <c>WorkMode</c>, when the request names them.
+/// <c>WorkMode</c>, when the request names them. <c>ResetMinimumSkillCoveragePercent</c> takes the saved minimum away,
+/// so that the starting value applies again; it cannot be combined with a minimum.
 /// </summary>
 public sealed record UpdateJobSearchPreferencesRequest(
     IReadOnlyList<string>? PreferredCountries,
@@ -139,7 +140,8 @@ public sealed record UpdateJobSearchPreferencesRequest(
     IReadOnlyList<string>? WorkModes = null,
     int? MinimumSkillCoveragePercent = null,
     bool? IncludeRemoteWithoutArea = null,
-    IReadOnlyList<string>? LocationKeywords = null);
+    IReadOnlyList<string>? LocationKeywords = null,
+    bool? ResetMinimumSkillCoveragePercent = null);
 
 public sealed record UpdateGoogleOAuthSettingsRequest(
     [property: Required] string ClientId,

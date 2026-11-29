@@ -412,9 +412,82 @@ public sealed class JobDiscoveryServiceTests
         var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 2, CancellationToken.None);
 
         Assert.Equal(["A GmbH", "B GmbH"], Companies(result));
-        Assert.Contains("1 more posting(s) matched and were not imported because this run was limited to 2.", result.Notes);
+        Assert.Contains("1 more posting(s) matched and were not imported because this run was limited to 2. Search again to bring them in.", result.Notes);
         Assert.Equal(0, result.BelowSkillThreshold);
         Assert.DoesNotContain(result.Notes, note => note.Contains("less than"));
+    }
+
+    [Fact]
+    public async Task TheLimitOfARun_IsOnWhatTheRunBringsIn_SoTheNextRunReachesThePostingsAfterTheBestOnes()
+    {
+        // Second review, issue 7: the best postings were taken first and then set aside as already stored, so with a
+        // limit of two only two of five were ever imported, and every later run said that three more had matched.
+        var discovery = await DiscoveryAsync(new JobSearchPreferences { PreferredCountries = ["Germany"], PreferredRoles = ["Backend Engineer"] },
+            [.. new[] { "A", "B", "C", "D", "E" }.Select(name => Posting($"{name} GmbH", "Berlin, Germany"))]);
+        var userId = Guid.NewGuid();
+
+        var first = await discovery.Service.DiscoverAsync(userId, 2, CancellationToken.None);
+        var second = await discovery.Service.DiscoverAsync(userId, 2, CancellationToken.None);
+        var third = await discovery.Service.DiscoverAsync(userId, 2, CancellationToken.None);
+        var fourth = await discovery.Service.DiscoverAsync(userId, 2, CancellationToken.None);
+
+        Assert.Equal((2, 0), (first.Imported, first.Skipped));
+        Assert.Contains("3 more posting(s) matched and were not imported because this run was limited to 2. Search again to bring them in.", first.Notes);
+        Assert.Equal((2, 2), (second.Imported, second.Skipped));
+        Assert.Contains("1 more posting(s) matched and were not imported because this run was limited to 2. Search again to bring them in.", second.Notes);
+        Assert.Equal((1, 4), (third.Imported, third.Skipped));
+        Assert.DoesNotContain(third.Notes, note => note.Contains("limited to"));
+        // Nothing is left to bring in: the run finds what is stored, and stores nothing twice.
+        Assert.Equal((0, 5), (fourth.Imported, fourth.Skipped));
+        Assert.Equal(["A GmbH", "B GmbH", "C GmbH", "D GmbH", "E GmbH"], Companies(fourth));
+        Assert.Equal(5, (await discovery.Jobs.ListAsync(CancellationToken.None)).Count);
+    }
+
+    [Fact]
+    public async Task AStoredPostingWhoseTextHasChanged_CountsTowardsTheLimitOfARun_LikeANewOne()
+    {
+        var postings = new List<DiscoveredJobPosting> { Posting("A GmbH", "Berlin, Germany"), Posting("B GmbH", "Berlin, Germany"), Posting("C GmbH", "Berlin, Germany") };
+        var discovery = await DiscoveryAsync(new JobSearchPreferences { PreferredCountries = ["Germany"], PreferredRoles = ["Backend Engineer"] }, postings);
+        var userId = Guid.NewGuid();
+        await discovery.Service.DiscoverAsync(userId, 3, CancellationToken.None);
+        // Two of the three stored postings now have another text, and a fourth one is new.
+        postings[0] = postings[0] with { Description = "C#, .NET and Azure. Hybrid working. Visa sponsorship is available." };
+        postings[1] = postings[1] with { Description = "C#, .NET and Azure. Remote within Germany." };
+        postings.Add(Posting("D GmbH", "Berlin, Germany"));
+
+        var result = await discovery.Service.DiscoverAsync(userId, 2, CancellationToken.None);
+
+        // Three postings would cost something: two are taken, whichever rank first, and the third waits for the next run.
+        // The stored posting that is as it was costs nothing, wherever it ranks.
+        Assert.Equal(2, result.Imported + result.Updated);
+        Assert.True(result.Updated >= 1);
+        Assert.Equal(1, result.Skipped);
+        Assert.Equal(3, result.Jobs.Count);
+        Assert.Contains("1 more posting(s) matched and were not imported because this run was limited to 2. Search again to bring them in.", result.Notes);
+    }
+
+    [Fact]
+    public async Task AJobTheUserAlreadyHas_ThatNowFallsBelowTheMinimum_IsNotListedAsNotImported_AndStaysWhereItIs()
+    {
+        // Second review, issue 11: such a posting was counted as "not imported" and shown under "are not stored";
+        // putting it into the form from there made a second job of it.
+        var postings = new List<DiscoveredJobPosting> { AllThree, ThreeOfFive };
+        var discovery = await DiscoveryAsync(new JobSearchPreferences { PreferredCountries = ["Germany"], PreferredRoles = ["Backend Engineer"] }, postings);
+        var userId = Guid.NewGuid();
+        await discovery.Service.DiscoverAsync(userId, 20, CancellationToken.None);
+        Assert.Equal(2, (await discovery.Jobs.ListAsync(CancellationToken.None)).Count);
+        // The employer rewrites one of the two: it now names one of the user's skills among three. A new posting is as far off.
+        postings[1] = postings[1] with { Description = "Azure, Kafka and Kubernetes. Hybrid working." };
+        postings.Add(OneOfThree);
+
+        var result = await discovery.Service.DiscoverAsync(userId, 20, CancellationToken.None);
+
+        Assert.Equal(["Some GmbH"], result.Borderline.Select(posting => posting.Company));
+        Assert.Equal(1, result.BelowSkillThreshold);
+        Assert.Contains(result.Notes, note => note.StartsWith("1 posting(s) in scope were not imported because less than 60%", StringComparison.Ordinal));
+        Assert.Contains("1 of your jobs would not be imported now, because less than 60% of the skills they name are among your verified skills. They stay in your list.", result.Notes);
+        var stored = await discovery.Jobs.ListAsync(CancellationToken.None);
+        Assert.Equal(["Full GmbH", "Most GmbH"], stored.Select(job => job.Company).Order(StringComparer.Ordinal));
     }
 
     [Fact]

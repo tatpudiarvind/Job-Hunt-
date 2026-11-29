@@ -100,7 +100,7 @@ public sealed class JobDiscoveryService(
 
         var inTargetCountries = located
             .Where(posting => posting.Scope.InScope)
-            .Select(posting => new ReadPosting(posting.Posting, SponsorshipClassifier.Classify(posting.Posting.Title, posting.Posting.Description, posting.Posting.Location, posting.Posting.Source, posting.Posting.Url, now), posting.Where, posting.Scope))
+            .Select(posting => new ReadPosting(posting.Posting, SponsorshipClassifier.Classify(posting.Posting.Title, posting.Posting.Description, posting.Posting.Location, posting.Posting.Source, posting.Posting.Url, now, posting.Posting.Company), posting.Where, posting.Scope))
             .ToList();
         var roles = new RoleSet([.. request.PreferredRoles, request.CurrentRole]);
         var rankedAll = inTargetCountries
@@ -122,9 +122,11 @@ public sealed class JobDiscoveryService(
             .ThenBy(m => m.Ranked.Posting.Company, StringComparer.OrdinalIgnoreCase)
             .ToList();
         var qualified = measured.Where(m => m.Coverage.Percent >= minimum).ToList();
-        // Those with a share that could be worked out come first, closest first; the others follow.
-        var below = measured.Where(m => m.Coverage.Percent < minimum).OrderByDescending(m => m.Coverage.Measurable).ToList();
-        var ranked = qualified.Take(request.MaxResults).Select(m => m.Ranked).ToList();
+        var existing = await jobs.ListAsync(cancellationToken);
+        // Those with a share that could be worked out come first, closest first; the others follow. A posting that is
+        // already one of the user's jobs is not "not imported": it stays where it is, and is not offered again.
+        var belowAll = measured.Where(m => m.Coverage.Percent < minimum).OrderByDescending(m => m.Coverage.Measurable).ToList();
+        var below = belowAll.Where(m => !existing.Any(job => SamePosting(job, m.Ranked.Posting))).ToList();
         if (below.Count > 0)
         {
             // Nothing is dropped without a word: how many, why, how many of them could not be measured at all, and where to change it.
@@ -135,21 +137,29 @@ public sealed class JobDiscoveryService(
                 + " The closest are listed with this result. Change the minimum skill match in Settings to import such postings.");
         }
 
-        if (qualified.Count > ranked.Count)
-        {
-            notes.Add($"{qualified.Count - ranked.Count} more posting(s) matched and were not imported because this run was limited to {request.MaxResults}.");
-        }
+        if (belowAll.Count > below.Count)
+            notes.Add($"{belowAll.Count - below.Count} of your jobs would not be imported now, because less than {minimum}% of the skills they name are among your verified skills. They stay in your list.");
 
-        var existing = await jobs.ListAsync(cancellationToken);
         var imported = 0;
         var updated = 0;
         var skipped = 0;
         var persisted = new List<Job>();
+        var ranked = new List<RankedDiscoveredJob>();
+        // The limit of a run is on what the run brings in: postings that are new, or whose text has changed. One that is
+        // already stored as it is costs nothing, so the best postings being stored does not keep the next ones out for good.
+        var overLimit = 0;
 
-        foreach (var rankedPosting in ranked)
+        foreach (var rankedPosting in qualified.Select(m => m.Ranked))
         {
             var posting = rankedPosting.Posting;
             var duplicate = existing.FirstOrDefault(j => SamePosting(j, posting));
+            if (imported + updated >= request.MaxResults && (duplicate is null || NeedsRefresh(duplicate, posting)))
+            {
+                overLimit++;
+                continue;
+            }
+
+            ranked.Add(rankedPosting);
             if (duplicate is null)
             {
                 // The new job's sponsorship evidence is read from the same text when it is created.
@@ -173,7 +183,7 @@ public sealed class JobDiscoveryService(
                     Url = posting.Url,
                     Description = posting.Description,
                     // The changed text is read again. A status the user chose stays.
-                    Sponsorship = SponsorshipClassifier.Reread(stored.Sponsorship, posting.Title, posting.Description, posting.Location, posting.Source, posting.Url, now),
+                    Sponsorship = SponsorshipClassifier.Reread(stored.Sponsorship, posting.Title, posting.Description, posting.Location, posting.Source, posting.Url, now, posting.Company),
                     UpdatedAt = now
                 }, cancellationToken);
                 // Deleted while the sources were being read: it is not brought back.
@@ -188,12 +198,15 @@ public sealed class JobDiscoveryService(
             }
         }
 
+        if (overLimit > 0)
+            notes.Add($"{overLimit} more posting(s) matched and were not imported because this run was limited to {request.MaxResults}. Search again to bring them in.");
+
         await audit.RecordAsync(userId, "JOB_DISCOVERY_COMPLETED", "Job", "search", "SUCCESS",
             $"Fetched={fetched.Count}; Ranked={ranked.Count}; Imported={imported}; Updated={updated}; Skipped={skipped}; Sponsorship={mode}", cancellationToken);
         logger.LogInformation("Job discovery completed: fetched={Fetched}, ranked={Ranked}, imported={Imported}, updated={Updated}, skipped={Skipped}, sponsorship={SponsorshipMode}",
             fetched.Count, ranked.Count, imported, updated, skipped, mode);
 
-        if (ranked.Count == 0)
+        if (qualified.Count == 0)
         {
             notes.Add(request.TargetRegions.Count == 0
                 ? "No jobs were found with the current skill, role, and sponsorship filters."

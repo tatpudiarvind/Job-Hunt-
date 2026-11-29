@@ -53,7 +53,9 @@ describe('JobSearchPreferencesComponent', () => {
     // Saving answers with what was sent, as the API does. What a search uses is worked out again from it.
     api.updateJobSearchPreferences.mockImplementation(async body => {
       const { effective: _, ...before } = answer;
-      return preferences({ ...before, ...body, preferredRoles: body.roleFamilies.map((family: RoleFamily) => family.name) });
+      // A setting the request leaves out stays as it was; taking the minimum away leaves none saved.
+      const { resetMinimumSkillCoveragePercent: reset, ...named } = body;
+      return preferences({ ...before, ...named, ...(reset ? { minimumSkillCoveragePercent: null } : {}), preferredRoles: body.roleFamilies.map((family: RoleFamily) => family.name) });
     });
     fixture = TestBed.createComponent(JobSearchPreferencesComponent);
     page = fixture.nativeElement as HTMLElement;
@@ -142,6 +144,43 @@ describe('JobSearchPreferencesComponent', () => {
 
       expect(rows().length).toBe(1);
       expect(sent().roleFamilies).toEqual([{ name: 'Platform Engineer', aliases: [] }]);
+    });
+
+    it('puts the keyboard focus on the row that takes the place of a removed one, and on "Add a role" when none is left', async () => {
+      // Second review, issue 11: the button that was pressed went with its row, and the focus with it.
+      await open(preferences({ roleFamilies: [...saved, { name: 'Data Engineer', aliases: [] }] }));
+      const removeButton = (row: HTMLElement) => row.querySelector<HTMLButtonElement>('button')!;
+
+      removeButton(rows()[1]).focus();
+      removeButton(rows()[1]).click();
+      await settle();
+      // The third row moved up into the place of the second.
+      expect(document.activeElement).toBe(removeButton(rows()[1]));
+      expect(removeButton(rows()[1]).getAttribute('aria-label')).toBe('Remove role Data Engineer');
+
+      removeButton(rows()[1]).click();
+      await settle();
+      // The last row went: the one before it is the last now.
+      expect(document.activeElement).toBe(removeButton(rows()[0]));
+
+      removeButton(rows()[0]).click();
+      await settle();
+      expect(rows().length).toBe(0);
+      expect(document.activeElement).toBe(page.querySelector('[data-testid="add-role"]'));
+    });
+
+    it('keeps each role in its row when the form is saved, so the field in use keeps the focus', async () => {
+      await open(preferences({ roleFamilies: saved }));
+      const field = inputs(rows()[1])[1];
+      field.focus();
+      await type(field, 'SRE, Infrastructure Engineer');
+
+      await submit();
+
+      // The rows were made anew on every save, which took the focus out of the form.
+      expect(inputs(rows()[1])[1]).toBe(field);
+      expect(document.activeElement).toBe(field);
+      expect(field.value).toBe('SRE, Infrastructure Engineer');
     });
 
     it('does not save aliases that have no role name, and says which row is wrong', async () => {
@@ -266,7 +305,7 @@ describe('JobSearchPreferencesComponent', () => {
       // Nothing is decided: they count, and the form says that this is not the user's own choice yet.
       expect(remote().checked).toBe(true);
       expect(text('remote-hint')).toContain('It is never counted as being in one of your countries');
-      expect(text('remote-hint')).toContain('You have not decided this yet; they count until you save otherwise.');
+      expect(text('remote-hint')).toContain('You have not decided this yet; they count until you clear the box and save.');
 
       remote().click();
       await settle();
@@ -275,6 +314,29 @@ describe('JobSearchPreferencesComponent', () => {
       expect(sent().includeRemoteWithoutArea).toBe(false);
       expect(remote().checked).toBe(false);
       expect(text('remote-hint')).not.toContain('You have not decided this yet');
+    });
+
+    it('does not save the box as the user\'s decision while it only shows what a search does without one', async () => {
+      // Second review, issue 8: any save wrote what the form showed, so adding a role decided this for the user.
+      await open(preferences({ preferredCountries: ['Germany'] }));
+
+      await click('[data-testid="add-role"]');
+      await type(inputs(rows()[0])[0], 'Backend Engineer');
+      await submit();
+
+      expect('includeRemoteWithoutArea' in sent()).toBe(false);
+      expect(text('remote-hint')).toContain('You have not decided this yet');
+    });
+
+    it('saves the box once the user has changed it, also when it is ticked again', async () => {
+      await open(preferences({ preferredCountries: ['Germany'] }));
+
+      remote().click();
+      remote().click();
+      await settle();
+      await submit();
+
+      expect(sent().includeRemoteWithoutArea).toBe(true);
     });
 
     it('shows a decision to leave such roles out as it was saved', async () => {
@@ -304,33 +366,64 @@ describe('JobSearchPreferencesComponent', () => {
   describe('minimum skill match', () => {
     const field = () => page.querySelector<HTMLInputElement>('#f-minimumSkillMatch')!;
 
-    it('shows the starting value as what it is, and that postings below it are not dropped without a word', async () => {
+    it('leaves the field empty while the user has no minimum, shows the starting value beside it, and says that postings below it are not dropped without a word', async () => {
       await open(preferences());
 
-      expect(field().value).toBe('60');
-      expect(text('minimum-hint')).toContain("60 is the starting value from the app's configuration; it becomes yours when you save.");
+      expect(field().value).toBe('');
+      expect(field().placeholder).toBe('60');
+      expect(text('minimum-hint')).toContain("While the field is empty, the starting value from the app's configuration applies: 60%. It is not written into your data.");
       expect(text('minimum-hint')).toContain('Postings below it are counted and the closest are shown, so none is left out without a word.');
     });
 
-    it('saves the number the user enters, and no longer calls it a starting value', async () => {
+    it('does not write the starting value into the user\'s data when something else is saved', async () => {
+      // Second review, issue 8: the field held the starting value and every save sent it, so adding a role made 60 the
+      // user's own minimum, with no way back.
+      await open(preferences());
+
+      await click('[data-testid="add-role"]');
+      await type(inputs(rows()[0])[0], 'Backend Engineer');
+      await submit();
+
+      expect('minimumSkillCoveragePercent' in sent()).toBe(false);
+      expect('resetMinimumSkillCoveragePercent' in sent()).toBe(false);
+      expect(field().value).toBe('');
+      expect(text('minimum-hint')).toContain('While the field is empty');
+    });
+
+    it('saves the number the user enters, and says how to go back to the starting value', async () => {
       await open(preferences());
 
       await type(field(), '45');
       await submit();
 
       expect(sent().minimumSkillCoveragePercent).toBe(45);
+      expect('resetMinimumSkillCoveragePercent' in sent()).toBe(false);
       expect(field().value).toBe('45');
-      expect(text('minimum-hint')).not.toContain('starting value');
+      expect(text('minimum-hint')).toContain('Empty the field and save to go back to the starting value of 60%.');
+      expect(text('minimum-hint')).not.toContain('While the field is empty');
     });
 
-    it.each(['', '45.5', '101', '-1'])('does not save "%s", and says what is expected', async entered => {
+    it('takes a saved minimum away when the field is emptied, so that the starting value applies again', async () => {
+      await open(preferences({ minimumSkillCoveragePercent: 50 }));
+      expect(field().value).toBe('50');
+
+      await type(field(), '');
+      await submit();
+
+      expect(sent().resetMinimumSkillCoveragePercent).toBe(true);
+      expect('minimumSkillCoveragePercent' in sent()).toBe(false);
+      expect(field().value).toBe('');
+      expect(text('minimum-hint')).toContain('While the field is empty');
+    });
+
+    it.each(['45.5', '101', '-1'])('does not save "%s", and says what is expected', async entered => {
       await open(preferences({ minimumSkillCoveragePercent: 50 }));
 
       await type(field(), entered);
       await submit();
 
       expect(api.updateJobSearchPreferences).not.toHaveBeenCalled();
-      expect(text('minimum-error')).toBe('Enter a whole number from 0 to 100.');
+      expect(text('minimum-error')).toBe('Enter a whole number from 0 to 100, or leave the field empty.');
       expect(field().getAttribute('aria-invalid')).toBe('true');
       expect(text('preferences-error')).toContain('The minimum skill match is a whole number from 0 to 100.');
     });
@@ -360,14 +453,33 @@ describe('JobSearchPreferencesComponent', () => {
     expect(sent().sponsorshipMode).toBe('OFF');
   });
 
-  it('names every setting when it saves, so that nothing is left to what the API keeps', async () => {
+  it('names every setting the user has chosen when it saves, and the two that have a starting value once they are decided', async () => {
+    const chosen = ['linkedInProfileUrl', 'locationKeywords', 'preferredCountries', 'priorityCountries', 'roleFamilies', 'salaryExpectation', 'sponsorshipMode', 'workAuthorization', 'workModes'];
     await open(preferences({ preferredCountries: ['Germany'], salaryExpectation: ' EUR 85,000 ', workAuthorization: '  ' }));
 
     await submit();
 
-    expect(Object.keys(sent()).sort()).toEqual(['includeRemoteWithoutArea', 'linkedInProfileUrl', 'locationKeywords', 'minimumSkillCoveragePercent', 'preferredCountries', 'priorityCountries', 'roleFamilies', 'salaryExpectation', 'sponsorshipMode', 'workAuthorization', 'workModes']);
+    expect(Object.keys(sent()).sort()).toEqual(chosen);
     expect(sent().salaryExpectation).toBe('EUR 85,000');
     expect(sent().workAuthorization).toBeNull();
+
+    await open(preferences({ preferredCountries: ['Germany'], minimumSkillCoveragePercent: 45, includeRemoteWithoutArea: true }));
+
+    await submit();
+
+    expect(Object.keys(sent()).sort()).toEqual([...chosen, 'includeRemoteWithoutArea', 'minimumSkillCoveragePercent'].sort());
+    expect(sent().minimumSkillCoveragePercent).toBe(45);
+    expect(sent().includeRemoteWithoutArea).toBe(true);
+  });
+
+  it('keeps its icons from being read aloud', async () => {
+    await open(preferences({ roleFamilies: [{ name: 'Backend Engineer', aliases: [] }] }));
+
+    const icons = Array.from(page.querySelectorAll('.material-symbols-rounded'));
+    expect(icons.length).toBeGreaterThan(3);
+    expect(icons.every(icon => icon.getAttribute('aria-hidden') === 'true')).toBe(true);
+    // A button with nothing but an icon has a name of its own.
+    expect(rows()[0].querySelector('button')!.getAttribute('aria-label')).toBe('Remove role Backend Engineer');
   });
 
   it('shows the reasons the API gives when it refuses, and keeps what the user entered', async () => {

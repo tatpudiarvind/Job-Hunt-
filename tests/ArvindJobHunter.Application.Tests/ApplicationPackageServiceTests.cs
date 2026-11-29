@@ -92,7 +92,7 @@ public sealed class ApplicationPackageServiceTests
         Assert.Equal(SponsorshipStatus.NOT_MENTIONED, silent.Status);
         Assert.Null(silent.MatchedPhrase);
         Assert.Equal(SponsorshipStatus.EXPLICITLY_AVAILABLE, mentioned.Status);
-        Assert.Equal("sponsorship available", mentioned.MatchedPhrase);
+        Assert.Equal("Visa sponsorship available", mentioned.MatchedPhrase);
         Assert.Equal("Fake", mentioned.Source);
     }
 

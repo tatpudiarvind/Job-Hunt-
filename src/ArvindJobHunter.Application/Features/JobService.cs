@@ -18,7 +18,7 @@ public sealed class JobService(IRepository<Job> jobs, IRepository<JobApplication
     public async Task<Job> CreateAsync(string title, string company, string? location, string? source, string? url, string description, Guid userId, CancellationToken cancellationToken)
     {
         var job = Job.Create(title, company, location ?? "", source ?? "MANUAL", url, description);
-        job = job with { Sponsorship = SponsorshipClassifier.Classify(job.Title, job.Description, job.Location, job.Source, job.Url, time.GetUtcNow()) };
+        job = job with { Sponsorship = SponsorshipClassifier.Classify(job.Title, job.Description, job.Location, job.Source, job.Url, time.GetUtcNow(), job.Company) };
         await jobs.UpsertAsync(job, cancellationToken);
         await applications.UpsertAsync(JobApplication.Create(job.Id), cancellationToken);
         logger.LogInformation("Job {JobId} created for {Company}: {Title} (source={Source})", job.Id, job.Company, job.Title, job.Source);
@@ -67,7 +67,7 @@ public sealed class JobService(IRepository<Job> jobs, IRepository<JobApplication
             changed = true;
             var chosenOrRead = status is { } chosen
                 ? before.CorrectedTo(chosen, userId, note, now)
-                : SponsorshipClassifier.Classify(stored.Title, stored.Description, stored.Location, stored.Source, stored.Url, now);
+                : SponsorshipClassifier.Classify(stored.Title, stored.Description, stored.Location, stored.Source, stored.Url, now, stored.Company);
             return stored with { Sponsorship = chosenOrRead, UpdatedAt = now };
         }, cancellationToken);
         if (updated is null) return null;

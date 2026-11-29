@@ -368,7 +368,6 @@ public sealed class JobSearchPreferencesServiceTests
     [InlineData("on-site", new[] { "Onsite" }, "Onsite")]
     // "Flexible" names no mode: it is kept as it was written and no mode is chosen.
     [InlineData("Flexible", new string[0], "Flexible")]
-    [InlineData(null, new string[0], null)]
     public async Task TheOneWorkModeOfAnEarlierRequest_IsReadAsTheSetItStandsFor(string? workMode, string[] modes, string? kept)
     {
         var kit = Create(new JobSearchPreferences { WorkModes = ["Hybrid", "Onsite"] });
@@ -378,6 +377,26 @@ public sealed class JobSearchPreferencesServiceTests
         Assert.True(result.Saved);
         Assert.Equal(modes, kit.Stored.Value.WorkModes);
         Assert.Equal(kept, kit.Stored.Value.WorkMode);
+    }
+
+    [Fact]
+    public async Task AnEarlierRequestThatSendsBackNoWorkMode_KeepsTwoSavedModes_AndClearsASingleOne()
+    {
+        // Second review, issue 11: with two modes saved, a page of an earlier version is told that there is no single
+        // mode. When it saved that back, both modes were wiped, although its user had changed nothing.
+        var two = Create(new JobSearchPreferences { WorkModes = ["Hybrid", "Onsite"] });
+        Assert.Null((await two.Service.GetAsync(CancellationToken.None)).WorkMode);
+        var one = Create(new JobSearchPreferences { WorkModes = ["Remote"] });
+        Assert.Equal("Remote", (await one.Service.GetAsync(CancellationToken.None)).WorkMode);
+
+        var kept = await two.Service.UpdateAsync(User, EarlierRequest(workMode: null), CancellationToken.None);
+        var cleared = await one.Service.UpdateAsync(User, EarlierRequest(workMode: " "), CancellationToken.None);
+
+        Assert.True(kept.Saved);
+        Assert.Equal(["Hybrid", "Onsite"], two.Stored.Value.WorkModes);
+        // One mode is what such a page shows, so an empty field there is its user's own doing.
+        Assert.True(cleared.Saved);
+        Assert.Empty(one.Stored.Value.WorkModes);
     }
 
     [Fact]
@@ -407,6 +426,46 @@ public sealed class JobSearchPreferencesServiceTests
         Assert.False(saved.Preferences.Effective.MinimumSkillCoverageIsDefault);
         Assert.Equal(percent, later.Preferences!.Effective!.MinimumSkillCoveragePercent);
         Assert.Equal(percent, kit.Stored.Value.MinimumSkillCoveragePercent);
+    }
+
+    [Fact]
+    public async Task TheSavedMinimum_CanBeTakenAway_SoThatTheStartingValueAppliesAgain()
+    {
+        // Second review, issue 8: a request without a minimum keeps the saved one, so there was no way back.
+        var kit = Create(new JobSearchPreferences { MinimumSkillCoveragePercent = 45 }, Starting);
+
+        var result = await kit.Service.UpdateAsync(User, Request() with { ResetMinimumSkillCoveragePercent = true }, CancellationToken.None);
+
+        Assert.True(result.Saved);
+        Assert.Null(kit.Stored.Value.MinimumSkillCoveragePercent);
+        Assert.Null(result.Preferences!.MinimumSkillCoveragePercent);
+        Assert.True(result.Preferences.Effective!.MinimumSkillCoverageIsDefault);
+        Assert.Equal(Starting.MinimumSkillCoveragePercent, result.Preferences.Effective.MinimumSkillCoveragePercent);
+        Assert.Contains("MinimumSkillMatch=(starting value)", Assert.Single(kit.Audit.Events).Details);
+    }
+
+    [Fact]
+    public async Task ARequestThatGivesAMinimum_AndTakesItAway_IsRefused()
+    {
+        var kit = Create(new JobSearchPreferences { MinimumSkillCoveragePercent = 45 });
+
+        var result = await kit.Service.UpdateAsync(User, Request(minimumSkillCoveragePercent: 70) with { ResetMinimumSkillCoveragePercent = true }, CancellationToken.None);
+
+        Assert.False(result.Saved);
+        Assert.Equal(["Give a minimum skill match or go back to the starting value, not both."], result.Errors["minimumSkillCoveragePercent"]);
+        Assert.Equal(45, kit.Stored.Value.MinimumSkillCoveragePercent);
+    }
+
+    [Fact]
+    public async Task ASaveThatNamesNoMinimum_LeavesNoneSaved_SoTheStartingValueIsNotCopiedIntoTheUsersData()
+    {
+        var kit = Create(defaults: Starting);
+
+        var result = await kit.Service.UpdateAsync(User, Request(roleFamilies: [Family("Backend Engineer")]), CancellationToken.None);
+
+        Assert.True(result.Saved);
+        Assert.Null(kit.Stored.Value.MinimumSkillCoveragePercent);
+        Assert.True(result.Preferences!.Effective!.MinimumSkillCoverageIsDefault);
     }
 
     [Theory]
