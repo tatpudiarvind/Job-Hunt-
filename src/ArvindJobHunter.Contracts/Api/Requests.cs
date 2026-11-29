@@ -123,7 +123,10 @@ public sealed record JobSearchPreferencesResponse(
     // The countries the application can tell from a location, for the form to offer.
     IReadOnlyList<string>? KnownCountries = null,
     // Null while the user has saved none: the starting value then applies.
-    int? MinimumFitScore = null);
+    int? MinimumFitScore = null,
+    // The job sources the user switched off, and the sources there are, for the form to offer.
+    IReadOnlyList<string>? DisabledSources = null,
+    IReadOnlyList<string>? KnownSources = null);
 
 public sealed record UpdateSettingsRequest(string? Mode, string? LlmProvider, string? LlmDisplayName, string? LlmBaseUrl, string? LlmApiKey, string? LlmModel, string? MasterResumePath);
 
@@ -150,7 +153,9 @@ public sealed record UpdateJobSearchPreferencesRequest(
     bool? ResetMinimumSkillCoveragePercent = null,
     // The fit score from which a job is marked as qualified. Left out, the saved one stays; reset, the starting value applies again.
     int? MinimumFitScore = null,
-    bool? ResetMinimumFitScore = null);
+    bool? ResetMinimumFitScore = null,
+    // The job sources that are not asked. Left out, the saved switches stay; an empty list switches every source on.
+    IReadOnlyList<string>? DisabledSources = null);
 
 public sealed record UpdateGoogleOAuthSettingsRequest(
     [property: Required] string ClientId,

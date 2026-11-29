@@ -30,6 +30,22 @@ public static class JobEndpoints
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["job"] = ["Title, company, and description are required."] });
             }
 
+            // The address is shown as a link, so nothing but a web address is taken for one.
+            if (!string.IsNullOrWhiteSpace(request.Url) && !JobUrl.IsWebAddress(request.Url))
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["url"] = [Job.InvalidUrlMessage] });
+            }
+
+            // A posting is one job. The one that is there already is named, so that the page can lead to it.
+            if (await service.FindByAddressAsync(request.Url, ct) is { } same)
+            {
+                return Results.Problem(
+                    $"You already have this posting as a job: {same.Title} at {same.Company}.",
+                    statusCode: StatusCodes.Status409Conflict,
+                    title: "This posting is one of your jobs already",
+                    extensions: new Dictionary<string, object?> { ["existingJobId"] = same.Id });
+            }
+
             var job = await service.CreateAsync(request.Title, request.Company, request.Location, request.Source, request.Url, request.Description, user.UserId(), ct);
             return Results.Created($"/api/jobs/{job.Id}", job);
         });
@@ -56,7 +72,7 @@ public static class JobEndpoints
         {
             try
             {
-                var result = await service.DiscoverAsync(user.UserId(), request?.MaxResults ?? 20, ct);
+                var result = await service.DiscoverAsync(user.UserId(), request?.MaxResults ?? 20, ct, request?.AskAgain == true);
                 return Results.Ok(result);
             }
             catch (ArgumentOutOfRangeException ex)
@@ -73,6 +89,19 @@ public static class JobEndpoints
                 return Results.Ok(new { result.Job, result.Run });
             }
             catch (KeyNotFoundException) { return Results.NotFound(); }
+            catch (AgentRunFailedException ex) { return AgentFailed(ex); }
+        });
+
+        // Works the fit out again from the analysis that is stored, by fixed rules. No model is asked and nothing is sent.
+        group.MapPost("/{id:guid}/score", async Task<IResult> (Guid id, ClaimsPrincipal user, AgentOrchestrator orchestrator, CancellationToken ct) =>
+        {
+            try
+            {
+                var result = await orchestrator.UpdateScoreAsync(id, user.UserId(), ct);
+                return Results.Ok(new { result.Job, result.Run });
+            }
+            catch (KeyNotFoundException) { return Results.NotFound(); }
+            catch (JobNotAnalysedException ex) { return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, title: "Not analysed yet"); }
             catch (AgentRunFailedException ex) { return AgentFailed(ex); }
         });
 
@@ -176,5 +205,6 @@ public static class JobEndpoints
     public sealed record RecruiterEmailRequest(string? Recipient);
     public sealed record RecruiterContactRequest(string Status, string? Name, string? Email, string? Source);
     public sealed record ImportJobUrlRequest(string Url);
-    public sealed record DiscoverJobsRequest(int? MaxResults);
+    /// <summary><c>AskAgain</c> asks every source anew, also one that answered the same search a short while ago.</summary>
+    public sealed record DiscoverJobsRequest(int? MaxResults, bool? AskAgain = null);
 }

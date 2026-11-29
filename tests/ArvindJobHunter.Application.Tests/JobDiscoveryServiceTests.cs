@@ -1,5 +1,6 @@
 using ArvindJobHunter.Application.Abstractions;
 using ArvindJobHunter.Application.Features;
+using ArvindJobHunter.Domain;
 using ArvindJobHunter.Domain.Entities;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -97,7 +98,7 @@ public sealed class JobDiscoveryServiceTests
     private sealed class FakeSource(IReadOnlyList<DiscoveredJobPosting> jobs) : IJobDiscoverySource
     {
         public string Name => "Fake";
-        public Task<IReadOnlyList<DiscoveredJobPosting>> SearchAsync(JobDiscoveryRequest request, CancellationToken cancellationToken) => Task.FromResult(jobs);
+        public Task<JobSourceResult> SearchAsync(JobDiscoveryRequest request, CancellationToken cancellationToken) => Task.FromResult(JobSourceResult.Complete(jobs));
     }
 
     [Fact]
@@ -519,6 +520,23 @@ public sealed class JobDiscoveryServiceTests
         Assert.Equal(["Zebra GmbH"], Companies(result));
     }
 
+    // Review 3, finding 5. The current role of the profile used to count beside the roles the user saved, so a search
+    // for a new kind of work kept bringing in the old kind.
+    [Fact]
+    public async Task TheCurrentRole_IsLookedForOnlyWhileTheUserHasSavedNoRoleOfTheirOwn()
+    {
+        // Both postings name the same skills, so only the title can order them, and a tie is broken by company name.
+        IReadOnlyList<DiscoveredJobPosting> postings = [Posting("Aardvark GmbH", "Berlin, Germany", title: "Support Consultant"), Posting("Zebra GmbH", "Berlin, Germany", title: "C# Developer")];
+        var ownRoles = new JobSearchPreferences { PreferredCountries = ["Germany"], RoleFamilies = [new RoleFamily { Name = "C# Developer" }] };
+        var noRoles = new JobSearchPreferences { PreferredCountries = ["Germany"] };
+
+        var own = await (await DiscoveryAsync(ownRoles, postings, currentRole: "Support Consultant")).Service.DiscoverAsync(Guid.NewGuid(), 1, CancellationToken.None);
+        var none = await (await DiscoveryAsync(noRoles, postings, currentRole: "Support Consultant")).Service.DiscoverAsync(Guid.NewGuid(), 1, CancellationToken.None);
+
+        Assert.Equal(["Zebra GmbH"], Companies(own));
+        Assert.Equal(["Aardvark GmbH"], Companies(none));
+    }
+
     [Fact]
     public async Task APostingInAPriorityCountry_RanksBeforeTheSamePostingElsewhere()
     {
@@ -710,11 +728,638 @@ public sealed class JobDiscoveryServiceTests
         Assert.Equal(1, lenientReport.PostingsMatchingResume);
     }
 
+    // ---- Step 2.5: each source says how it answered, and one that fails does not take the others with it
+
+    private static readonly JobSearchPreferences InGermany = new() { PreferredCountries = ["Germany"], RoleFamilies = [new RoleFamily { Name = "Backend Engineer" }] };
+
+    /// <summary>A source that answers as the test says, and counts how often it was asked.</summary>
+    private sealed class ScriptedSource(string name, Func<JobDiscoveryRequest, CancellationToken, Task<JobSourceResult>> answer) : IJobDiscoverySource
+    {
+        private int calls;
+        public int Calls => calls;
+        public string Name => name;
+
+        public Task<JobSourceResult> SearchAsync(JobDiscoveryRequest request, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref calls);
+            return answer(request, cancellationToken);
+        }
+    }
+
+    private static ScriptedSource Answers(string name, params DiscoveredJobPosting[] postings) => new(name, (_, _) => Task.FromResult(JobSourceResult.Complete(postings)));
+
+    private static ScriptedSource Fails(string name, string message) => new(name, (_, _) => Task.FromException<JobSourceResult>(new HttpRequestException(message)));
+
+    /// <summary>A clock that stands still until the test moves it.</summary>
+    private sealed class ManualClock(DateTimeOffset start) : TimeProvider
+    {
+        private DateTimeOffset now = start;
+        public void Advance(TimeSpan by) => now += by;
+        public override DateTimeOffset GetUtcNow() => now;
+        public override long GetTimestamp() => now.UtcTicks;
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+    }
+
+    private static readonly DateTimeOffset Morning = new(2026, 11, 27, 9, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task ASourceThatFails_DoesNotTakeTheOthersWithIt_AndTheResultSaysWhatIsMissing()
+    {
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [Answers("Good", Posting("Good GmbH", "Berlin, Germany")), Fails("Bad", "No such host is known.")]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(["Good GmbH"], Companies(result));
+        Assert.Equal(["Good", "Bad"], result.SourceStatuses.Select(status => status.Source));
+        var good = result.SourceStatuses[0];
+        Assert.Equal(JobSourceState.OK, good.Status);
+        Assert.Equal((1, 1, 1, 1, 0), (good.Asked, good.Answered, good.PostingsRead, good.PostingsKept, good.ProblemCount));
+        Assert.Empty(good.Problems);
+        var bad = result.SourceStatuses[1];
+        Assert.Equal(JobSourceState.FAILED, bad.Status);
+        Assert.Equal((1, 0, 0, 0, 1), (bad.Asked, bad.Answered, bad.PostingsRead, bad.PostingsKept, bad.ProblemCount));
+        Assert.Equal(["The source failed: No such host is known."], bad.Problems);
+        // Only the source that gave postings is named as one the result is from.
+        Assert.Equal(["Good"], result.Sources);
+        Assert.Contains("Bad could not be read, so its postings are missing from this result. The source failed: No such host is known.", result.Notes);
+        Assert.DoesNotContain(result.Notes, note => note.StartsWith("No source could be read"));
+        Assert.Contains("Sources=Good:OK,Bad:FAILED", Assert.Single(discovery.Audit.Events, entry => entry.Action == "JOB_DISCOVERY_COMPLETED").Details);
+    }
+
+    [Fact]
+    public async Task ASourceThatAnswersInPart_GivesWhatItRead_AndTheNoteNamesTheFirstProblemsAndCountsTheRest()
+    {
+        var problems = new[] { "a", "b", "c", "d", "e" }.Select(board => new JobSourceProblem($"Board {board}", "was not found (404)")).ToList();
+        var part = new ScriptedSource("Part", (_, _) => Task.FromResult(new JobSourceResult([Posting("Part GmbH", "Berlin, Germany")], problems, 8, 3, 40)));
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [part]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(["Part GmbH"], Companies(result));
+        var status = Assert.Single(result.SourceStatuses);
+        Assert.Equal(JobSourceState.PARTIAL, status.Status);
+        Assert.Equal((8, 3, 40, 1, 5), (status.Asked, status.Answered, status.PostingsRead, status.PostingsKept, status.ProblemCount));
+        Assert.Equal(problems.Select(problem => problem.ToString()), status.Problems);
+        Assert.Equal(["Part"], result.Sources);
+        Assert.Contains("Part was read in part (3 of 8 request(s) answered), so some of its postings may be missing from this result. "
+            + "Board a was not found (404); Board b was not found (404); Board c was not found (404); and 2 more.", result.Notes);
+    }
+
+    [Fact]
+    public async Task MoreProblemsThanAreShown_AreCounted()
+    {
+        var problems = Enumerable.Range(1, 14).Select(number => new JobSourceProblem($"Board b{number}", "did not answer within 30 seconds")).ToList();
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [new ScriptedSource("Part", (_, _) => Task.FromResult(new JobSourceResult([], problems, 20, 6, 0)))]);
+
+        var status = Assert.Single((await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None)).SourceStatuses);
+
+        Assert.Equal(JobSourceStatus.MaxProblemsShown, status.Problems.Count);
+        Assert.Equal(14, status.ProblemCount);
+        Assert.Equal("Board b1 did not answer within 30 seconds", status.Problems[0]);
+    }
+
+    [Fact]
+    public async Task ASourceThatAnsweredEverything_ButNotWithoutAProblem_IsNotCalledComplete()
+    {
+        var result = new JobSourceResult([], [new JobSourceProblem("Board a", "listed 3 postings that could not be read")], 2, 2, 10);
+
+        Assert.Equal(JobSourceState.PARTIAL, result.State);
+        Assert.Equal(JobSourceState.OK, new JobSourceResult([], [], 2, 2, 10).State);
+        Assert.Equal(JobSourceState.FAILED, new JobSourceResult([], [new JobSourceProblem("Board a", "was not found (404)")], 1, 0, 0).State);
+        Assert.Equal(JobSourceState.DISABLED, new JobSourceResult([], [], 0, 0, 0).State);
+        Assert.Equal(JobSourceState.OK, JobSourceResult.Complete([]).State);
+        await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task ASourceTheUserSwitchedOff_IsNotAsked_AndTheResultSaysSo()
+    {
+        var quiet = Answers("Quiet", Posting("Quiet GmbH", "Berlin, Germany"));
+        var discovery = await DiscoveryAsync(InGermany with { DisabledSources = ["quiet"] }, [], sources: [Answers("Good", Posting("Good GmbH", "Berlin, Germany")), quiet]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(0, quiet.Calls);
+        Assert.Equal(["Good GmbH"], Companies(result));
+        var status = result.SourceStatuses[1];
+        Assert.Equal(("Quiet", JobSourceState.DISABLED, 0, 0), (status.Source, status.Status, status.Asked, status.ProblemCount));
+        Assert.Equal(["Good"], result.Sources);
+        Assert.Contains("Switched off in Settings and not asked: Quiet.", result.Notes);
+    }
+
+    [Fact]
+    public async Task ASourceThatHasNothingToAsk_IsNotCalledSwitchedOff_AndSaysWhatIsMissing()
+    {
+        var empty = new ScriptedSource("Empty", (_, _) => Task.FromResult(new JobSourceResult([], [new JobSourceProblem("Nothing to ask:", "no board is configured (Discovery:Empty:Boards)")], 0, 0, 0)));
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [empty]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(JobSourceState.DISABLED, Assert.Single(result.SourceStatuses).Status);
+        Assert.Contains("Empty was not asked. Nothing to ask: no board is configured (Discovery:Empty:Boards).", result.Notes);
+        Assert.DoesNotContain(result.Notes, note => note.StartsWith("Switched off in Settings"));
+        Assert.Empty(result.Sources);
+    }
+
+    [Fact]
+    public async Task WhenNoSourceCanBeRead_TheResultSaysSo_AndNothingIsImported()
+    {
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [Fails("One", "Connection refused"), Fails("Two", "Connection refused")]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Empty(result.Jobs);
+        Assert.Empty(result.Sources);
+        Assert.All(result.SourceStatuses, status => Assert.Equal(JobSourceState.FAILED, status.Status));
+        Assert.Contains("No source could be read, so no posting was found. Check the connection to the internet and search again.", result.Notes);
+    }
+
+    [Fact]
+    public async Task ASourceThatThrowsSomethingUnexpected_IsAFailedSource_NotAFailedRun()
+    {
+        var broken = new ScriptedSource("Broken", (_, _) => throw new FormatException("Input string was not in a correct format."));
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [broken, Answers("Good", Posting("Good GmbH", "Berlin, Germany"))]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(["Good GmbH"], Companies(result));
+        Assert.Equal(JobSourceState.FAILED, result.SourceStatuses[0].Status);
+    }
+
+    [Fact]
+    public async Task CancellingARun_EndsIt_AndIsNotReportedAsASourceThatFailed()
+    {
+        var waiting = new ScriptedSource("Waiting", async (_, token) =>
+        {
+            await Task.Delay(Timeout.Infinite, token);
+            return JobSourceResult.Complete([]);
+        });
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [waiting]);
+        using var cancelled = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, cancelled.Token));
+
+        Assert.Equal(1, waiting.Calls);
+        Assert.DoesNotContain(discovery.Audit.Events, entry => entry.Action == "JOB_DISCOVERY_COMPLETED");
+        Assert.Empty(await discovery.Jobs.ListAsync(CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task SourcesAreAskedSideBySide_AtMostThreeAtATime_AndAreReportedInTheirOwnOrder()
+    {
+        var inFlight = 0;
+        var most = 0;
+        var threeAtOnce = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ScriptedSource Slow(string name) => new(name, async (_, token) =>
+        {
+            var now = Interlocked.Increment(ref inFlight);
+            int seen;
+            while ((seen = Volatile.Read(ref most)) < now && Interlocked.CompareExchange(ref most, now, seen) != seen) { }
+            if (now >= JobDiscoveryService.MaxConcurrentSources) threeAtOnce.TrySetResult();
+            // Each waits until three are being asked at once. Asked one after another, they would wait in vain.
+            await Task.WhenAny(threeAtOnce.Task, Task.Delay(TimeSpan.FromSeconds(10), token));
+            await Task.Delay(20, token);
+            Interlocked.Decrement(ref inFlight);
+            return JobSourceResult.Complete([Posting($"{name} GmbH", "Berlin, Germany")]);
+        });
+        var names = new[] { "S1", "S2", "S3", "S4", "S5" };
+        var discovery = await DiscoveryAsync(InGermany, [], sources: names.Select(Slow).ToList());
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(JobDiscoveryService.MaxConcurrentSources, most);
+        Assert.Equal(3, JobDiscoveryService.MaxConcurrentSources);
+        Assert.Equal(names, result.SourceStatuses.Select(status => status.Source));
+        Assert.Equal(5, result.Imported);
+    }
+
+    [Fact]
+    public async Task TheSameSearchWithinTenMinutes_DoesNotAskASourceAgain_AndSaysWhenItWasRead()
+    {
+        var clock = new ManualClock(Morning);
+        var source = Answers("Good", Posting("Good GmbH", "Berlin, Germany"));
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [source], memory: new JobSourceMemory(clock), clock: clock);
+
+        var first = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+        clock.Advance(TimeSpan.FromMinutes(3));
+        var second = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(1, source.Calls);
+        var asked = Assert.Single(first.SourceStatuses);
+        Assert.False(asked.FromMemory);
+        Assert.Equal(Morning, asked.ReadAt);
+        Assert.DoesNotContain(first.Notes, note => note.Contains("not asked again"));
+        var remembered = Assert.Single(second.SourceStatuses);
+        Assert.True(remembered.FromMemory);
+        // When the source was read, not when its answer was used again.
+        Assert.Equal(Morning, remembered.ReadAt);
+        Assert.Equal(JobSourceState.OK, remembered.Status);
+        Assert.Equal((1, 1, 1, 1), (remembered.Asked, remembered.Answered, remembered.PostingsRead, remembered.PostingsKept));
+        Assert.Equal(["Good GmbH"], Companies(second));
+        Assert.Equal((0, 1), (second.Imported, second.Skipped));
+        Assert.Contains("Good was not asked again: the answer to the same search from 3 minutes ago was used. A source is asked again after 10 minutes, or when you choose to ask the sources again.", second.Notes);
+        Assert.Contains("Sources=Good:OK(memory)", discovery.Audit.Events.Last(entry => entry.Action == "JOB_DISCOVERY_COMPLETED").Details);
+
+        // Ten minutes after it was read, the source is asked again.
+        clock.Advance(TimeSpan.FromMinutes(7));
+        var third = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+        Assert.Equal(2, source.Calls);
+        Assert.False(Assert.Single(third.SourceStatuses).FromMemory);
+        Assert.Equal(Morning.AddMinutes(10), third.SourceStatuses[0].ReadAt);
+    }
+
+    [Fact]
+    public async Task AskingAgain_AsksEverySource_WhateverItAnsweredAShortWhileAgo()
+    {
+        var clock = new ManualClock(Morning);
+        var source = Answers("Good", Posting("Good GmbH", "Berlin, Germany"));
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [source], memory: new JobSourceMemory(clock), clock: clock);
+        await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+        clock.Advance(TimeSpan.FromMinutes(1));
+
+        var again = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None, askAgain: true);
+
+        Assert.Equal(2, source.Calls);
+        Assert.False(Assert.Single(again.SourceStatuses).FromMemory);
+        Assert.Equal(Morning.AddMinutes(1), again.SourceStatuses[0].ReadAt);
+        // What it answered now is what is remembered from here on.
+        clock.Advance(TimeSpan.FromMinutes(9));
+        Assert.True(Assert.Single((await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None)).SourceStatuses).FromMemory);
+        Assert.Equal(2, source.Calls);
+    }
+
+    [Fact]
+    public async Task ASearchThatIsNotTheSame_IsNotAnsweredFromMemory()
+    {
+        var clock = new ManualClock(Morning);
+        var memory = new JobSourceMemory(clock);
+        var source = Answers("Good", Posting("Good GmbH", "Berlin, Germany"));
+        var first = await DiscoveryAsync(InGermany, [], sources: [source], memory: memory, clock: clock);
+        // Another role is another search: a source reads the roles to decide which postings are worth reading further.
+        var second = await DiscoveryAsync(InGermany with { RoleFamilies = [new RoleFamily { Name = "Data Engineer" }] }, [], sources: [source], memory: memory, clock: clock);
+
+        await first.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+        var other = await second.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(2, source.Calls);
+        Assert.False(Assert.Single(other.SourceStatuses).FromMemory);
+    }
+
+    [Fact]
+    public async Task ASourceThatFailed_IsAskedAgainTheNextTime_AndOneThatAnsweredInPartIsRememberedWithItsProblems()
+    {
+        var clock = new ManualClock(Morning);
+        var attempts = 0;
+        var flaky = new ScriptedSource("Flaky", (_, _) => ++attempts == 1
+            ? Task.FromException<JobSourceResult>(new HttpRequestException("Connection refused"))
+            : Task.FromResult(JobSourceResult.Complete([Posting("Flaky GmbH", "Berlin, Germany")])));
+        var part = new ScriptedSource("Part", (_, _) => Task.FromResult(new JobSourceResult([Posting("Part GmbH", "Berlin, Germany")], [new JobSourceProblem("Board a", "was not found (404)")], 2, 1, 7)));
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [flaky, part], memory: new JobSourceMemory(clock), clock: clock);
+
+        var first = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+        clock.Advance(TimeSpan.FromSeconds(30));
+        var second = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(JobSourceState.FAILED, first.SourceStatuses[0].Status);
+        Assert.Equal(2, flaky.Calls);
+        Assert.Equal(JobSourceState.OK, second.SourceStatuses[0].Status);
+        Assert.False(second.SourceStatuses[0].FromMemory);
+        Assert.Equal(1, part.Calls);
+        var remembered = second.SourceStatuses[1];
+        Assert.True(remembered.FromMemory);
+        Assert.Equal(JobSourceState.PARTIAL, remembered.Status);
+        Assert.Equal(["Board a was not found (404)"], remembered.Problems);
+        Assert.Contains(second.Notes, note => note.StartsWith("Part was read in part (1 of 2 request(s) answered)"));
+        Assert.Contains("Part was not asked again: the answer to the same search from less than a minute ago was used. A source is asked again after 10 minutes, or when you choose to ask the sources again.", second.Notes);
+        Assert.Equal(["Flaky GmbH", "Part GmbH"], Companies(second));
+    }
+
+    [Fact]
+    public async Task AJobWhoseTextIsStoredInOneLine_IsStoredAgainWithItsLines_AndThatTakesNothingOfTheLimitOfTheRun()
+    {
+        // As an earlier version stored a posting: its list run together into one line, which cannot be read as a list.
+        const string oneLine = "C#, .NET and Azure. Benefits Visa sponsorship Pension";
+        const string withLines = "C#, .NET and Azure.\nBenefits\n- Visa sponsorship\n- Pension";
+        var answers = new List<DiscoveredJobPosting> { Posting("Lines GmbH", "Berlin, Germany", oneLine) };
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [new ScriptedSource("Fake", (_, _) => Task.FromResult(JobSourceResult.Complete(answers.ToList())))]);
+        var first = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+        Assert.Equal(SponsorshipStatus.UNKNOWN, Assert.Single(first.Jobs).Sponsorship!.Status);
+
+        // The source gives the same posting with its lines, and a new one. The run may bring in one posting.
+        answers[0] = Posting("Lines GmbH", "Berlin, Germany", withLines);
+        answers.Add(Posting("New GmbH", "Berlin, Germany"));
+        var second = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 1, CancellationToken.None);
+
+        Assert.Equal((1, 0, 1), (second.Imported, second.Updated, second.Skipped));
+        Assert.Equal(["Lines GmbH", "New GmbH"], Companies(second));
+        var stored = Assert.Single(await discovery.Jobs.ListAsync(CancellationToken.None), job => job.Company == "Lines GmbH");
+        Assert.Equal(withLines, stored.Description);
+        // Read again from the text with its lines, the list under "Benefits" is a list.
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_AVAILABLE, stored.Sponsorship!.Status);
+        Assert.Contains("The text of 1 job(s) you already have was stored again with its lines kept, so that the lists and headings in it can be read. What such a job says about sponsorship was read again from it.", second.Notes);
+        Assert.DoesNotContain(second.Notes, note => note.Contains("limited to"));
+        Assert.Contains("Relaid=1", discovery.Audit.Events.Last(entry => entry.Action == "JOB_DISCOVERY_COMPLETED").Details);
+
+        // The next run finds nothing to do.
+        var third = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 1, CancellationToken.None);
+        Assert.Equal((0, 0, 2), (third.Imported, third.Updated, third.Skipped));
+        Assert.DoesNotContain(third.Notes, note => note.Contains("stored again"));
+    }
+
+    [Fact]
+    public async Task AJobStoredWithTheMarkupOfItsSource_SaysTheSameAsThePostingWithItsLines_AndAPostingWhoseWordsChangedIsAnUpdate()
+    {
+        const string markup = "<p>C#, .NET and Azure.</p><h3>Benefits</h3><ul><li>Visa sponsorship</li><li>Pension &amp; gym</li></ul>";
+        var answers = new List<DiscoveredJobPosting> { Posting("Markup GmbH", "Berlin, Germany", markup), Posting("Changed GmbH", "Berlin, Germany", "C#, .NET and Azure. Hybrid working.") };
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [new ScriptedSource("Fake", (_, _) => Task.FromResult(JobSourceResult.Complete(answers.ToList())))]);
+        await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        answers[0] = Posting("Markup GmbH", "Berlin, Germany", "C#, .NET and Azure.\nBenefits\n- Visa sponsorship\n- Pension & gym");
+        answers[1] = Posting("Changed GmbH", "Berlin, Germany", "C#, .NET and Azure. Remote working.");
+        var second = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        // One says the same in other lines; the other says something else.
+        Assert.Equal((0, 1, 1), (second.Imported, second.Updated, second.Skipped));
+        Assert.Contains(second.Notes, note => note.StartsWith("The text of 1 job(s) you already have was stored again"));
+        var jobs = await discovery.Jobs.ListAsync(CancellationToken.None);
+        Assert.Equal("C#, .NET and Azure.\nBenefits\n- Visa sponsorship\n- Pension & gym", Assert.Single(jobs, job => job.Company == "Markup GmbH").Description);
+        Assert.Equal("C#, .NET and Azure. Remote working.", Assert.Single(jobs, job => job.Company == "Changed GmbH").Description);
+    }
+
+    [Fact]
+    public async Task APostingWhoseWordsChanged_StillTakesOfTheLimitOfTheRun()
+    {
+        var answers = new List<DiscoveredJobPosting> { Posting("Changed GmbH", "Berlin, Germany", "C#, .NET and Azure. Hybrid working.") };
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [new ScriptedSource("Fake", (_, _) => Task.FromResult(JobSourceResult.Complete(answers.ToList())))]);
+        await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        answers[0] = Posting("Changed GmbH", "Berlin, Germany", "C#, .NET and Azure. Remote working.");
+        answers.Insert(0, Posting("Aardvark GmbH", "Berlin, Germany"));
+        var second = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 1, CancellationToken.None);
+
+        // One of the two is brought in; the other waits for the next run, and the result says so.
+        Assert.Equal(1, second.Imported + second.Updated);
+        Assert.Contains("1 more posting(s) matched and were not imported because this run was limited to 1. Search again to bring them in.", second.Notes);
+    }
+
+    // ---- Step 2.6: a posting is one job, and a job knows whether its source still lists its posting
+
+    private static DiscoveredJobPosting AtBoard(string id, string company, string url, string source = "Fake", DateTimeOffset? postedAt = null) =>
+        new(id, "Backend Engineer", company, "Berlin, Germany", source, url, "C#, .NET and Azure. Hybrid working.", [], postedAt);
+
+    /// <summary>The answer of a board that was read to its end: it lists every posting it gave, and those named besides.</summary>
+    private static JobSourceResult ReadToItsEnd(IReadOnlyList<DiscoveredJobPosting> postings, params string[] alsoListed) =>
+        JobSourceResult.Complete(postings) with { Listings = [new JobSourceListing("", postings.Select(posting => posting.ExternalId).Concat(alsoListed).ToHashSet(StringComparer.OrdinalIgnoreCase))] };
+
+    private static ScriptedSource Board(string name, List<DiscoveredJobPosting> postings) => new(name, (_, _) => Task.FromResult(ReadToItsEnd(postings.ToList())));
+
+    [Fact]
+    public async Task APosting_IsStoredWithTheNameItHasAtItsSource_TheDateItWasPublished_AndWhenItWasListed()
+    {
+        var posted = Morning.AddDays(-3);
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [Board("Fake", [AtBoard("contoso/1", "Contoso GmbH", "https://boards.example.com/contoso/jobs/1", postedAt: posted)])], clock: new ManualClock(Morning));
+
+        var job = Assert.Single((await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None)).Jobs);
+
+        Assert.Equal(("contoso/1", posted, Morning, Morning), (job.ExternalId, job.PostedAt, job.LastSeenAt, job.LastCheckedAt));
+        Assert.False(job.NoLongerListed());
+    }
+
+    [Fact]
+    public async Task APostingWhoseAddressChanged_IsStillTheSameJob_ByTheNameItHasAtItsSource()
+    {
+        var postings = new List<DiscoveredJobPosting> { AtBoard("contoso/1", "Contoso GmbH", "https://boards.example.com/contoso/jobs/1") };
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [Board("Fake", postings)]);
+        await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        postings[0] = AtBoard("contoso/1", "Contoso GmbH", "https://careers.contoso.example/jobs/backend-engineer");
+        var second = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal((0, 1, 0), (second.Imported, second.Updated, second.Skipped));
+        Assert.Equal("https://careers.contoso.example/jobs/backend-engineer", Assert.Single(await discovery.Jobs.ListAsync(CancellationToken.None)).Url);
+    }
+
+    [Fact]
+    public async Task AnAddressThatDiffersOnlyInWhatDoesNotNameThePosting_IsTheSameJob_AndAJobOfAnEarlierVersionLearnsItsName()
+    {
+        var postings = new List<DiscoveredJobPosting> { AtBoard("contoso/1", "Contoso GmbH", "https://boards.example.com/contoso/jobs/1?gh_src=abc&utm_source=linkedin") };
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [Board("Fake", postings)], clock: new ManualClock(Morning));
+        // As an earlier version stored it: without the name the posting has at its source.
+        var earlier = await discovery.JobService.CreateAsync("Backend Engineer", "Contoso GmbH", "Berlin, Germany", "Fake", "http://boards.example.com/contoso/jobs/1/", "C#, .NET and Azure. Hybrid working.", Guid.NewGuid(), CancellationToken.None);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal((0, 0, 1), (result.Imported, result.Updated, result.Skipped));
+        var job = Assert.Single(await discovery.Jobs.ListAsync(CancellationToken.None));
+        Assert.Equal(earlier.Id, job.Id);
+        // The address is left as it was stored; the job now knows its name and that it is listed.
+        Assert.Equal("http://boards.example.com/contoso/jobs/1/", job.Url);
+        Assert.Equal(("contoso/1", Morning, Morning), (job.ExternalId, job.LastSeenAt, job.LastCheckedAt));
+    }
+
+    [Fact]
+    public async Task TwoPostingsOfOneSource_WithTheSameTitleAtTheSameEmployerInTheSamePlace_AreTwoJobs()
+    {
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [Board("Fake", [
+            AtBoard("contoso/1", "Contoso GmbH", "https://boards.example.com/contoso/jobs/1"),
+            AtBoard("contoso/2", "Contoso GmbH", "https://boards.example.com/contoso/jobs/2")])]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(2, result.Imported);
+        Assert.Equal(["contoso/1", "contoso/2"], (await discovery.Jobs.ListAsync(CancellationToken.None)).Select(job => job.ExternalId).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public async Task TheSameRoleAtTwoSources_IsOneJob_AsItWasStoredFirst_AndTheResultSaysSo()
+    {
+        // The second source lists the role from the second run on. Blanks and case in the employer's name do not
+        // make it another employer.
+        var secondLists = false;
+        var other = new ScriptedSource("Second", (_, _) => Task.FromResult(ReadToItsEnd(secondLists ? [AtBoard("777", "CONTOSO  GmbH", "https://jobs.example.org/777", source: "Second")] : [])));
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [Board("First", [AtBoard("contoso/1", "Contoso GmbH", "https://boards.example.com/contoso/jobs/1", source: "First")]), other]);
+        var first = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        secondLists = true;
+        var second = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+        var third = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(1, first.Imported);
+        Assert.Equal((0, 0, 2), (second.Imported, second.Updated, second.Skipped));
+        Assert.Contains("1 posting(s) are a role that another source lists as well: the same title at the same employer in the same place, or the same address. Each is one job, as it was stored first.", second.Notes);
+        // The job stays as the first source gave it, and the next run does not take the second source's posting for a new job.
+        var job = Assert.Single(await discovery.Jobs.ListAsync(CancellationToken.None));
+        Assert.Equal(("First", "https://boards.example.com/contoso/jobs/1"), (job.Source, job.Url));
+        Assert.Equal((0, 0, 2), (third.Imported, third.Updated, third.Skipped));
+
+        // Found by both sources in one run, the role is one job too.
+        var together = await DiscoveryAsync(InGermany, [], sources: [
+            Board("First", [AtBoard("contoso/1", "Contoso GmbH", "https://boards.example.com/contoso/jobs/1", source: "First")]),
+            Board("Second", [AtBoard("777", "Contoso GmbH", "https://jobs.example.org/777", source: "Second")])]);
+        var once = await together.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+        Assert.Equal((1, 0, 1), (once.Imported, once.Updated, once.Skipped));
+        Assert.Single(await together.Jobs.ListAsync(CancellationToken.None));
+        Assert.Single(once.Jobs);
+    }
+
+    [Fact]
+    public async Task ThePostingOfAnotherSourceAtTheSameAddress_IsTheSameRole_AndDoesNotRewriteTheJob()
+    {
+        var secondLists = false;
+        var other = new ScriptedSource("Second", (_, _) => Task.FromResult(ReadToItsEnd(secondLists
+            ? [new DiscoveredJobPosting("x-9", "Software Engineer (Backend)", "Contoso", "Berlin", "Second", "https://boards.example.com/contoso/jobs/1?utm_source=second", "Other words. C#, .NET and Azure.", [])]
+            : [])));
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [Board("First", [AtBoard("contoso/1", "Contoso GmbH", "https://boards.example.com/contoso/jobs/1", source: "First")]), other]);
+        await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        secondLists = true;
+        var second = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal((0, 0, 2), (second.Imported, second.Updated, second.Skipped));
+        var job = Assert.Single(await discovery.Jobs.ListAsync(CancellationToken.None));
+        Assert.Equal(("First", "Backend Engineer", "C#, .NET and Azure. Hybrid working."), (job.Source, job.Title, job.Description));
+    }
+
+    [Fact]
+    public async Task AJobWhosePostingIsListed_ButNotGivenToThisSearch_IsNotMarked()
+    {
+        // The posting is still on the board; this search does not keep it (the user looks for other roles now).
+        var clock = new ManualClock(Morning);
+        var given = true;
+        var source = new ScriptedSource("Fake", (_, _) => Task.FromResult(given
+            ? ReadToItsEnd([AtBoard("contoso/1", "Contoso GmbH", "https://boards.example.com/contoso/jobs/1")])
+            : ReadToItsEnd([], "contoso/1")));
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [source], clock: clock);
+        await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        given = false;
+        clock.Advance(TimeSpan.FromDays(1));
+        await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        var job = Assert.Single(await discovery.Jobs.ListAsync(CancellationToken.None));
+        Assert.False(job.NoLongerListed());
+        Assert.Equal((Morning.AddDays(1), Morning.AddDays(1)), (job.LastSeenAt, job.LastCheckedAt));
+    }
+
+    [Fact]
+    public async Task AJobFromAnAnswerThatWasUsedAgain_WasListedWhenTheSourceWasRead()
+    {
+        var clock = new ManualClock(Morning);
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [Board("Fake", [AtBoard("contoso/1", "Contoso GmbH", "https://boards.example.com/contoso/jobs/1")])], clock: clock, memory: new JobSourceMemory(clock));
+        var first = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+        // The user deletes the job; five minutes later the same search is answered from memory.
+        await discovery.JobService.DeleteAsync(Assert.Single(first.Jobs).Id, Guid.NewGuid(), CancellationToken.None);
+        clock.Advance(TimeSpan.FromMinutes(5));
+
+        var again = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.True(Assert.Single(again.SourceStatuses).FromMemory);
+        var job = Assert.Single(again.Jobs);
+        Assert.Equal((Morning, Morning), (job.LastSeenAt, job.LastCheckedAt));
+    }
+
+    [Fact]
+    public async Task AJob_IsCreatedWithWhatTheSearchKnowsOfItsPosting_AndAJobAddedByHandWithNothingOfIt()
+    {
+        var discovery = await DiscoveryAsync(InGermany, []);
+        var posted = Morning.AddDays(-2);
+
+        var found = await discovery.JobService.CreateAsync("Backend Engineer", "Contoso GmbH", "Berlin, Germany", "Board", "https://boards.example.com/1", "C#", Guid.NewGuid(), CancellationToken.None,
+            new PostingSighting("contoso/1", posted, Morning));
+        var byHand = await discovery.JobService.CreateAsync("Backend Engineer", "Contoso GmbH", "Berlin, Germany", "Manual", null, "C#", Guid.NewGuid(), CancellationToken.None);
+
+        Assert.Equal(("contoso/1", posted, Morning, (DateTimeOffset?)null), (found.ExternalId, found.PostedAt, found.LastSeenAt, found.LastCheckedAt));
+        Assert.Equal(((string?)null, (DateTimeOffset?)null, (DateTimeOffset?)null), (byHand.ExternalId, byHand.PostedAt, byHand.LastSeenAt));
+    }
+
+    [Fact]
+    public async Task AJobWhoseBoardNoLongerListsItsPosting_IsMarked_NotHidden_AndTheResultNamesIt_UntilItIsListedAgain()
+    {
+        var clock = new ManualClock(Morning);
+        var postings = new List<DiscoveredJobPosting>
+        {
+            AtBoard("contoso/1", "Contoso GmbH", "https://boards.example.com/contoso/jobs/1"),
+            AtBoard("contoso/2", "Fabrikam GmbH", "https://boards.example.com/contoso/jobs/2"),
+            AtBoard("contoso/3", "Northwind GmbH", "https://boards.example.com/contoso/jobs/3")
+        };
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [Board("Fake", postings)], clock: clock);
+        await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+        Job Stored(string company) => discovery.Jobs.ListAsync(CancellationToken.None).Result.Single(job => job.Company == company);
+        // The user dismissed one of them.
+        await discovery.JobService.DismissAsync(Stored("Northwind GmbH").Id, Guid.NewGuid(), CancellationToken.None);
+
+        // A day later the board no longer lists two of the postings.
+        var removed = postings.Where(posting => posting.Company != "Fabrikam GmbH").ToList();
+        postings.RemoveAll(posting => removed.Contains(posting));
+        clock.Advance(TimeSpan.FromDays(1));
+        var gone = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.True(Stored("Contoso GmbH").NoLongerListed());
+        Assert.Equal((Morning, Morning.AddDays(1)), (Stored("Contoso GmbH").LastSeenAt, Stored("Contoso GmbH").LastCheckedAt));
+        Assert.False(Stored("Fabrikam GmbH").NoLongerListed());
+        // The dismissed job is marked as well, and not named: the user no longer looks at it.
+        Assert.True(Stored("Northwind GmbH").NoLongerListed());
+        Assert.Contains("1 of your jobs is no longer listed at its source: Backend Engineer at Contoso GmbH. The role may be filled or the posting withdrawn. The job stays in your list and is marked.", gone.Notes);
+        // Nothing is taken away, and nothing is changed but the mark.
+        Assert.Equal(3, (await discovery.Jobs.ListAsync(CancellationToken.None)).Count);
+        Assert.Equal(JobStatus.DISMISSED, Stored("Northwind GmbH").Status);
+
+        // A job that is marked already is not named again.
+        clock.Advance(TimeSpan.FromDays(1));
+        var stillGone = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+        Assert.DoesNotContain(stillGone.Notes, note => note.Contains("no longer listed"));
+
+        // Listed again, the mark goes.
+        postings.Add(removed[0]);
+        clock.Advance(TimeSpan.FromDays(1));
+        await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+        Assert.False(Stored("Contoso GmbH").NoLongerListed());
+    }
+
+    [Fact]
+    public async Task AJobIsNotMarked_WhenItsBoardWasNotReadToItsEnd_OrCouldNotBeReadAtAll()
+    {
+        var clock = new ManualClock(Morning);
+        var postings = new List<DiscoveredJobPosting> { AtBoard("job-1", "Contoso GmbH", "https://boards.example.com/jobs/1") };
+        var failing = false;
+        // As a board that is read for a number of pages only: what it gives is all that is known of it.
+        var source = new ScriptedSource("Fake", (_, _) => failing
+            ? Task.FromException<JobSourceResult>(new HttpRequestException("No such host is known."))
+            : Task.FromResult(JobSourceResult.Complete(postings.ToList())));
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [source], clock: clock);
+        await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        postings.Clear();
+        clock.Advance(TimeSpan.FromDays(1));
+        var inPart = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+        failing = true;
+        clock.Advance(TimeSpan.FromDays(1));
+        await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        var job = Assert.Single(await discovery.Jobs.ListAsync(CancellationToken.None));
+        Assert.False(job.NoLongerListed());
+        Assert.Equal((Morning, (DateTimeOffset?)null), (job.LastSeenAt, job.LastCheckedAt));
+        Assert.DoesNotContain(inPart.Notes, note => note.Contains("no longer listed"));
+    }
+
+    [Fact]
+    public async Task APostingWithoutAWebAddress_IsLeftOut_AndTheResultSaysSo()
+    {
+        var discovery = await DiscoveryAsync(InGermany, [], sources: [Board("Fake", [
+            AtBoard("1", "Contoso GmbH", "javascript:alert(1)"),
+            AtBoard("2", "Fabrikam GmbH", "https://boards.example.com/jobs/2")])]);
+
+        var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 20, CancellationToken.None);
+
+        Assert.Equal(["Fabrikam GmbH"], Companies(result));
+        Assert.Contains("1 posting(s) were left out because their source gave no web address for them.", result.Notes);
+    }
+
     private sealed record Discovery(JobDiscoveryService Service, JobService JobService, InMemoryRepository<Job> Jobs, InMemoryAuditStore Audit);
 
     /// <summary>A discovery service over the given postings, for a candidate whose verified skills are C#, .NET and Azure unless the test names others.</summary>
     private static async Task<Discovery> DiscoveryAsync(JobSearchPreferences preferences, IReadOnlyList<DiscoveredJobPosting> postings, JobDiscoveryDefaults? defaults = null,
-        string[]? skills = null, string currentRole = "Backend Engineer")
+        string[]? skills = null, string currentRole = "Backend Engineer", IReadOnlyList<IJobDiscoverySource>? sources = null, JobSourceMemory? memory = null, TimeProvider? clock = null)
     {
         var jobs = new InMemoryRepository<Job>(j => j.Id);
         var facts = new InMemoryRepository<CandidateFact>(f => f.Id);
@@ -723,10 +1368,10 @@ public sealed class JobDiscoveryServiceTests
         var jobService = new JobService(jobs, new InMemoryRepository<JobApplication>(a => a.Id), audit, NullLogger<JobService>.Instance);
         foreach (var skill in skills ?? ["C#", ".NET", "Azure"])
             await facts.UpsertAsync(CandidateFact.Create("SKILL", skill, skill, "seed").SetVerification(true), CancellationToken.None);
-        var service = new JobDiscoveryService([new FakeSource(postings)], new CandidateProfileService(new InMemoryCandidateProfileRepository(
+        var service = new JobDiscoveryService(sources ?? [new FakeSource(postings)], new CandidateProfileService(new InMemoryCandidateProfileRepository(
             new CandidateProfile(CandidateProfileService.LocalCandidateId, "Jordan", currentRole, null)), NullLogger<CandidateProfileService>.Instance),
             new CandidateFactService(facts, audit, NullLogger<CandidateFactService>.Instance),
-            new StubJobSearchPreferencesProvider(preferences), jobService, audit, NullLogger<JobDiscoveryService>.Instance, defaults: defaults);
+            new StubJobSearchPreferencesProvider(preferences), jobService, audit, NullLogger<JobDiscoveryService>.Instance, clock, defaults, memory);
         return new Discovery(service, jobService, jobs, auditStore);
     }
 

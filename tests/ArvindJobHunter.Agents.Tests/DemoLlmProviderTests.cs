@@ -34,6 +34,63 @@ public sealed class DemoLlmProviderTests
         Assert.Empty(Strings(doc.RootElement, "niceToHaveSkills"));
     }
 
+    // Review 3, finding 1. The offline provider found a skill wherever its letters stood ("Java" in "JavaScript",
+    // "REST" in "interest", "RAG" in "storage"), and it called the last third of what it found nice to have, by the
+    // order of its own list. The fit score rests on the required skills, so both gave scores that rested on nothing.
+    [Theory]
+    // Letters inside another word are not a skill, and "rest" is a word of the language.
+    [InlineData("We write JavaScript, leverage cloud storage and take an interest in fragile digital markets. You work with the rest of the team.", "", "")]
+    [InlineData("Java, REST APIs, Git and RAG pipelines.", "RAG, REST, Git, Java", "")]
+    [InlineData("You know sql server and rest api design.", "SQL Server", "")]
+    // The order of the list decides nothing: what the posting asks for without saying otherwise is required.
+    [InlineData("C#, .NET, Azure, Docker, Kubernetes, Kafka, Redis, Terraform and Python.", "C#, .NET, Azure, Docker, Kubernetes, Python, Terraform, Kafka, Redis", "")]
+    // Nice to have is what the posting calls so: in a sentence, in a remark in brackets, or under a heading.
+    [InlineData("You know C# and Azure. Docker, Kubernetes and Terraform are a plus.", "C#, Azure", "Docker, Kubernetes, Terraform")]
+    [InlineData("C#, .NET (Docker a plus) and Azure.", "C#, .NET, Azure", "Docker")]
+    [InlineData("Requirements\n- C# and ASP.NET Core\n- SQL Server\nNice to have\n- Docker\n- Kubernetes\nWhat we offer\n- A team that works with Kafka.", "C#, ASP.NET Core, SQL Server, Kafka", "Docker, Kubernetes")]
+    [InlineData("Must have:\nC#\nBonus points:\nTerraform\nExperience with Redis", "C#", "Terraform, Redis")]
+    // A skill the posting asks for in one place is required, whatever another place says.
+    [InlineData("Docker is a plus. You will run Docker in production.", "Docker", "")]
+    // "rag" is a word of the language as well, and is a skill in capitals only.
+    [InlineData("Experience in the rag trade is welcome. C# and REST APIs.", "C#, REST", "")]
+    // Named on its own beside "SQL Server", "SQL" is a skill of its own.
+    [InlineData("You know SQL Server. You write SQL every day.", "SQL, SQL Server", "")]
+    // A remark in brackets that names no skill belongs to its sentence: here it calls the skill a plus.
+    [InlineData("Kubernetes (a plus).", "", "Kubernetes")]
+    // What says a plus without naming a skill, in a sentence, in a list item or in a long line, is no heading:
+    // the lines after it are asked for as they say.
+    [InlineData("Bonus points if you like coffee.\nYou work with Docker and C#.", "C#, Docker", "")]
+    [InlineData("Requirements\n- Docker\n- Bonus: a good sense of humour\n- Kubernetes", "Docker, Kubernetes", "")]
+    [InlineData("Bonus points for a good sense of humour, a love of good coffee and of cake\nYou work with Docker and C#.", "C#, Docker", "")]
+    public async Task JobAnalysis_NamesTheSkillsThePostingNamesAsWholeWords_AndCallsNiceToHaveOnlyWhatThePostingCallsSo(string posting, string required, string niceToHave)
+    {
+        var response = await provider.CompleteAsync(Request("JobAnalysis", posting), CancellationToken.None);
+
+        using var doc = JsonDocument.Parse(response.Content);
+        Assert.Equal(required, string.Join(", ", Strings(doc.RootElement, "requiredSkills")));
+        Assert.Equal(niceToHave, string.Join(", ", Strings(doc.RootElement, "niceToHaveSkills")));
+    }
+
+    [Fact]
+    public async Task JobAnalysis_ReadsTheTitle_AsPartOfWhatThePostingAsksFor()
+    {
+        var response = await provider.CompleteAsync(Request("JobAnalysis", "### JOB_TITLE:\nSenior .NET Engineer\n### JOB_DESCRIPTION:\nYou build services for our customers."), CancellationToken.None);
+
+        using var doc = JsonDocument.Parse(response.Content);
+        Assert.Equal([".NET"], Strings(doc.RootElement, "requiredSkills"));
+    }
+
+    [Fact]
+    public async Task JobAnalysis_SaysSo_WhenThePostingNamesSkillsOnlyAsNiceToHave()
+    {
+        var response = await provider.CompleteAsync(Request("JobAnalysis", "Docker would be nice."), CancellationToken.None);
+
+        using var doc = JsonDocument.Parse(response.Content);
+        Assert.Empty(Strings(doc.RootElement, "requiredSkills"));
+        Assert.Equal(["Docker"], Strings(doc.RootElement, "niceToHaveSkills"));
+        Assert.Equal("The posting names skills the offline provider knows only as nice to have, and none as required.", doc.RootElement.GetProperty("summary").GetString());
+    }
+
     [Fact]
     public async Task AFitScore_IsNotGivenByTheOfflineProvider_BecauseNoneIsAskedOfAModel()
     {

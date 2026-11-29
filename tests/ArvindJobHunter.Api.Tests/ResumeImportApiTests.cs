@@ -841,10 +841,10 @@ public sealed class ResumeImportApiTests
         public List<JobDiscoveryRequest> Requests { get; } = [];
         public string Name => "Capturing";
 
-        public Task<IReadOnlyList<DiscoveredJobPosting>> SearchAsync(JobDiscoveryRequest request, CancellationToken cancellationToken)
+        public Task<JobSourceResult> SearchAsync(JobDiscoveryRequest request, CancellationToken cancellationToken)
         {
             Requests.Add(request);
-            return Task.FromResult<IReadOnlyList<DiscoveredJobPosting>>([]);
+            return Task.FromResult(JobSourceResult.Complete([]));
         }
     }
 

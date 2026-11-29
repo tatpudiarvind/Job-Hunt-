@@ -43,11 +43,14 @@ export class ApiService {
   createJob(body: { title: string; company: string; location: string | null; source: string | null; url: string | null; description: string }) { return this.post<Job>('/jobs', body); }
   previewJobImport(url: string) { return this.post<JobPostingDraft>('/jobs/import-preview', { url }); }
   skillDemand() { return this.get<SkillDemandReport>('/jobs/skill-demand'); }
-  discoverJobs(maxResults = 20) { return this.post<JobDiscoveryResult>('/jobs/discover', { maxResults }); }
+  /** `askAgain` asks every source anew, also one whose answer to the same search is a few minutes old. */
+  discoverJobs(maxResults = 20, askAgain = false) { return this.post<JobDiscoveryResult>('/jobs/discover', askAgain ? { maxResults, askAgain: true } : { maxResults }); }
   interviewPrep(jobId: string) { return this.get<InterviewPrepPlan>(`/jobs/${jobId}/interview-prep`); }
   exportData() { return firstValueFrom(this.http.get(`${environment.apiBaseUrl}/api/data/export`, { responseType: 'blob' })); }
   importData(file: File) { const form = new FormData(); form.append('file', file, file.name); return firstValueFrom(this.http.post<DataImportResult>(`${environment.apiBaseUrl}/api/data/import`, form)); }
   analyzeJob(id: string) { return this.post<JobPipelineResult>(`/jobs/${id}/analyze`); }
+  /** Works the fit score out again from the stored analysis. No model is asked. */
+  updateJobScore(id: string) { return this.post<JobPipelineResult>(`/jobs/${id}/score`); }
   prepareJob(id: string) { return this.post<JobPipelineResult>(`/jobs/${id}/prepare`); }
   recruiterEmail(id: string, recipient: string | null) { return this.post<EmailDraft>(`/jobs/${id}/recruiter-email`, { recipient }); }
   setRecruiterContact(id: string, status: string, name: string | null, email: string | null, source: string | null) {

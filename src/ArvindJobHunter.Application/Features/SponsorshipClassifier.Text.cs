@@ -64,7 +64,11 @@ public static partial class SponsorshipClassifier
             foreach (var part in Windows(place)) yield return new Segment(part.Text, CutBefore: part.CutBefore, CutAfter: part.CutAfter, CoreStart: part.CoreStart, CoreEnd: part.CoreEnd);
     }
 
-    private static bool IsValue(string text) => NegativeValue().IsMatch(text) || PositiveValue().IsMatch(text) || PossibleValue().IsMatch(text);
+    private static bool IsValue(string text)
+    {
+        var value = AnswerMark().Replace(text, "");
+        return NegativeValue().IsMatch(value) || PositiveValue().IsMatch(value) || PossibleValue().IsMatch(value) || UnknownValue().IsMatch(value);
+    }
 
     /// <summary>
     /// The sentences and list items of the lines, each with the heading that introduces it. A heading holds for the
@@ -122,10 +126,12 @@ public static partial class SponsorshipClassifier
         var kind = KindOf(last);
         if (kind == HeadingKind.Refusing) return true;
         if (line.Bullet) return false;
+        var offers = kind is HeadingKind.Offering or HeadingKind.Qualified;
         // A question that names what is offered is a heading. A sentence that does so is one for the list right after it.
-        if (last[^1] == '?') return kind == HeadingKind.Offering;
-        if (last[^1] is '.' or '!') return next.Bullet && kind == HeadingKind.Offering;
-        return next.Bullet || kind == HeadingKind.Offering;
+        if (last[^1] == '?') return offers;
+        if (last[^1] is '.' or '!') return next.Bullet && offers;
+        // "Responsibilities" stands over what the person hired does, whether or not those lines are list items.
+        return next.Bullet || offers || kind == HeadingKind.Duties;
     }
 
     private static List<Line> Lines(string text)
@@ -232,8 +238,42 @@ public static partial class SponsorshipClassifier
         return builder.ToString();
     }
 
-    /// <summary>A tag that begins a list item begins a line with a list mark, one that ends a block ends a line, and any other stands inside a line.</summary>
-    private static string WithoutTags(string text) => Tag().Replace(BlockTag().Replace(ItemTag().Replace(text, "\n• "), "\n"), " ");
+    /// <summary>
+    /// A tag that begins a list item begins a line with a list mark, one that ends a block ends a line, and any other
+    /// stands inside a line. A picture is read by the words it carries for those who cannot see it, and stands as an
+    /// object without words when it has none: in the cell beside a benefit, it may be a tick or a cross. What is
+    /// struck out is marked as a box that is not ticked.
+    /// </summary>
+    private static string WithoutTags(string text)
+    {
+        if (text.Contains('<'))
+        {
+            text = Picture().Replace(text, static picture => AltText().Match(picture.Value) is { Success: true } alt && alt.Groups["words"].Value.Trim() is { Length: > 0 } words ? $" {words} " : $" {NoWords} ");
+            text = StruckOut().Replace(text, $" {NotTicked} ");
+        }
+
+        return Tag().Replace(BlockTag().Replace(ItemTag().Replace(text, "\n• "), "\n"), " ");
+    }
+
+    // The character that stands for an object in a text, here for a picture without words.
+    private const char NoWords = '\uFFFC';
+    private const char NotTicked = '☐';
+
+    [GeneratedRegex(@"<img\b[^>]{0,2000}>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeoutMs)]
+    private static partial Regex Picture();
+
+    [GeneratedRegex(@"\balt\s*=\s*(?:""(?<words>[^""<>]{0,100})""|'(?<words>[^'<>]{0,100})')", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeoutMs)]
+    private static partial Regex AltText();
+
+    [GeneratedRegex(@"<(?:s|strike|del)\b[^>]{0,200}>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeoutMs)]
+    private static partial Regex StruckOut();
+
+    // "A: No.", "Answer - yes": what marks a line as an answer is not part of it.
+    [GeneratedRegex(@"^\W*(?:a|ans|answer)\s*[:.)-]\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeoutMs)]
+    private static partial Regex AnswerMark();
+
+    [GeneratedRegex(@"^\W*(?:q|question|faq)\s*[:.)-]\s*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeoutMs)]
+    private static partial Regex QuestionMark();
 
     [GeneratedRegex(@"<li\b[^>]{0,200}>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeoutMs)]
     private static partial Regex ItemTag();

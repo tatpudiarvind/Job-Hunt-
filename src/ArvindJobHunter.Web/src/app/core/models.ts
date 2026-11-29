@@ -77,13 +77,34 @@ export interface JobAnalysis { requiredSkills: string[]; niceToHaveSkills: strin
 export interface JobFitComponent { key: string; label: string; weight: number; points: number | null; detail: string; matched: string[]; missing: string[]; }
 /** How a fit score was worked out: every part with its weight and its points, and what the score rests on. */
 export interface JobFitBreakdown { rulesVersion: number; components: JobFitComponent[]; evaluatedWeight: number; warnings: string[]; }
-/** `fit` is absent on a match that an earlier version stored: that score came from a model, and has no breakdown. */
+/** `fit` is absent on a match that an earlier version stored: how that score was worked out is not recorded. */
 export interface JobMatch { score: number; matchedSkills: string[]; missingSkills: string[]; reason: string; matchedAt: string; fit?: JobFitBreakdown | null; }
+/**
+ * Whether a match has a score to show. A fit of which nothing could be evaluated has none: its number is 0, and
+ * "0%" would say that the job fits badly.
+ */
+export function hasScore(match: JobMatch | null | undefined): match is JobMatch {
+  return !!match && !(match.fit && match.fit.evaluatedWeight === 0);
+}
 export interface Job {
   id: string; title: string; company: string; location: string; source: string; url: string | null; description: string;
   status: 'DISCOVERED' | 'ANALYZED' | 'QUALIFIED' | 'DISMISSED'; createdAt: string; updatedAt: string;
   analysis: JobAnalysis | null; match: JobMatch | null;
   sponsorship?: SponsorshipEvidence | null; recruiter?: RecruiterContact | null; countryCode?: string | null;
+  /**
+   * Where the posting stands at its source, for a job that a search found: the name it has there, when the source
+   * says it was published, when a search last found it listed, and when a search last read all of the board it
+   * stands on. A job that was added by hand has none of these.
+   */
+  externalId?: string | null; postedAt?: string | null; lastSeenAt?: string | null; lastCheckedAt?: string | null;
+}
+
+/**
+ * Whether the posting was gone from its source when the source was last read in full: a search listed it there
+ * before, and a later search that read all of that board did not. The job is marked, not hidden.
+ */
+export function noLongerListed(job: Job): boolean {
+  return !!job.lastSeenAt && !!job.lastCheckedAt && new Date(job.lastCheckedAt).getTime() > new Date(job.lastSeenAt).getTime();
 }
 
 export interface CountryProfile {
@@ -174,8 +195,27 @@ export interface BorderlinePosting {
   skillCoveragePercent: number | null;
 }
 
+/** How a source answered: in full, in part, not at all, or it was not asked. */
+export type JobSourceState = 'OK' | 'PARTIAL' | 'FAILED' | 'DISABLED';
+
+/** What one source gave to a discovery run, and how complete that is. */
+export interface JobSourceStatus {
+  source: string; status: JobSourceState;
+  /** The boards, accounts or pages that were asked, and how many of them answered. */
+  asked: number; answered: number;
+  /** The postings the source listed, and how many of them were kept: those close to a role, or that name a verified skill. */
+  postingsRead: number; postingsKept: number;
+  /** What went wrong, the first ones of `problemCount`. A source that was not asked says why here. */
+  problems: string[]; problemCount: number;
+  elapsedMilliseconds: number;
+  /** When the source was asked. Before this run when the answer to the same search was used again. */
+  readAt: string | null; fromMemory: boolean;
+}
+
 export interface JobDiscoveryResult {
+  /** `sources` names the sources that gave postings; `sourceStatuses` says how every source answered. */
   jobs: Job[]; imported: number; updated: number; skipped: number; sources: string[]; notes: string[];
+  sourceStatuses: JobSourceStatus[];
   /** The sponsorship setting the run used. */
   sponsorshipMode: SponsorshipMode;
   /** The share of a posting's skills that had to be verified skills in this run. */
@@ -237,6 +277,9 @@ export interface JobSearchPreferences {
   locationKeywords: string[];
   /** The countries the app can tell from a location, for the form to offer. */
   knownCountries: string[];
+  /** The job sources of the app, in the order they are asked, and those of them the user switched off. */
+  knownSources: string[];
+  disabledSources: string[];
   defaults: JobSearchDefaults;
   effective: EffectiveJobSearchPreferences;
 }
@@ -260,6 +303,8 @@ export interface JobSearchPreferencesUpdate {
   /** Left out until the user has ticked or cleared the box, or had decided it before. */
   includeRemoteWithoutArea?: boolean;
   locationKeywords: string[];
+  /** The sources that are not to be asked. Left out when the app named no source to choose from. */
+  disabledSources?: string[];
   linkedInProfileUrl: string | null; salaryExpectation: string | null; workAuthorization: string | null;
 }
 export interface GoogleOAuthSettings { clientId: string; redirectUri: string; clientSecretConfigured: boolean; configured: boolean; }

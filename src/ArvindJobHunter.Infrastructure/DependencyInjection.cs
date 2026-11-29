@@ -22,7 +22,8 @@ public static class DependencyInjection
         RuntimeSettings defaultSettings,
         string appSettingsPath,
         GoogleOAuthConfiguration googleOptions,
-        WorkerOptions? workerOptions = null)
+        WorkerOptions? workerOptions = null,
+        JobSourceOptions? jobSources = null)
     {
         services.AddSingleton<IJsonStore<List<AuditEvent>>>(sp => new JsonFileStore<List<AuditEvent>>(dataDirectory, "audit.json", null, StoreLogger(sp)));
         services.AddSingleton<IAuditStore, JsonAuditStore>();
@@ -73,11 +74,17 @@ public static class DependencyInjection
                 AutomaticDecompression = System.Net.DecompressionMethods.All,
                 ConnectCallback = HttpJobPostingFetcher.ConnectToPublicAddressAsync
             });
-        services.AddHttpClient<GreenhouseJobDiscoverySource>(http => http.Timeout = TimeSpan.FromSeconds(20));
-        services.AddHttpClient<LeverJobDiscoverySource>(http => http.Timeout = TimeSpan.FromSeconds(20));
+        // Which boards the job sources ask is configuration. Without it they ask none, and say so.
+        var sourceOptions = (jobSources ?? new JobSourceOptions()).Normalized();
+        services.AddSingleton(sourceOptions);
+        // A source follows a redirect itself, and only on the host it asked (JobSourceHttp). The time limit of the
+        // client ends when the headers have arrived; the source keeps its own for the whole answer.
+        static SocketsHttpHandler SourceHandler() => new() { AllowAutoRedirect = false, AutomaticDecompression = System.Net.DecompressionMethods.All };
+        services.AddHttpClient<GreenhouseJobDiscoverySource>(http => http.Timeout = sourceOptions.RequestTimeout).ConfigurePrimaryHttpMessageHandler(SourceHandler);
+        services.AddHttpClient<LeverJobDiscoverySource>(http => http.Timeout = sourceOptions.RequestTimeout).ConfigurePrimaryHttpMessageHandler(SourceHandler);
         services.AddSingleton<IJobDiscoverySource>(sp => sp.GetRequiredService<GreenhouseJobDiscoverySource>());
         services.AddSingleton<IJobDiscoverySource>(sp => sp.GetRequiredService<LeverJobDiscoverySource>());
-        services.AddHttpClient<ArbeitnowJobDiscoverySource>(http => http.Timeout = TimeSpan.FromSeconds(20));
+        services.AddHttpClient<ArbeitnowJobDiscoverySource>(http => http.Timeout = sourceOptions.RequestTimeout).ConfigurePrimaryHttpMessageHandler(SourceHandler);
         services.AddSingleton<IJobDiscoverySource>(sp => sp.GetRequiredService<ArbeitnowJobDiscoverySource>());
         services.AddSingleton(workerOptions);
         services.AddSingleton<OpenXmlResumeDocumentService>();

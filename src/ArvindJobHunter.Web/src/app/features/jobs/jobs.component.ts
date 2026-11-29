@@ -7,7 +7,8 @@ import { SelectModule } from 'primeng/select';
 import { AccordionModule } from 'primeng/accordion';
 import { PaginatorModule, PaginatorState } from 'primeng/paginator';
 import { ApiService } from '../../core/api.service';
-import { BorderlinePosting, Job, JobMatch, SkillDemandReport, SponsorshipMode, SponsorshipStatus } from '../../core/models';
+import { HttpErrorResponse } from '@angular/common/http';
+import { BorderlinePosting, hasScore, Job, JobMatch, JobSourceStatus, noLongerListed, SkillDemandReport, SponsorshipMode, SponsorshipStatus } from '../../core/models';
 import { describePrepared } from './prepared-result';
 import { SPONSORSHIP_CAVEAT, SPONSORSHIP_MODES, SPONSORSHIP_STATUSES, SponsorshipDisplay, describeSponsorshipMode, passesSponsorshipSetting, sponsorshipDisplay, sponsorshipOf } from './sponsorship';
 import { describeError } from '../../core/auth.interceptor';
@@ -42,10 +43,40 @@ const FIT_REASON_PARTS = ['ROLE', 'LOCATION', 'SPONSORSHIP'];
       </app-page-header>
 
       @if (busy()) { <p-progressbar mode="indeterminate" styleClass="busy-bar" /> }
-      @if (error()) { <div class="alert error"><span class="material-symbols-rounded">error</span><span>{{ error() }}</span></div> }
+      @if (error()) {
+        <div class="alert error"><span class="material-symbols-rounded">error</span><span class="grow">{{ error() }}</span>
+          @if (existingJobId(); as id) { <a pButton text [routerLink]="['/jobs', id]" data-testid="open-existing">Open it</a> }
+        </div>
+      }
       @if (discoverySummary()) { <div class="alert info"><span class="material-symbols-rounded">info</span><span>{{ discoverySummary() }}</span></div> }
       @if (discoveryNotes().length) {
         <div class="alert warn"><span class="material-symbols-rounded">policy</span><div>@for (note of discoveryNotes(); track note) { <div>{{ note }}</div> }</div></div>
+      }
+      <!-- How each source answered in the last discovery: a result is only as complete as the sources it rests on. -->
+      @if (sourceStatuses().length) {
+        <section class="card" data-testid="sources">
+          <div class="card-title sources-title"><span class="material-symbols-rounded" aria-hidden="true">hub</span>Sources of this search<span class="grow"></span>
+            <button pButton outlined size="small" type="button" data-testid="ask-again" [disabled]="busy()" (click)="discover(true)"><span class="material-symbols-rounded" aria-hidden="true">refresh</span>Ask the sources again</button>
+          </div>
+          <p class="muted small">Of the postings a source lists, those are kept whose title is close to one of your roles or that name one of your verified skills. Your countries, the sponsorship setting and the minimum skill match are applied after that.</p>
+          <ul class="sources">
+            @for (s of sourceStatuses(); track s.source) {
+              <li data-testid="source">
+                <div class="about">
+                  <b>{{ s.source }}</b>
+                  <span class="muted small" data-testid="source-numbers">{{ sourceNumbers(s) }}@if (s.fromMemory && s.readAt) { Not asked again: this is its answer from {{ s.readAt | date:'shortTime' }}.}</span>
+                  @if (s.problems.length) {
+                    <ul class="problems small" data-testid="source-problems">
+                      @for (problem of s.problems; track $index) { <li>{{ problem }}</li> }
+                      @if (s.problemCount > s.problems.length) { <li>and {{ s.problemCount - s.problems.length }} more</li> }
+                    </ul>
+                  }
+                </div>
+                <span class="chip {{ sourceDisplay(s).tone }}" data-testid="source-status">{{ sourceDisplay(s).label }}</span>
+              </li>
+            }
+          </ul>
+        </section>
       }
       <!-- Postings the last discovery found and did not import, because too few of the skills they name are verified skills. Shown, not stored. -->
       @if (borderline().length) {
@@ -176,14 +207,15 @@ const FIT_REASON_PARTS = ['ROLE', 'LOCATION', 'SPONSORSHIP'];
 		<div class="list">
 		  @for (j of paged(); track j.id) {
 			<article class="list-card job" [class.dismissed]="j.status === 'DISMISSED'">
-			  <div class="ring" [class.mid]="(j.match?.score ?? 0) >= 40 && (j.match?.score ?? 0) < 70" [class.low]="j.match && j.match.score < 40" [class.none]="!j.match" [style.--value]="j.match?.score ?? 0" [pTooltip]="scoreTip(j)">
-				<span>{{ j.match ? j.match.score + '%' : '—' }}</span>
+			  <div class="ring" [class.mid]="scoreOf(j) >= 40 && scoreOf(j) < 70" [class.low]="scoreOf(j) >= 0 && scoreOf(j) < 40" [class.none]="scoreOf(j) < 0" [style.--value]="scoreOf(j) < 0 ? 0 : scoreOf(j)" [pTooltip]="scoreTip(j)">
+				<span>{{ scoreOf(j) < 0 ? noScore : scoreOf(j) + '%' }}</span>
 			  </div>
 			  <div class="body">
 				<div class="head">
 				  <a class="title ellipsis" [routerLink]="['/jobs', j.id]" [title]="j.title">{{ j.title }}</a>
 				  <app-status-chip [status]="j.status" />
 				  <span [class]="'chip ' + sponsorship(j).chip" data-testid="sponsorship-badge" [pTooltip]="sponsorshipTip(j)" tooltipPosition="bottom"><span class="material-symbols-rounded" aria-hidden="true">{{ sponsorship(j).icon }}</span>{{ sponsorship(j).label }}@if (j.sponsorship?.correction) { <span> · set by you</span> }</span>
+				  @if (gone(j)) { <span class="chip warn" data-testid="no-longer-listed" [pTooltip]="'When ' + j.source + ' was last read, on ' + (j.lastCheckedAt | date:'mediumDate') + ', it no longer listed this posting. The role may be filled or the posting withdrawn.'" tooltipPosition="bottom"><span class="material-symbols-rounded" aria-hidden="true">event_busy</span>No longer listed</span> }
 				</div>
 				<div class="meta">
 				  <span><span class="material-symbols-rounded">apartment</span>{{ j.company }}</span>
@@ -234,6 +266,11 @@ const FIT_REASON_PARTS = ['ROLE', 'LOCATION', 'SPONSORSHIP'];
     .toolbar .sort { width: 13rem; }
     .toolbar .sponsorship { width: 17rem; }
     .caveat { margin: -.5rem 0 1rem; }
+    .sources-title { flex-wrap: wrap; margin-bottom: .5rem; }
+    .sources { list-style: none; margin: .75rem 0 0; padding: 0; display: grid; }
+    .sources > li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: .35rem .75rem; padding: .6rem 0; border-top: 1px solid var(--ajh-border); }
+    .sources .about { display: grid; gap: .15rem; flex: 1 1 16rem; min-width: 0; }
+    .sources .problems { margin: .2rem 0 0; padding-left: 1.1rem; color: var(--ajh-text); overflow-wrap: anywhere; }
     .borderline { list-style: none; margin: .75rem 0 0; padding: 0; display: grid; }
     .borderline li { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .75rem; padding: .6rem 0; border-top: 1px solid var(--ajh-border); }
     .borderline .about { display: grid; gap: .15rem; flex: 1 1 16rem; min-width: 0; }
@@ -269,6 +306,13 @@ export class JobsComponent {
   readonly borderline = signal<BorderlinePosting[]>([]);
   private readonly belowSkillThreshold = signal(0);
   private readonly discoveryMinimum = signal(0);
+  /** How each source answered in the last discovery. */
+  readonly sourceStatuses = signal<JobSourceStatus[]>([]);
+  /** The job that a posting the user tried to add is already, so that the error can lead to it. */
+  readonly existingJobId = signal<string | null>(null);
+
+  /** Whether the posting was gone from its source when the source was last read in full. */
+  gone(job: Job): boolean { return noLongerListed(job); }
   readonly demand = signal<SkillDemandReport | null>(null);
   readonly formOpen = signal(false);
   readonly query = signal('');
@@ -300,10 +344,16 @@ export class JobsComponent {
     return (match.fit?.components ?? []).filter(part => FIT_REASON_PARTS.includes(part.key) && part.points !== null).map(part => part.detail);
   }
 
+  /** What stands in place of a score that is not there. */
+  readonly noScore = '\u2014';
+
+  /** The score of a job, or -1 when it has none: it was not analysed, or nothing of it could be evaluated. */
+  scoreOf(job: Job): number { return hasScore(job.match) ? job.match.score : -1; }
+
   scoreTip(job: Job): string {
     if (!job.match) return 'Not analyzed yet';
     const fit = job.match.fit;
-    if (!fit) return 'Score given by an AI model in an earlier version. Analyse the job again to see what a score rests on.';
+    if (!fit) return 'Score from an earlier version of the app. How it was worked out is not recorded; the job page can work it out again by fixed rules.';
     return fit.evaluatedWeight > 0 ? `Fit score, worked out by fixed rules from ${fit.evaluatedWeight} of 100 points. The job page shows how.` : 'Nothing could be evaluated, so there is no score.';
   }
 
@@ -319,7 +369,7 @@ export class JobsComponent {
     const s = this.sort();
     const newest = (a: Job, b: Job) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     return this.matching().filter(j => this.passesSponsorshipFilter(j))
-      .sort((a, b) => s === 'SCORE' ? ((b.match?.score ?? -1) - (a.match?.score ?? -1)) || newest(a, b) : newest(a, b));
+      .sort((a, b) => s === 'SCORE' ? (this.scoreOf(b) - this.scoreOf(a)) || newest(a, b) : newest(a, b));
   });
   /** How many jobs the saved setting keeps out of the view. Shown, so that no job is missing without a word. */
   readonly hiddenBySetting = computed(() => this.sponsorshipFilter() === 'SETTING' ? this.matching().length - this.visible().length : 0);
@@ -378,15 +428,36 @@ export class JobsComponent {
 
   reset(): void { this.form = { title: '', company: '', location: '', source: 'Manual', url: '', description: '' }; this.warnings.set([]); this.importUrl = ''; }
 
-  discover(): Promise<void> {
+  /** The label and the colour of a source's status. One that was not asked says why, or was switched off by the user. */
+  sourceDisplay(status: JobSourceStatus): { label: string; tone: string } {
+    switch (status.status) {
+      case 'OK': return { label: 'Read', tone: 'success' };
+      case 'PARTIAL': return { label: 'Read in part', tone: 'warn' };
+      case 'FAILED': return { label: 'Not read', tone: 'danger' };
+      default: return { label: status.problemCount > 0 ? 'Not asked' : 'Switched off', tone: '' };
+    }
+  }
+
+  /** What a source was asked and what it gave, in a sentence. */
+  sourceNumbers(status: JobSourceStatus): string {
+    if (status.status === 'DISABLED') return status.problemCount > 0 ? 'It was not asked.' : 'Switched off in Settings, so it was not asked.';
+    const answered = `${status.answered} of ${status.asked} request(s) answered.`;
+    return status.status === 'FAILED' ? answered : `${answered} ${status.postingsRead} posting(s) listed, ${status.postingsKept} kept.`;
+  }
+
+  /** `askAgain` asks every source anew, also one whose answer to the same search is a few minutes old. */
+  discover(askAgain = false): Promise<void> {
     return this.run(async () => {
-      const result = await this.api.discoverJobs(20);
+      const result = askAgain ? await this.api.discoverJobs(20, true) : await this.api.discoverJobs(20);
       this.discoveryNotes.set(result.notes);
+      this.sourceStatuses.set(result.sourceStatuses ?? []);
       this.borderline.set(result.borderline ?? []);
       this.belowSkillThreshold.set(result.belowSkillThreshold ?? 0);
       this.discoveryMinimum.set(result.minimumSkillCoveragePercent);
       // The numbers are the run's own: the minimum skill match is the user's setting, not a fixed 60%.
-      this.discoverySummary.set(`Found ${result.jobs.length} posting(s) in scope with at least ${result.minimumSkillCoveragePercent}% of their skills among your verified skills, from ${result.sources.join(', ')}. Sponsorship setting: ${this.modeLabel(result.sponsorshipMode ?? this.sponsorshipMode()).toLowerCase()}. Imported ${result.imported}, updated ${result.updated}, skipped ${result.skipped}.`);
+      // Named are the sources that gave postings. When none did, the notes say why, and no source is named here.
+      const from = result.sources.length ? `, from ${result.sources.join(', ')}` : '';
+      this.discoverySummary.set(`Found ${result.jobs.length} posting(s) in scope with at least ${result.minimumSkillCoveragePercent}% of their skills among your verified skills${from}. Sponsorship setting: ${this.modeLabel(result.sponsorshipMode ?? this.sponsorshipMode()).toLowerCase()}. Imported ${result.imported}, updated ${result.updated}, skipped ${result.skipped}.`);
       this.notify.success(result.imported > 0 ? `Imported ${result.imported} role(s).` : 'Discovery finished.');
     });
   }
@@ -462,7 +533,14 @@ export class JobsComponent {
 
   create(): Promise<void> {
     return this.run(async () => {
-      const job = await this.api.createJob({ title: this.form.title, company: this.form.company, location: this.form.location || null, source: this.form.source || null, url: this.form.url || null, description: this.form.description });
+      let job: Job;
+      try {
+        job = await this.api.createJob({ title: this.form.title, company: this.form.company, location: this.form.location || null, source: this.form.source || null, url: this.form.url || null, description: this.form.description });
+      } catch (e) {
+        // A posting is one job: the API names the one that has this address already.
+        if (e instanceof HttpErrorResponse && e.status === 409 && typeof e.error?.existingJobId === 'string') this.existingJobId.set(e.error.existingJobId);
+        throw e;
+      }
       this.reset(); this.formOpen.set(false);
       // A job that was just added must not seem to have vanished: when the sponsorship filter keeps it out of the view, say so.
       this.notify.success(this.passesSponsorshipFilter(job)
@@ -499,7 +577,7 @@ export class JobsComponent {
   }
 
   private async run(action: () => Promise<void>, reload = true): Promise<void> {
-    this.busy.set(true); this.error.set('');
+    this.busy.set(true); this.error.set(''); this.existingJobId.set(null);
     try { await action(); if (reload) await this.load(); } catch (e) { this.error.set(describeError(e)); } finally { this.busy.set(false); }
   }
 }

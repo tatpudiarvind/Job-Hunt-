@@ -63,7 +63,7 @@ describe('JobDetailComponent', () => {
     api = {
       settings: vi.fn(), job: vi.fn().mockResolvedValue(job), applications: vi.fn().mockResolvedValue([application]), resumes: vi.fn().mockResolvedValue([]),
       emails: vi.fn().mockResolvedValue([]), countryProfile: vi.fn().mockResolvedValue(country), facts: vi.fn().mockResolvedValue([]),
-      analyzeJob: vi.fn(), prepareJob: vi.fn(), recruiterEmail: vi.fn(), setJobSponsorship: vi.fn()
+      analyzeJob: vi.fn(), updateJobScore: vi.fn(), prepareJob: vi.fn(), recruiterEmail: vi.fn(), setJobSponsorship: vi.fn()
     };
     notify = { success: vi.fn(), info: vi.fn(), error: vi.fn() };
     TestBed.configureTestingModule({
@@ -147,6 +147,7 @@ describe('JobDetailComponent', () => {
   });
 
   describe('fit score', () => {
+    // The details are sentences as the API writes them (JobFitScoring), so that the page is tested with what it is given.
     const fit: JobFitBreakdown = {
       rulesVersion: 1, evaluatedWeight: 85,
       warnings: ['You have saved no role of your own. The title was compared with the starting values from the configuration.'],
@@ -154,7 +155,7 @@ describe('JobDetailComponent', () => {
         { key: 'REQUIRED_SKILLS', label: 'Required skills', weight: 45, points: 23, detail: '1 of 2 are covered by your verified skills.', matched: ['C#'], missing: ['Kafka'] },
         { key: 'PREFERRED_SKILLS', label: 'Preferred skills', weight: 10, points: null, detail: 'The analysis lists no preferred skill.', matched: [], missing: [] },
         { key: 'ROLE', label: 'Role', weight: 15, points: 15, detail: 'The title matches "Backend Engineer".', matched: ['Backend Engineer'], missing: [] },
-        { key: 'LOCATION', label: 'Location', weight: 10, points: 0, detail: 'Canada is not one of your target countries.', matched: [], missing: [] },
+        { key: 'LOCATION', label: 'Location', weight: 10, points: 0, detail: 'The role is somewhere else: Toronto, Canada. That is none of the places you look in.', matched: [], missing: [] },
         { key: 'WORK_MODE', label: 'Work mode', weight: 5, points: null, detail: 'The posting mentions no work mode.', matched: [], missing: [] },
         { key: 'SPONSORSHIP', label: 'Visa sponsorship', weight: 10, points: 5, detail: 'The posting says visa sponsorship is possible or considered.', matched: [], missing: [] },
         { key: 'FRESHNESS', label: 'Freshness', weight: 5, points: 3, detail: 'Posted 20 days ago.', matched: [], missing: [] }
@@ -204,20 +205,63 @@ describe('JobDetailComponent', () => {
       expect(page.querySelector('[data-testid="fit-legacy"]')).toBeNull();
     });
 
-    it('says that there is no score when nothing could be evaluated', async () => {
+    it('says that there is no score when nothing could be evaluated, and shows none in place of 0%', async () => {
       await openWith({ ...job.match!, score: 0, fit: { ...fit, evaluatedWeight: 0, components: fit.components.map(part => ({ ...part, points: null })) } });
 
       expect(words(page.querySelector('[data-testid="fit-sum"]'))).toContain('Nothing could be evaluated, so there is no score.');
       expect(words(page.querySelector('[data-testid="fit-sum"]'))).not.toContain('is the share of the points');
+      // Review 3: the card at the top said "0%", which reads as a job that fits badly.
+      const card = page.querySelector('[data-testid="score-card"]')!;
+      expect(card.querySelector('b')!.textContent).toBe('\u2014');
+      expect(card.querySelector('span')!.textContent).toBe('no score');
+      expect(card.textContent).not.toContain('%');
     });
 
-    it('says of a score from an earlier version that a model gave it, and shows no breakdown for it', async () => {
+    it('shows a score of 0 as 0% when something was evaluated and earned nothing', async () => {
+      await openWith({ ...job.match!, score: 0, fit: { ...fit, evaluatedWeight: 10, components: fit.components.map(part => ({ ...part, points: part.key === 'LOCATION' ? 0 : null })) } });
+
+      expect(words(page.querySelector('[data-testid="score-card"] b'))).toBe('0%');
+      expect(words(page.querySelector('[data-testid="score-card"] span'))).toBe('fit');
+    });
+
+    it('says of a score from an earlier version that how it was worked out is not recorded, and shows no breakdown for it', async () => {
       await openWith(job.match);
 
       expect(page.querySelector('[data-testid="fit-breakdown"]')).toBeNull();
       expect(page.querySelector('[data-testid="fit-rules"]')).toBeNull();
-      expect(words(page.querySelector('[data-testid="fit-legacy"]'))).toContain('This score was given by an AI model in an earlier version of the app');
-      expect(words(page.querySelector('[data-testid="fit-legacy"]'))).toContain('Analyse the job again to have the score worked out by fixed rules');
+      // Review 3: the page said that an AI model gave the score, which it does not know.
+      expect(words(page.querySelector('[data-testid="fit-legacy"]'))).toContain('This score comes from an earlier version of the app');
+      expect(words(page.querySelector('[data-testid="fit-legacy"]'))).toContain('How it was worked out is not recorded, so it has no breakdown.');
+      expect(page.textContent).not.toContain('given by an AI model');
+      // The score card still shows it.
+      expect(words(page.querySelector('[data-testid="score-card"] b'))).toBe('100%');
+    });
+
+    it('works the score out again from the stored analysis when asked, and shows the job as it is then', async () => {
+      await openWith({ ...job.match!, score: 54, fit });
+      const updated = { ...job, match: { ...job.match!, score: 89, fit: { ...fit, evaluatedWeight: 90 } } };
+      api['updateJobScore'].mockImplementation(async () => { api['job'].mockResolvedValue(updated); return { job: updated }; });
+
+      page.querySelector<HTMLButtonElement>('[data-testid="update-score"]')!.click();
+      await settle();
+
+      expect(api['updateJobScore']).toHaveBeenCalledWith('job-1');
+      expect(api['analyzeJob']).not.toHaveBeenCalled();
+      expect(words(page.querySelector('[data-testid="score-card"] b'))).toBe('89%');
+      expect(notify.success).toHaveBeenCalledWith('The score was worked out again.');
+      // The words beside the button say what it is for and that nothing is sent.
+      expect(words(page.querySelector('.update-score'))).toContain('Nothing is sent to an AI provider.');
+    });
+
+    it('offers to work out a score from an earlier version again, and not for a job without an analysis', async () => {
+      await openWith(job.match);
+      expect(page.querySelector<HTMLButtonElement>('[data-testid="update-score"]')!.disabled).toBe(false);
+
+      api['job'].mockResolvedValue({ ...job, analysis: null });
+      await fixture.componentInstance.load();
+      fixture.detectChanges();
+
+      expect(page.querySelector<HTMLButtonElement>('[data-testid="update-score"]')!.disabled).toBe(true);
     });
   });
 
@@ -292,9 +336,23 @@ describe('JobDetailComponent', () => {
       await component.saveSponsorship();
 
       expect(api['setJobSponsorship']).toHaveBeenCalledWith('job-1', 'EXPLICITLY_AVAILABLE', 'The recruiter confirmed it by email.');
-      expect(notify.success).toHaveBeenCalledWith('Your status is saved. It stays when the posting is read again.');
+      // Review 3: the fit score counts the status as it was when the score was worked out, and the page did not say so.
+      expect(notify.success).toHaveBeenCalledWith('Your status is saved. It stays when the posting is read again. The fit score was worked out before this change: choose \u201cUpdate score\u201d to have it count.');
       expect(component.sponsorshipChoice).toBeNull();
       expect(component.sponsorshipNote).toBe('');
+    });
+
+    it('says nothing about the fit score of a job that has none', async () => {
+      const unscored = { ...job, match: null, sponsorship: evidence('NOT_MENTIONED') };
+      api['job'].mockResolvedValue(unscored);
+      api['setJobSponsorship'].mockResolvedValue(unscored);
+      await open(demo);
+      const component = fixture.componentInstance;
+
+      component.sponsorshipChoice = 'EXPLICITLY_AVAILABLE';
+      await component.saveSponsorship();
+
+      expect(notify.success).toHaveBeenCalledWith('Your status is saved. It stays when the posting is read again.');
     });
 
     it('does nothing when no status is chosen', async () => {
@@ -321,7 +379,44 @@ describe('JobDetailComponent', () => {
       await settle();
 
       expect(api['setJobSponsorship']).toHaveBeenCalledWith('job-1', null, null);
-      expect(notify.info).toHaveBeenCalledWith('The status is read from the posting again.');
+      expect(notify.info).toHaveBeenCalledWith('The status is read from the posting again. The fit score was worked out before this change: choose \u201cUpdate score\u201d to have it count.');
+    });
+  });
+
+  // Phase 2, step 2.6: a job that a search found knows when its posting was published and whether its source still lists it.
+  describe('the posting at its source', () => {
+    const words = (testId: string) => page.querySelector(`[data-testid="${testId}"]`)?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
+    const found = (more: Partial<Job>): Job => ({ ...job, source: 'Greenhouse', externalId: 'contoso/4001', postedAt: '2026-11-02T09:00:00Z', lastSeenAt: '2026-11-20T09:00:00Z', lastCheckedAt: '2026-11-20T09:00:00Z', ...more });
+
+    it('says when the posting was published and when its source last listed it', async () => {
+      api['job'].mockResolvedValue(found({}));
+      await open(demo);
+
+      expect(words('listing')).toBe('Posted Nov 2, 2026. Last listed at Greenhouse on Nov 20, 2026.');
+      expect(page.querySelector('[data-testid="no-longer-listed"]')).toBeNull();
+    });
+
+    it('says when its source last listed the posting even when the source gives no date for it', async () => {
+      api['job'].mockResolvedValue(found({ postedAt: undefined }));
+      await open(demo);
+
+      expect(words('listing')).toBe('Last listed at Greenhouse on Nov 20, 2026.');
+    });
+
+    it('marks a job whose source no longer listed its posting when the source was last read, and keeps the job', async () => {
+      api['job'].mockResolvedValue(found({ lastCheckedAt: '2026-11-26T09:00:00Z' }));
+      await open(demo);
+
+      expect(words('no-longer-listed')).toContain('When Greenhouse was last read, on Nov 26, 2026, it no longer listed this posting. The role may be filled or the posting withdrawn. The job stays here; the posting is the place to check.');
+      // Nothing is taken away: the actions are still there.
+      expect(button('Prepare application')).toBeTruthy();
+    });
+
+    it('says nothing of a source for a job that was added by hand', async () => {
+      await open(demo);
+
+      expect(page.querySelector('[data-testid="listing"]')).toBeNull();
+      expect(page.querySelector('[data-testid="no-longer-listed"]')).toBeNull();
     });
   });
 });

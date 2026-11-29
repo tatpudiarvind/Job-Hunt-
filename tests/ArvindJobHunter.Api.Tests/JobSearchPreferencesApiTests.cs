@@ -119,8 +119,8 @@ public sealed class JobSearchPreferencesApiTests
         // The starting values are configuration. They are not copied into the user's file.
         Assert.DoesNotContain("Applied AI Engineer", file);
         var entry = Assert.Single(await ListAsync(client, "/api/audit-logs"), e => e.GetProperty("action").GetString() == "JOB_SEARCH_PREFERENCES_UPDATED");
-        // Step 2.4 added MinimumFit.
-        Assert.Equal("Countries=2; Priority=1; Roles=2; Aliases=2; WorkModes=Remote+Hybrid; Sponsorship=STRICT; MinimumSkillMatch=45%; MinimumFit=75; LinkedIn=missing; Places=0; RemoteWithoutArea=(not decided)", entry.GetProperty("details").GetString());
+        // Step 2.4 added MinimumFit. Step 2.5 added SourcesOff: the sources the user switched off.
+        Assert.Equal("Countries=2; Priority=1; Roles=2; Aliases=2; WorkModes=Remote+Hybrid; Sponsorship=STRICT; MinimumSkillMatch=45%; MinimumFit=75; LinkedIn=missing; Places=0; RemoteWithoutArea=(not decided); SourcesOff=(none)", entry.GetProperty("details").GetString());
     }
 
     [Fact]
@@ -465,6 +465,6 @@ public sealed class JobSearchPreferencesApiTests
     private sealed class FakeSource(IReadOnlyList<DiscoveredJobPosting> jobs) : IJobDiscoverySource
     {
         public string Name => "Fake";
-        public Task<IReadOnlyList<DiscoveredJobPosting>> SearchAsync(JobDiscoveryRequest request, CancellationToken cancellationToken) => Task.FromResult(jobs);
+        public Task<JobSourceResult> SearchAsync(JobDiscoveryRequest request, CancellationToken cancellationToken) => Task.FromResult(JobSourceResult.Complete(jobs));
     }
 }

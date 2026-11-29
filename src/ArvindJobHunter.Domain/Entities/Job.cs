@@ -15,15 +15,27 @@ public sealed record Job(
     JobMatch? Match = null,
     SponsorshipEvidence? Sponsorship = null,
     RecruiterContact? Recruiter = null,
-    string? CountryCode = null)
+    string? CountryCode = null,
+    // Where the posting stands at its source, for a job that a search found: the name it has there, when the source
+    // says it was published, when a search last found it listed, and when a search last read all of the board it
+    // stands on. A job that was added by hand has none of these. When a job was first seen is CreatedAt.
+    string? ExternalId = null,
+    DateTimeOffset? PostedAt = null,
+    DateTimeOffset? LastSeenAt = null,
+    DateTimeOffset? LastCheckedAt = null)
 {
+    public const string InvalidUrlMessage = "The address of a posting is a whole web address that begins with http:// or https://. Leave it empty when there is none.";
+
     public static Job Create(string title, string company, string location, string source, string? url, string description)
     {
         if (string.IsNullOrWhiteSpace(title)) throw new ArgumentException("Job title is required.", nameof(title));
         if (string.IsNullOrWhiteSpace(company)) throw new ArgumentException("Company is required.", nameof(company));
         if (string.IsNullOrWhiteSpace(description)) throw new ArgumentException("Description is required.", nameof(description));
+        // The address is shown as a link, so nothing but a web address is stored as one. None at all is allowed.
+        var address = string.IsNullOrWhiteSpace(url) ? null : url.Trim();
+        if (address is not null && !JobUrl.IsWebAddress(address)) throw new ArgumentException(InvalidUrlMessage, nameof(url));
         var now = DateTimeOffset.UtcNow;
-        return new Job(Guid.NewGuid(), title.Trim(), company.Trim(), location.Trim(), string.IsNullOrWhiteSpace(source) ? "MANUAL" : source.Trim(), url, description.Trim(), JobStatus.DISCOVERED, now, now,
+        return new Job(Guid.NewGuid(), title.Trim(), company.Trim(), location.Trim(), string.IsNullOrWhiteSpace(source) ? "MANUAL" : source.Trim(), address, description.Trim(), JobStatus.DISCOVERED, now, now,
             CountryCode: CountryProfiles.Detect(location));
     }
 
@@ -54,6 +66,33 @@ public sealed record Job(
         };
 
     public Job Dismiss() => this with { Status = JobStatus.DISMISSED, UpdatedAt = DateTimeOffset.UtcNow };
+
+    /// <summary>
+    /// Whether the posting was gone from its source when the source was last read: a search listed it there before,
+    /// and a later search that read all of that board did not. That is all it says. The role may be filled or the
+    /// posting withdrawn; the job is marked, not hidden, and the posting is the place to check. Not known for a job
+    /// that was added by hand, or whose board has not been read in full since the posting was last listed. A method,
+    /// so that it is not written to the data file.
+    /// </summary>
+    public bool NoLongerListed() => LastSeenAt is { } seen && LastCheckedAt is { } read && read > seen;
+
+    /// <summary>
+    /// Records what a search found out about the posting at its source: that it is listed (<paramref name="seenAt"/>),
+    /// that all of its board was read (<paramref name="checkedAt"/>), the name it has there and when it was
+    /// published. A time never goes back, and what is known is not replaced by nothing. This is no change of the job
+    /// itself: UpdatedAt stays. Returns the same job when nothing new was found out.
+    /// </summary>
+    public Job Sighted(DateTimeOffset? seenAt, DateTimeOffset? checkedAt, string? externalId = null, DateTimeOffset? postedAt = null)
+    {
+        static DateTimeOffset? Later(DateTimeOffset? known, DateTimeOffset? found) => found is { } time && (known is null || time > known) ? time : known;
+        var seen = Later(LastSeenAt, seenAt);
+        var read = Later(LastCheckedAt, checkedAt);
+        var id = string.IsNullOrWhiteSpace(ExternalId) ? (string.IsNullOrWhiteSpace(externalId) ? ExternalId : externalId.Trim()) : ExternalId;
+        var posted = postedAt ?? PostedAt;
+        return seen == LastSeenAt && read == LastCheckedAt && id == ExternalId && posted == PostedAt
+            ? this
+            : this with { LastSeenAt = seen, LastCheckedAt = read, ExternalId = id, PostedAt = posted };
+    }
 }
 
 public sealed record JobAnalysis(

@@ -33,12 +33,16 @@ public sealed class JobFitScoringTests
         JobDiscoveryDefaults? defaults = null,
         SponsorshipFilterMode mode = SponsorshipFilterMode.RELAXED,
         string? currentRole = null,
-        int? postedDaysAgo = 2)
+        int? postedDaysAgo = 2,
+        string? countryOfTheJob = null)
     {
         var job = Job.Create(title, "Contoso", location, "Fake", "https://careers.example.com/jobs/1", description);
+        if (countryOfTheJob is not null) job = job.WithCountry(countryOfTheJob);
+        // The date its source gave for the posting.
+        if (postedDaysAgo is { } days) job = job with { PostedAt = Now.AddDays(-days) };
         var analysis = new JobAnalysis(required ?? ["C#", "Azure"], preferred ?? ["Docker"], "Senior", "", [], Now);
         var preferences = EffectiveJobSearchPreferences.From(saved ?? Saved(roles: [".NET Developer"], countries: ["Germany"], priority: ["Germany"], modes: ["Hybrid"]), defaults);
-        return new JobFitInput(job, analysis, skills ?? ["C#", "Azure", "Docker"], preferences, mode, currentRole, Now, postedDaysAgo is { } days ? Now.AddDays(-days) : null);
+        return new JobFitInput(job, analysis, skills ?? ["C#", "Azure", "Docker"], preferences, mode, currentRole, Now);
     }
 
     private static JobFitComponent Part(JobMatch match, string key) => Assert.Single(match.Fit!.Components, part => part.Key == key);
@@ -139,6 +143,21 @@ public sealed class JobFitScoringTests
     [InlineData("Google Cloud", "Go", null)]
     [InlineData("C", "C#", null)]
     [InlineData("Kafka", "RabbitMQ", null)]
+    // A skill of one or two letters is too easily a word of its own. It is found in its own case only, and not inside
+    // a longer name: "C" does not cover a degree, "R" does not cover a department.
+    [InlineData("CS degree", "C", null)]
+    [InlineData("CSS", "CS", null)]
+    [InlineData("R&D experience", "R", null)]
+    [InlineData("Willing to go the extra mile", "Go", null)]
+    [InlineData("Go-to-market experience", "Go", null)]
+    [InlineData("C-level stakeholder management", "C", null)]
+    [InlineData("Go or Rust", "Go", "Go")]
+    [InlineData("Statistics with R", "R", "R")]
+    // The same name is the same skill, however it is written.
+    [InlineData("GO", "Go", "Go")]
+    // A plural is a lower-case "s", and a short word has none: "iOS" is not several "iO".
+    [InlineData("REST APIS", "REST API", null)]
+    [InlineData("iOS", "iO", null)]
     public void ARequirementIsCovered_WhenAVerifiedSkillIsNamedInIt_OrNamesIt_AsAWholeWord(string requirement, string skill, string? covering)
     {
         Assert.Equal(covering, JobFitScoring.CoveringSkill(requirement, [skill]));
@@ -196,7 +215,7 @@ public sealed class JobFitScoringTests
         Assert.Equal(45, match.Fit!.EvaluatedWeight);
         Assert.Equal([JobFitComponents.RequiredSkills], match.Fit.Components.Where(part => part.Points is not null).Select(part => part.Key));
         // The same job with a date that is known and recent gains the points of that part, and only those.
-        var dated = JobFitScoring.Score(bare with { PostedAt = Now.AddDays(-1) });
+        var dated = JobFitScoring.Score(bare with { Job = bare.Job with { PostedAt = Now.AddDays(-1) } });
         Assert.Equal(50, dated.Fit!.EvaluatedWeight);
         Assert.Equal((int)Math.Round(100.0 * (23 + 5) / 50, MidpointRounding.AwayFromZero), dated.Score);
     }
@@ -245,6 +264,25 @@ public sealed class JobFitScoringTests
         Assert.Null(none.Points);
         Assert.Equal("You have saved no role to compare the title with.", none.Detail);
         Assert.Equal(15, fromProfile.Points);
+        Assert.Equal("The title matches \".NET Developer\", the current role of your profile.", fromProfile.Detail);
+    }
+
+    // Review 3, finding 5. The current role used to count beside the roles the user saved, so someone who is moving
+    // away from support work was given full points for every support role.
+    [Fact]
+    public void TheCurrentRole_StandsInOnlyWhileTheUserHasSavedNoRoleOfTheirOwn()
+    {
+        var startingValues = new JobDiscoveryDefaults { RoleFamilies = [new RoleFamily { Name = ".NET Developer" }] };
+
+        var own = Part(JobFitScoring.Score(Input(title: "Support Engineer", saved: Saved(roles: [".NET Developer"], countries: ["Germany"]), currentRole: "Support Engineer")), JobFitComponents.Role);
+        var beside = Part(JobFitScoring.Score(Input(title: "Support Engineer", saved: Saved(countries: ["Germany"]), defaults: startingValues, currentRole: "Support Engineer")), JobFitComponents.Role);
+        var startingValue = Part(JobFitScoring.Score(Input(saved: Saved(countries: ["Germany"]), defaults: startingValues, currentRole: "Support Engineer")), JobFitComponents.Role);
+
+        Assert.Equal(0, own.Points);
+        Assert.Equal("The title matches none of your roles.", own.Detail);
+        Assert.Equal(15, beside.Points);
+        Assert.Equal("The title matches \"Support Engineer\", the current role of your profile.", beside.Detail);
+        Assert.Equal("The title matches \".NET Developer\".", startingValue.Detail);
     }
 
     [Fact]
@@ -262,19 +300,37 @@ public sealed class JobFitScoringTests
 
     [Theory]
     // A priority country, a target country, another country.
-    [InlineData("Berlin, Germany", 10)]
-    [InlineData("Paris, France", 8)]
-    [InlineData("Toronto, Canada", 0)]
+    [InlineData("Berlin, Germany", 10, "The role is in Berlin, Germany. Germany has priority among the places you look in.")]
+    [InlineData("Paris, France", 8, "The role is in Paris, France. France is one of the places you look in.")]
+    [InlineData("Toronto, Canada", 0, "The role is somewhere else: Toronto, Canada. That is none of the places you look in.")]
     // A remote role that names no place is in scope, and where it can be done from is still not known.
-    [InlineData("Remote", 4)]
-    public void ThePlace_IsComparedWithTheTargetCountries(string location, int points)
+    [InlineData("Remote", 4, "The role is remote, and the posting does not say from where. You count such roles; where the work can be done from is still not known.")]
+    public void ThePlace_IsComparedWithTheTargetCountries_AndThePartSaysWhy(string location, int points, string detail)
     {
         var saved = Saved(roles: [".NET Developer"], countries: ["Germany", "France"], priority: ["Germany"], modes: ["Hybrid"]);
 
         var part = Part(JobFitScoring.Score(Input(location: location, description: "We build payment services.", saved: saved)), JobFitComponents.Location);
 
         Assert.Equal(points, part.Points);
-        Assert.False(string.IsNullOrWhiteSpace(part.Detail));
+        Assert.Equal(detail, part.Detail);
+    }
+
+    // Review 3. A country the user set on the job's page used to raise the score and then counted for nothing.
+    [Theory]
+    [InlineData("", "DE", 10, "The posting names no country. The country set for this job is Germany, which has priority among the places you look in.")]
+    [InlineData("Remote", "IE", 8, "The posting names no country. The country set for this job is Ireland, which is one of the places you look in.")]
+    [InlineData("", "CA", 0, "The posting names no country. The country set for this job is Canada, which is none of the places you look in.")]
+    // What the posting says comes first.
+    [InlineData("Dublin, Ireland", "DE", 8, "The role is in Dublin, Ireland. Ireland is one of the places you look in.")]
+    [InlineData("Remote - Europe", "CA", 7, "The role is remote, within Europe, with no country named. A wider area counts for less than a country you look in.")]
+    public void WhereThePostingNamesNoCountry_TheCountrySetForTheJobCounts_AndThePartSaysWhereItIsFrom(string location, string countryOfTheJob, int points, string detail)
+    {
+        var saved = Saved(roles: [".NET Developer"], countries: ["Germany", "Ireland"], priority: ["Germany"]);
+
+        var part = Part(JobFitScoring.Score(Input(location: location, description: "We build payment services.", saved: saved, countryOfTheJob: countryOfTheJob)), JobFitComponents.Location);
+
+        Assert.Equal(points, part.Points);
+        Assert.Equal(detail, part.Detail);
     }
 
     // Replaces Domain.Tests PreferredCountryBoostTests. A job in a country the user prefers used to get five points on
@@ -295,16 +351,33 @@ public sealed class JobFitScoringTests
 
     [Theory]
     // A wider area that a target country lies in.
-    [InlineData("Remote - Europe", 7)]
-    [InlineData("EMEA", 7)]
+    [InlineData("Remote - Europe", 7, "The role is remote, within Europe, with no country named. A wider area counts for less than a country you look in.")]
+    [InlineData("EMEA", 7, "The role is in EMEA, with no country named. A wider area counts for less than a country you look in.")]
     // Anywhere, and a place the user listed by name.
-    [InlineData("Remote (Worldwide)", 6)]
-    [InlineData("Tokyo", 6)]
-    public void AWiderArea_Anywhere_AndAPlaceTheUserListed_EarnLessThanATargetCountry(string location, int points)
+    [InlineData("Remote (Worldwide)", 6, "The role can be done from anywhere. That counts for less than a country you look in.")]
+    [InlineData("Tokyo", 6, "The posting names a place you listed (Tokyo). That counts for less than a country you look in.")]
+    public void AWiderArea_Anywhere_AndAPlaceTheUserListed_EarnLessThanATargetCountry(string location, int points, string detail)
     {
         var saved = Saved(roles: [".NET Developer"], countries: ["Germany"]) with { LocationKeywords = ["Tokyo"] };
 
-        Assert.Equal(points, Part(JobFitScoring.Score(Input(location: location, description: "We build payment services.", saved: saved)), JobFitComponents.Location).Points);
+        var part = Part(JobFitScoring.Score(Input(location: location, description: "We build payment services.", saved: saved)), JobFitComponents.Location);
+
+        Assert.Equal(points, part.Points);
+        Assert.Equal(detail, part.Detail);
+    }
+
+    [Theory]
+    // A wider area as a target: a country in it, and an area that overlaps it.
+    [InlineData("Europe", "Munich, Germany", 8, "The role is in Germany, which is in Europe. Europe is one of the places you look in.")]
+    [InlineData("Europe", "Remote - EMEA", 7, "The role is remote, within EMEA. A wider area counts for less than a country you look in.")]
+    // A country the list of countries does not know is looked for by its name.
+    [InlineData("Wakanda", "Birnin Zana, Wakanda", 8, "The posting names Wakanda. Wakanda is one of the places you look in.")]
+    public void ATargetThatIsAnAreaOrAnUnknownName_IsSaidInFullSentencesToo(string target, string location, int points, string detail)
+    {
+        var part = Part(JobFitScoring.Score(Input(location: location, description: "We build payment services.", saved: Saved(roles: [".NET Developer"], countries: [target]))), JobFitComponents.Location);
+
+        Assert.Equal(points, part.Points);
+        Assert.Equal(detail, part.Detail);
     }
 
     [Theory]
@@ -325,11 +398,30 @@ public sealed class JobFitScoringTests
     }
 
     [Fact]
-    public void ARemoteRoleThatNamesNoPlace_EarnsNothing_WhenTheUserLeavesSuchRolesOut()
+    public void ARemoteRoleThatNamesNoPlace_EarnsNothing_WhenTheUserLeavesSuchRolesOut_AndThePartSaysWhy()
     {
         var saved = Saved(roles: [".NET Developer"], countries: ["Germany"], remoteWithoutArea: false);
 
-        Assert.Equal(0, Part(JobFitScoring.Score(Input(location: "Remote", description: "We build payment services.", saved: saved)), JobFitComponents.Location).Points);
+        var part = Part(JobFitScoring.Score(Input(location: "Remote", description: "We build payment services.", saved: saved)), JobFitComponents.Location);
+
+        Assert.Equal(0, part.Points);
+        Assert.Equal("The role is remote, and the posting does not say from where. You leave such roles out.", part.Detail);
+    }
+
+    // Review 3, finding 6. The warning said the place had been compared with the starting values where there was no
+    // place to compare.
+    [Fact]
+    public void ThatTheCountriesAreStartingValues_IsSaidOnlyWhereThePlaceWasCompared()
+    {
+        var defaults = new JobDiscoveryDefaults { RoleFamilies = [new RoleFamily { Name = ".NET Developer" }], Countries = ["Germany"] };
+
+        var noPlace = JobFitScoring.Score(Input(location: "", description: "We build payment services.", saved: Saved(), defaults: defaults));
+        var elsewhere = JobFitScoring.Score(Input(location: "Toronto, Canada", description: "We build payment services.", saved: Saved(), defaults: defaults));
+
+        Assert.Null(Part(noPlace, JobFitComponents.Location).Points);
+        Assert.DoesNotContain(noPlace.Fit!.Warnings, warning => warning.StartsWith("You have chosen no target country of your own."));
+        Assert.Equal(0, Part(elsewhere, JobFitComponents.Location).Points);
+        Assert.Contains(elsewhere.Fit!.Warnings, warning => warning.StartsWith("You have chosen no target country of your own."));
     }
 
     [Fact]

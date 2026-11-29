@@ -1,9 +1,10 @@
+import { formatDate } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { providePrimeNG } from 'primeng/config';
 import { ApiService } from '../../core/api.service';
-import { Job, JobDiscoveryResult, JobFitBreakdown, JobSearchPreferences, Settings, SkillDemandReport, SponsorshipEvidence, SponsorshipMode, SponsorshipStatus } from '../../core/models';
+import { Job, JobDiscoveryResult, JobFitBreakdown, JobSearchPreferences, JobSourceStatus, Settings, SkillDemandReport, SponsorshipEvidence, SponsorshipMode, SponsorshipStatus } from '../../core/models';
 import { NotifyService } from '../../shared/notify.service';
 import { JobsComponent } from './jobs.component';
 
@@ -35,7 +36,7 @@ function preferences(sponsorshipMode: SponsorshipMode): JobSearchPreferences {
   return {
     preferredCountries: [], priorityCountries: [], linkedInProfileUrl: null, resumeLinkedInProfileUrl: null, effectiveLinkedInProfileUrl: null, preferredRoles: [], roleFamilies: [],
     workMode: null, workModes: [], salaryExpectation: null, workAuthorization: null, sponsorshipMode, minimumSkillCoveragePercent: null, minimumFitScore: null,
-    includeRemoteWithoutArea: null, locationKeywords: [], knownCountries: [],
+    includeRemoteWithoutArea: null, locationKeywords: [], knownCountries: [], knownSources: [], disabledSources: [],
     defaults: { roleFamilies: [], countries: [], priorityCountries: [], minimumSkillCoveragePercent: 60, minimumFitScore: 60 },
     effective: {
       roleFamilies: [], rolesAreDefaults: false, countries: [], countriesAreDefaults: false, priorityCountries: [], workModes: [], minimumSkillCoveragePercent: 60, minimumSkillCoverageIsDefault: true, minimumFitScore: 60, minimumFitScoreIsDefault: true,
@@ -111,12 +112,13 @@ describe('JobsComponent', () => {
   });
 
   describe('fit score', () => {
+    // The details are sentences as the API writes them (JobFitScoring).
     const fit: JobFitBreakdown = {
       rulesVersion: 1, evaluatedWeight: 80, warnings: [],
       components: [
         { key: 'REQUIRED_SKILLS', label: 'Required skills', weight: 45, points: 23, detail: '1 of 2 are covered by your verified skills.', matched: ['C#'], missing: ['Kafka'] },
         { key: 'ROLE', label: 'Role', weight: 15, points: 15, detail: 'The title matches "Backend Engineer".', matched: ['Backend Engineer'], missing: [] },
-        { key: 'LOCATION', label: 'Location', weight: 10, points: 10, detail: 'Berlin is in Germany. Germany is one of your priority countries.', matched: [], missing: [] },
+        { key: 'LOCATION', label: 'Location', weight: 10, points: 10, detail: 'The role is in Berlin, Germany. Germany has priority among the places you look in.', matched: [], missing: [] },
         { key: 'WORK_MODE', label: 'Work mode', weight: 5, points: null, detail: 'The posting mentions no work mode.', matched: [], missing: [] },
         { key: 'SPONSORSHIP', label: 'Visa sponsorship', weight: 10, points: null, detail: 'The posting does not say whether visa sponsorship is offered.', matched: [], missing: [] }
       ]
@@ -130,24 +132,53 @@ describe('JobsComponent', () => {
     it('says in a line what the title and the place came to, and leaves out the parts that could not be evaluated', async () => {
       await open('OFF', [scored({ fit })]);
 
-      expect(reasons()).toBe('The title matches "Backend Engineer". Berlin is in Germany. Germany is one of your priority countries.');
+      expect(reasons()).toBe('The title matches "Backend Engineer". The role is in Berlin, Germany. Germany has priority among the places you look in.');
       expect(fixture.componentInstance.scoreTip(scored({ fit }))).toBe('Fit score, worked out by fixed rules from 80 of 100 points. The job page shows how.');
     });
 
-    it('gives no reasons for a score of an earlier version, and says that a model gave it', async () => {
+    it('gives no reasons for a score of an earlier version, and does not say who gave it', async () => {
       await open('OFF', [scored()]);
 
       expect(reasons()).toBeNull();
-      expect(fixture.componentInstance.scoreTip(scored())).toContain('given by an AI model in an earlier version');
+      // Review 3: the tip said that an AI model gave the score, which the app does not know.
+      expect(fixture.componentInstance.scoreTip(scored())).toBe('Score from an earlier version of the app. How it was worked out is not recorded; the job page can work it out again by fixed rules.');
       expect(fixture.componentInstance.scoreTip(silent)).toBe('Not analyzed yet');
+      expect(page.querySelector('.ring span')!.textContent).toBe('60%');
     });
 
-    it('says that there is no score when nothing could be evaluated', async () => {
+    it('says that there is no score when nothing could be evaluated, and shows none in place of 0%', async () => {
       const nothing: JobFitBreakdown = { ...fit, evaluatedWeight: 0, components: fit.components.map(part => ({ ...part, points: null })) };
       await open('OFF', [scored({ score: 0, fit: nothing })]);
 
       expect(reasons()).toBeNull();
       expect(fixture.componentInstance.scoreTip(scored({ score: 0, fit: nothing }))).toBe('Nothing could be evaluated, so there is no score.');
+      // Review 3: the ring said "0%", which reads as a job that fits badly.
+      const ring = page.querySelector('.ring')!;
+      expect(ring.querySelector('span')!.textContent).toBe('\u2014');
+      expect(ring.classList).toContain('none');
+      expect(ring.classList).not.toContain('low');
+    });
+
+    it('shows a score of 0 as 0% when something was evaluated and earned nothing', async () => {
+      const elsewhere: JobFitBreakdown = { ...fit, evaluatedWeight: 10, components: fit.components.map(part => ({ ...part, points: part.key === 'LOCATION' ? 0 : null })) };
+      await open('OFF', [scored({ score: 0, fit: elsewhere })]);
+
+      const ring = page.querySelector('.ring')!;
+      expect(ring.querySelector('span')!.textContent).toBe('0%');
+      expect(ring.classList).toContain('low');
+      expect(ring.classList).not.toContain('none');
+    });
+
+    it('lists a job without a score after the jobs that have one, when the list is sorted by score', async () => {
+      const nothing: JobFitBreakdown = { ...fit, evaluatedWeight: 0, components: fit.components.map(part => ({ ...part, points: null })) };
+      const named = (company: string, job: Job): Job => ({ ...job, id: company, company });
+      await open('OFF', [named('Unscored GmbH', scored({ score: 0, fit: nothing })), named('Low GmbH', scored({ score: 0, fit })), named('High GmbH', scored({ score: 70, fit })), named('New GmbH', silent)]);
+
+      fixture.componentInstance.sort.set('SCORE');
+      fixture.detectChanges();
+
+      expect(Array.from(page.querySelectorAll('.list-card.job .ring span')).map(ring => ring.textContent)).toEqual(['70%', '0%', '\u2014', '\u2014']);
+      expect(fixture.componentInstance.visible().slice(0, 2).map(job => job.company)).toEqual(['High GmbH', 'Low GmbH']);
     });
   });
 
@@ -286,7 +317,7 @@ describe('JobsComponent', () => {
     await open('STRICT');
     const result: JobDiscoveryResult = {
       jobs: [offer], imported: 1, updated: 0, skipped: 0, sources: ['Greenhouse', 'Lever'], sponsorshipMode: 'STRICT',
-      minimumSkillCoveragePercent: 45, belowSkillThreshold: 0, borderline: [],
+      minimumSkillCoveragePercent: 45, belowSkillThreshold: 0, borderline: [], sourceStatuses: [],
       notes: ['3 posting(s) in your target countries were left out because they do not say that visa sponsorship is available. Your sponsorship setting is strict; change it in Settings to see them.']
     };
     api['discoverJobs'].mockResolvedValue(result);
@@ -322,7 +353,7 @@ describe('JobsComponent', () => {
 
   describe('postings below the minimum skill match', () => {
     const result: JobDiscoveryResult = {
-      jobs: [offer], imported: 1, updated: 0, skipped: 0, sources: ['Greenhouse'], sponsorshipMode: 'RELAXED', minimumSkillCoveragePercent: 60, belowSkillThreshold: 14, notes: [],
+      jobs: [offer], imported: 1, updated: 0, skipped: 0, sources: ['Greenhouse'], sponsorshipMode: 'RELAXED', minimumSkillCoveragePercent: 60, belowSkillThreshold: 14, notes: [], sourceStatuses: [],
       borderline: [
         { title: 'Platform Engineer', company: 'Close GmbH', location: 'Berlin, Germany', source: 'Greenhouse', url: 'https://boards.example.com/close/1', skillCoveragePercent: 50 },
         { title: 'Engineer', company: 'Vague GmbH', location: '', source: 'Lever', url: 'https://jobs.example.com/vague/2', skillCoveragePercent: null }
@@ -378,6 +409,125 @@ describe('JobsComponent', () => {
       await settle();
 
       expect(page.querySelector('[data-testid="borderline"]')).toBeNull();
+    });
+  });
+
+  // Phase 2, step 2.6: a posting is one job, and a job whose source no longer lists its posting is marked, not hidden.
+  describe('the posting at its source', () => {
+    const listedAt = (lastSeenAt: string | null, lastCheckedAt: string | null): Job => ({ ...offer, id: `job-${lastSeenAt}-${lastCheckedAt}`, source: 'Greenhouse', lastSeenAt, lastCheckedAt });
+
+    it('marks a job whose source no longer listed its posting when the source was last read, and still lists it', async () => {
+      await open('OFF', [listedAt('2026-11-20T09:00:00Z', '2026-11-26T09:00:00Z'), { ...listedAt('2026-11-26T09:00:00Z', '2026-11-26T09:00:00Z'), company: 'Listed GmbH' }, { ...silent, company: 'By hand GmbH' }]);
+
+      const marks = Array.from(page.querySelectorAll('article.job')).map(card => [card.querySelector('.meta span')!.textContent!.replace('apartment', '').trim(), !!card.querySelector('[data-testid="no-longer-listed"]')]);
+      expect(marks).toEqual([['Offers GmbH', true], ['Listed GmbH', false], ['By hand GmbH', false]]);
+      expect(page.querySelector('[data-testid="no-longer-listed"]')!.textContent).toContain('No longer listed');
+    });
+
+    it('leads to the job that a posting is already, when it is added again', async () => {
+      await open('RELAXED', []);
+      api['createJob'].mockRejectedValue(new HttpErrorResponse({
+        status: 409, statusText: 'Conflict',
+        error: { title: 'This posting is one of your jobs already', detail: 'You already have this posting as a job: Backend Engineer at Contoso GmbH.', existingJobId: 'job-7' }
+      }));
+      fixture.componentInstance.form = { title: 'Backend Engineer', company: 'Contoso GmbH', location: 'Berlin', source: 'Manual', url: 'https://careers.example.com/jobs/1?utm_source=x', description: 'C# and Azure.' };
+
+      await fixture.componentInstance.create();
+      await settle();
+
+      expect(fixture.componentInstance.error()).toBe('You already have this posting as a job: Backend Engineer at Contoso GmbH.');
+      expect(page.querySelector('[data-testid="open-existing"]')!.getAttribute('href')).toBe('/jobs/job-7');
+      // The next error is about something else, and does not lead to that job.
+      api['createJob'].mockRejectedValue(new HttpErrorResponse({ status: 400, statusText: 'Bad Request', error: { errors: { url: ['The address of a posting is a whole web address.'] } } }));
+      await fixture.componentInstance.create();
+      await settle();
+      expect(fixture.componentInstance.error()).toBe('The address of a posting is a whole web address.');
+      expect(page.querySelector('[data-testid="open-existing"]')).toBeNull();
+    });
+  });
+
+  // Phase 2, step 2.5: a result is only as complete as the sources it rests on, so the page says how each answered.
+  describe('the sources of a discovery', () => {
+    const status = (source: string, more: Partial<JobSourceStatus>): JobSourceStatus => ({
+      source, status: 'OK', asked: 1, answered: 1, postingsRead: 0, postingsKept: 0, problems: [], problemCount: 0, elapsedMilliseconds: 12, readAt: '2026-11-27T09:00:00Z', fromMemory: false, ...more
+    });
+    const result: JobDiscoveryResult = {
+      jobs: [offer], imported: 1, updated: 0, skipped: 0, sources: ['Greenhouse', 'Lever'], sponsorshipMode: 'RELAXED', minimumSkillCoveragePercent: 60, belowSkillThreshold: 0, borderline: [], notes: [],
+      sourceStatuses: [
+        status('Greenhouse', { asked: 26, answered: 26, postingsRead: 1412, postingsKept: 37 }),
+        status('Lever', { status: 'PARTIAL', asked: 6, answered: 4, postingsRead: 80, postingsKept: 5, problems: ['Account contoso was not found (404)', 'Account fabrikam did not answer within 30 seconds'], problemCount: 12 }),
+        status('Arbeitnow', { status: 'FAILED', asked: 5, answered: 0, problems: ['Page 1 answered 503'], problemCount: 1 }),
+        status('Remotive', { status: 'DISABLED', asked: 0, answered: 0, readAt: null }),
+        status('Workable', { status: 'DISABLED', asked: 0, answered: 0, problems: ['Nothing to ask: no board is configured'], problemCount: 1 })
+      ]
+    };
+    const rows = () => Array.from(page.querySelectorAll<HTMLElement>('[data-testid="source"]'));
+    const part = (row: HTMLElement, id: string) => row.querySelector(`[data-testid="${id}"]`)?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
+    const problems = (row: HTMLElement) => Array.from(row.querySelectorAll('[data-testid="source-problems"] li')).map(item => item.textContent);
+
+    async function discover(answer: JobDiscoveryResult): Promise<void> {
+      await open('RELAXED');
+      api['discoverJobs'].mockResolvedValue(answer);
+      await fixture.componentInstance.discover();
+      await settle();
+    }
+
+    it('are listed with how each answered, what it gave and what went wrong', async () => {
+      await discover(result);
+
+      expect(rows().map(row => row.querySelector('b')!.textContent)).toEqual(['Greenhouse', 'Lever', 'Arbeitnow', 'Remotive', 'Workable']);
+      expect(rows().map(row => part(row, 'source-status'))).toEqual(['Read', 'Read in part', 'Not read', 'Switched off', 'Not asked']);
+      expect(rows().map(row => row.querySelector('[data-testid="source-status"]')!.className.replace('chip', '').trim())).toEqual(['success', 'warn', 'danger', '', '']);
+      expect(rows().map(row => part(row, 'source-numbers'))).toEqual([
+        '26 of 26 request(s) answered. 1412 posting(s) listed, 37 kept.',
+        '4 of 6 request(s) answered. 80 posting(s) listed, 5 kept.',
+        // A source that could not be read listed nothing, and no number of postings is shown for it.
+        '0 of 5 request(s) answered.',
+        'Switched off in Settings, so it was not asked.',
+        'It was not asked.'
+      ]);
+      // The problems the API names, and how many more there were.
+      expect(problems(rows()[1])).toEqual(['Account contoso was not found (404)', 'Account fabrikam did not answer within 30 seconds', 'and 10 more']);
+      expect(problems(rows()[2])).toEqual(['Page 1 answered 503']);
+      expect(problems(rows()[4])).toEqual(['Nothing to ask: no board is configured']);
+      expect(rows()[0].querySelector('[data-testid="source-problems"]')).toBeNull();
+      // What "kept" means is said, so that the two numbers are not taken for postings found and postings imported.
+      expect(page.querySelector('[data-testid="sources"]')!.textContent).toContain('those are kept whose title is close to one of your roles or that name one of your verified skills');
+    });
+
+    it('say when a source was not asked again, and from when its answer is', async () => {
+      const readAt = '2026-11-27T09:00:00Z';
+      await discover({ ...result, sourceStatuses: [status('Greenhouse', { asked: 26, answered: 26, postingsRead: 1412, postingsKept: 37, readAt, fromMemory: true }), status('Lever', { readAt })] });
+
+      // The time as the page writes it, in the time zone of the machine. Its blank may be a narrow one; the page's text is compared with plain blanks.
+      const time = formatDate(readAt, 'shortTime', 'en-US').replace(/\s+/g, ' ');
+      expect(part(rows()[0], 'source-numbers')).toBe(`26 of 26 request(s) answered. 1412 posting(s) listed, 37 kept. Not asked again: this is its answer from ${time}.`);
+      expect(part(rows()[1], 'source-numbers')).toBe('1 of 1 request(s) answered. 0 posting(s) listed, 0 kept.');
+    });
+
+    it('can be asked again, which asks every source anew', async () => {
+      await discover(result);
+      // The button of the page header asks as before: a source that answered the same search a moment ago is not asked again.
+      expect(api['discoverJobs']).toHaveBeenLastCalledWith(20);
+
+      page.querySelector<HTMLButtonElement>('[data-testid="ask-again"]')!.click();
+      await settle();
+
+      expect(api['discoverJobs']).toHaveBeenCalledTimes(2);
+      expect(api['discoverJobs']).toHaveBeenLastCalledWith(20, true);
+    });
+
+    it('are not shown before a discovery, and none is named in the summary when none gave postings', async () => {
+      await open('RELAXED');
+      expect(page.querySelector('[data-testid="sources"]')).toBeNull();
+
+      api['discoverJobs'].mockResolvedValue({ ...result, jobs: [], imported: 0, sources: [], sourceStatuses: [status('Arbeitnow', { status: 'FAILED', asked: 5, answered: 0, problems: ['Page 1 answered 503'], problemCount: 1 })] });
+      await fixture.componentInstance.discover();
+      await settle();
+
+      // The text used to end in "from ." when no source had answered.
+      expect(fixture.componentInstance.discoverySummary()).toBe('Found 0 posting(s) in scope with at least 60% of their skills among your verified skills. Sponsorship setting: relaxed. Imported 0, updated 0, skipped 0.');
+      expect(rows().length).toBe(1);
     });
   });
 });

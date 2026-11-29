@@ -80,6 +80,9 @@ public sealed record JobSearchPreferences
     /// </summary>
     public IReadOnlyList<string> LocationKeywords { get; init; } = [];
 
+    /// <summary>The job sources the user switched off, by name. A source that is not named here is asked.</summary>
+    public IReadOnlyList<string> DisabledSources { get; init; } = [];
+
     public string? EffectiveLinkedInProfileUrl =>
         !string.IsNullOrWhiteSpace(LinkedInProfileUrl)
             ? LinkedInProfileUrl
@@ -122,7 +125,8 @@ public sealed record JobSearchPreferences
             SponsorshipMode = Enum.IsDefined(SponsorshipMode) ? SponsorshipMode : SponsorshipFilterMode.RELAXED,
             MinimumSkillCoveragePercent = MinimumSkillCoveragePercent is { } percent ? Math.Clamp(percent, 0, 100) : null,
             MinimumFitScore = MinimumFitScore is { } fit ? Math.Clamp(fit, 0, 100) : null,
-            LocationKeywords = CleanList(LocationKeywords)
+            LocationKeywords = CleanList(LocationKeywords),
+            DisabledSources = CleanList(DisabledSources)
         };
     }
 

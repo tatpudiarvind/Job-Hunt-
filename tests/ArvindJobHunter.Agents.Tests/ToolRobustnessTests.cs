@@ -45,17 +45,14 @@ public sealed class ToolRobustnessTests
         .WithAnalysis(new JobAnalysis(["C#"], [], "Senior", "s", [], DateTimeOffset.UtcNow));
 
     // Replaces MatchJobTool_AcceptsDecimalAndStringScores. The tool read a score out of a model's answer, in whatever
-    // form the model wrote it. It asks no model now, so the answers that test fed it are fed again to show that none
-    // of them is read: the score is the one the rules give.
-    [Theory]
-    [InlineData("""{"score": 85.6, "matchedSkills": ["C#"], "missingSkills": [], "reason": "ok"}""")]
-    [InlineData("""{"score": "72", "matchedSkills": [], "missingSkills": ["C#"], "reason": "string score"}""")]
-    [InlineData("""Here you go: {"score": 140, "matchedSkills": ["Kubernetes"], "missingSkills": [], "reason": "clamped"}""")]
-    public async Task MatchJobTool_AsksNoModel_AndGivesTheScoreOfTheRules_WhateverAModelWouldAnswer(string llmOutput)
+    // form the model wrote it. It asks no model now, so there is no answer to read: a model that would give another
+    // score and other skills stands by here, and it is not asked.
+    [Fact]
+    public async Task MatchJobTool_AsksNoModel_AndGivesTheScoreOfTheRules()
     {
         var job = AnalyzedJob();
         var facts = new[] { CandidateFact.Create("SKILL", "C#", "C#", "test").SetVerification(true) };
-        var llm = new StubLlm(llmOutput);
+        var llm = new StubLlm("""{"score": 12, "matchedSkills": ["Kubernetes"], "missingSkills": ["C#"], "reason": "what a model might say"}""");
 
         var result = await new MatchJobTool().ExecuteAsync(new MatchJobInput(job, job.Analysis!, facts), Context(llm), CancellationToken.None);
 

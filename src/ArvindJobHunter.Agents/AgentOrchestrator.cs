@@ -27,6 +27,10 @@ public sealed class AgentRunFailedException(Guid runId, string message, Exceptio
 public sealed class JobDeletedDuringRunException() : InvalidOperationException(
     "The job was deleted while this run was working on it, so nothing more was saved for it.");
 
+/// <summary>The job has no analysis, so there is nothing to work a score out from. No run is started.</summary>
+public sealed class JobNotAnalysedException() : InvalidOperationException(
+    "This job has not been analysed yet, so there is nothing to work a score out from. Analyse it first.");
+
 /// <summary>Nothing about the candidate is verified, so nothing may be written about them. No run is started and no model is called.</summary>
 public sealed class NoVerifiedFactsException() : InvalidOperationException(
     "No fact about you is verified yet, and an email is written only from verified facts. Verify the ones you want to use on the Profile page, then try again.");
@@ -77,6 +81,38 @@ public sealed class AgentOrchestrator(
         }
     }
 
+    /// <summary>
+    /// Works the fit out again from the analysis that is stored, with the job, the verified skills and the search
+    /// preferences as they are now. No model is asked: reading the posting is the work of a model, the score is
+    /// fixed rules. This is how a score follows a change that was made after the job was analysed.
+    /// </summary>
+    public async Task<JobPipelineResult> UpdateScoreAsync(Guid jobId, Guid userId, CancellationToken cancellationToken)
+    {
+        var job = await jobs.GetAsync(jobId, cancellationToken) ?? throw new KeyNotFoundException("Job not found.");
+        if (job.Analysis is not { } stored) throw new JobNotAnalysedException();
+        var session = await StartAsync("JobAnalysisAgent", "UpdateScore", job, userId, cancellationToken);
+        try
+        {
+            job = await MatchCoreAsync(job, stored, analysedNow: false, session, userId, cancellationToken);
+            session.Run = session.Run.Complete();
+            return new JobPipelineResult(session.Run, job, null, null, null);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            session.Run = session.Run.Fail("Cancelled: the request was aborted before the run completed.");
+            throw;
+        }
+        catch (Exception ex)
+        {
+            session.Run = session.Run.Fail(ex.Message);
+            throw new AgentRunFailedException(session.Run.Id, ex.Message, ex);
+        }
+        finally
+        {
+            await FinishAsync(session, userId);
+        }
+    }
+
     public async Task<JobPipelineResult> PrepareApplicationAsync(Guid jobId, Guid userId, CancellationToken cancellationToken)
     {
         var job = await jobs.GetAsync(jobId, cancellationToken) ?? throw new KeyNotFoundException("Job not found.");
@@ -87,10 +123,7 @@ public sealed class AgentOrchestrator(
         var notes = new List<string>();
         try
         {
-            if (job.Analysis is null || await MatchIsOutOfDateAsync(job, cancellationToken))
-            {
-                job = await AnalyzeAndMatchCoreAsync(job, session, userId, cancellationToken);
-            }
+            job = await EnsureMatchedAsync(job, session, userId, cancellationToken);
 
             var verified = await facts.ListVerifiedAsync(cancellationToken);
             var profile = await profiles.GetCurrentAsync(cancellationToken);
@@ -187,7 +220,7 @@ public sealed class AgentOrchestrator(
         var session = await StartAsync("EmailAgent", "DraftRecruiterEmail", job, userId, cancellationToken);
         try
         {
-            if (await MatchIsOutOfDateAsync(job, cancellationToken)) job = await AnalyzeAndMatchCoreAsync(job, session, userId, cancellationToken);
+            job = await EnsureMatchedAsync(job, session, userId, cancellationToken);
             var verified = await facts.ListVerifiedAsync(cancellationToken);
             var profile = await profiles.GetCurrentAsync(cancellationToken);
             var email = await InvokeAsync<GenerateEmailInput, GeneratedEmail>(session, "GenerateCoverLetterTool",
@@ -270,33 +303,48 @@ public sealed class AgentOrchestrator(
         return match.MatchedSkills.Any(skill => !names.Contains(skill)) || verifiedSkills.Any(f => f.VerifiedAt > match.MatchedAt);
     }
 
+    /// <summary>
+    /// A job that was never analysed is analysed and matched. A job whose match is out of date is matched again from
+    /// the analysis that is stored, which asks no model and sends nothing.
+    /// </summary>
+    private async Task<Job> EnsureMatchedAsync(Job job, AgentSession session, Guid userId, CancellationToken cancellationToken)
+    {
+        if (job.Analysis is not { } stored) return await AnalyzeAndMatchCoreAsync(job, session, userId, cancellationToken);
+        return await MatchIsOutOfDateAsync(job, cancellationToken) ? await MatchCoreAsync(job, stored, analysedNow: false, session, userId, cancellationToken) : job;
+    }
+
     private async Task<Job> AnalyzeAndMatchCoreAsync(Job job, AgentSession session, Guid userId, CancellationToken cancellationToken)
     {
-        var statusAtStart = job.Status;
         var analysis = await InvokeAsync<AnalyzeJobInput, JobAnalysis>(session, "AnalyzeJobTool", new AnalyzeJobInput(job), cancellationToken);
         if (!analysis.Succeeded || analysis.Value is null) throw new InvalidOperationException($"Job analysis failed: {analysis.Error ?? "no output"}");
-        job = job.WithAnalysis(analysis.Value);
+        return await MatchCoreAsync(job, analysis.Value, analysedNow: true, session, userId, cancellationToken);
+    }
 
-        // The model took its time. The fit is worked out by fixed rules from the job as it is stored now, so that a
-        // sponsorship status the user set meanwhile counts, with the facts and the preferences as they are now.
+    private async Task<Job> MatchCoreAsync(Job job, JobAnalysis analysis, bool analysedNow, AgentSession session, Guid userId, CancellationToken cancellationToken)
+    {
+        var statusAtStart = job.Status;
+        // A model may have taken its time. The fit is worked out by fixed rules from the job as it is stored now, so
+        // that a sponsorship status the user set meanwhile counts, with the facts and the preferences as they are now.
         var latest = await jobs.GetAsync(job.Id, cancellationToken) ?? throw new JobDeletedDuringRunException();
         var verified = await facts.ListVerifiedAsync(cancellationToken);
         var saved = (searchPreferences is null ? new JobSearchPreferences() : await searchPreferences.GetAsync(cancellationToken)).Normalized();
         var profile = await profiles.GetCurrentAsync(cancellationToken);
         var match = await InvokeAsync<MatchJobInput, JobMatch>(session, "MatchJobTool",
-            new MatchJobInput(latest.WithAnalysis(analysis.Value), analysis.Value, verified, EffectiveJobSearchPreferences.From(saved, discoveryDefaults), saved.SponsorshipMode, profile?.CurrentRole, DateTimeOffset.UtcNow),
+            new MatchJobInput(latest.WithAnalysis(analysis), analysis, verified, EffectiveJobSearchPreferences.From(saved, discoveryDefaults), saved.SponsorshipMode, profile?.CurrentRole, DateTimeOffset.UtcNow),
             cancellationToken);
         if (!match.Succeeded || match.Value is null) throw new InvalidOperationException($"Job matching failed: {match.Error ?? "no output"}");
         var scored = match.Value;
         // The analysis and the match are written onto the job as it is stored now, so that what was saved meanwhile
         // (a sponsorship status the user set, a recruiter contact, a country) is kept, and a job that was deleted
-        // meanwhile is not brought back. A job the user dismissed meanwhile stays dismissed.
+        // meanwhile is not brought back. A job the user dismissed meanwhile stays dismissed, and a new score alone
+        // brings no dismissed job back: only analysing it does.
         // From which score a job counts as qualified is the user's setting; the configuration gives the starting value.
         var threshold = JobFitScoring.QualifyingScore(saved.MinimumFitScore, session.Settings.QualificationThreshold);
         job = await jobs.UpdateAsync(job.Id, stored =>
         {
-            var analysed = stored.WithAnalysis(analysis.Value).WithMatch(scored, threshold);
-            return stored.Status == JobStatus.DISMISSED && statusAtStart != JobStatus.DISMISSED ? analysed with { Status = JobStatus.DISMISSED } : analysed;
+            var matched = stored.WithAnalysis(analysis).WithMatch(scored, threshold);
+            var staysDismissed = stored.Status == JobStatus.DISMISSED && (!analysedNow || statusAtStart != JobStatus.DISMISSED);
+            return staysDismissed ? matched with { Status = JobStatus.DISMISSED } : matched;
         }, cancellationToken) ?? throw new JobDeletedDuringRunException();
         logger.LogInformation("Job {JobId} scored {Score}/100 against threshold {Threshold} → {Status} (matched: {Matched}; missing: {Missing})",
             job.Id, scored.Score, threshold, job.Status,

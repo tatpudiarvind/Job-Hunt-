@@ -151,6 +151,62 @@ public sealed class RoleMatcherTests
         Assert.Equal(found, RoleMatcher.ContainsPhrase(text, phrase));
     }
 
+    // Review 3, finding 4. A phrase of one or two letters is too easily a word of its own: "Go" was found in "go the
+    // extra mile", "C" in "C-level" and "R" in "R&D", and each gave a posting a skill it does not ask for.
+    [Theory]
+    [InlineData("Go, Rust and Kafka", "Go", true)]
+    [InlineData("Services in Go/Rust", "Go", true)]
+    [InlineData("You go the extra mile.", "Go", false)]
+    [InlineData("Go-to-market strategy", "Go", false)]
+    [InlineData("C-level stakeholders", "C", false)]
+    [InlineData("Objective-C", "C", false)]
+    [InlineData("C, C++ and Rust", "C", true)]
+    [InlineData("Our R&D department", "R", false)]
+    [InlineData("Statistics in R.", "R", true)]
+    [InlineData("AI/ML", "AI", true)]
+    [InlineData("ai tools", "AI", false)]
+    [InlineData("AI-powered search", "AI", false)]
+    // A longer phrase is found in any case and beside a hyphen, and "&" joins a name there as well.
+    [InlineData("sql-based reporting", "SQL", true)]
+    [InlineData("M&A and SQL", "SQL", true)]
+    [InlineData("AT&T", "AT&T", true)]
+    [InlineData("the PL&SQL team", "SQL", false)]
+    // A name of two characters that are not both letters is no word of the language: it is found in any case and beside a hyphen.
+    [InlineData("senior c# developer", "C#", true)]
+    [InlineData("C#-based services", "C#", true)]
+    public void AShortPhrase_IsFoundInItsOwnCaseOnly_AndNothingIsFoundInsideAJoinedName(string text, string phrase, bool found)
+    {
+        Assert.Equal(found, RoleMatcher.ContainsPhrase(text, phrase));
+    }
+
+    [Theory]
+    [InlineData("REST APIs", "REST API", true, false)]
+    [InlineData("Microservices", "Microservice", true, false)]
+    [InlineData("REST API", "REST API", true, true)]
+    // A lower-case "s" only, and what follows it must end the word.
+    [InlineData("REST APIS", "REST API", false, false)]
+    [InlineData("Javascript", "Java", false, false)]
+    // Not for a phrase of fewer than three characters, nor for one that does not end in a letter.
+    [InlineData("iOS", "iO", false, false)]
+    [InlineData("Gos", "Go", false, false)]
+    [InlineData("C#s", "C#", false, false)]
+    [InlineData("C++s", "C++", false, false)]
+    public void ThePluralOfAPhrase_CountsAsThePhrase_WhereItIsAskedFor(string text, string phrase, bool withPlural, bool without)
+    {
+        Assert.Equal(withPlural, RoleMatcher.ContainsPhraseOrItsPlural(text, phrase));
+        Assert.Equal(without, RoleMatcher.ContainsPhrase(text, phrase));
+    }
+
+    // A name that is a word of the language as well is found in the case it is written in only.
+    [Theory]
+    [InlineData("REST APIs", "REST", true)]
+    [InlineData("You work with the rest of the team.", "REST", false)]
+    [InlineData("Rest assured, we hire.", "REST", false)]
+    public void APhraseAskedForInItsOwnCase_IsFoundInThatCaseOnly(string text, string phrase, bool found)
+    {
+        Assert.Equal(found, RoleMatcher.ContainsPhraseInItsOwnCase(text, phrase));
+    }
+
     // ---- What every source asks of a posting before it reads it further
 
     private static JobDiscoveryRequest Request(string[] roles, string[] skills, string? currentRole = null) =>

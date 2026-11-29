@@ -21,6 +21,7 @@ function preferences(saved: Partial<JobSearchPreferences> = {}, starting = true)
     preferredRoles: roleFamilies.map(family => family.name), roleFamilies, workMode: null, workModes: [], salaryExpectation: null, workAuthorization: null,
     sponsorshipMode: 'RELAXED', minimumSkillCoveragePercent: null, minimumFitScore: null, includeRemoteWithoutArea: null, locationKeywords: [],
     knownCountries: ['United Kingdom', 'Germany', 'Netherlands', 'Ireland', 'France', 'United States', 'Other European Countries'], defaults,
+    knownSources: ['Greenhouse', 'Lever', 'Arbeitnow'], disabledSources: [],
     effective: {
       roleFamilies: roleFamilies.length ? roleFamilies : defaults.roleFamilies, rolesAreDefaults: !roleFamilies.length && usesStarting,
       countries: preferredCountries.length ? preferredCountries : defaults.countries, countriesAreDefaults: !preferredCountries.length && usesStarting,
@@ -404,6 +405,17 @@ describe('JobSearchPreferencesComponent', () => {
       expect(text('minimum-hint')).not.toContain('While the field is empty');
     });
 
+    it('is a text field with a number keyboard, and takes a number with blanks around it', async () => {
+      await open(preferences());
+      expect(field().type).toBe('text');
+      expect(field().getAttribute('inputmode')).toBe('numeric');
+
+      await type(field(), ' 45 ');
+      await submit();
+
+      expect(sent().minimumSkillCoveragePercent).toBe(45);
+    });
+
     it('takes a saved minimum away when the field is emptied, so that the starting value applies again', async () => {
       await open(preferences({ minimumSkillCoveragePercent: 50 }));
       expect(field().value).toBe('50');
@@ -417,7 +429,9 @@ describe('JobSearchPreferencesComponent', () => {
       expect(text('minimum-hint')).toContain('While the field is empty');
     });
 
-    it.each(['45.5', '101', '-1'])('does not save "%s", and says what is expected', async entered => {
+    // Review 3: the field was a number field, which hands over nothing for text it cannot read. "abc" was then taken
+    // for a field that was emptied, and the saved minimum was taken away.
+    it.each(['45.5', '101', '-1', 'abc', '45%', '1e1', '4 5'])('does not save "%s", and says what is expected', async entered => {
       await open(preferences({ minimumSkillCoveragePercent: 50 }));
 
       await type(field(), entered);
@@ -484,7 +498,7 @@ describe('JobSearchPreferencesComponent', () => {
       expect(text('fit-hint')).toContain('While the field is empty');
     });
 
-    it.each(['70.5', '101', '-1'])('does not save "%s", and says what is expected', async entered => {
+    it.each(['70.5', '101', '-1', 'abc', '70%', '7e1', '7 0'])('does not save "%s", and says what is expected', async entered => {
       await open(preferences({ minimumFitScore: 70 }));
 
       await type(field(), entered);
@@ -523,7 +537,8 @@ describe('JobSearchPreferencesComponent', () => {
   });
 
   it('names every setting the user has chosen when it saves, and the two that have a starting value once they are decided', async () => {
-    const chosen = ['linkedInProfileUrl', 'locationKeywords', 'preferredCountries', 'priorityCountries', 'roleFamilies', 'salaryExpectation', 'sponsorshipMode', 'workAuthorization', 'workModes'];
+    // Since step 2.5 the switches of the job sources are among them, while the app names sources to switch.
+    const chosen = ['disabledSources', 'linkedInProfileUrl', 'locationKeywords', 'preferredCountries', 'priorityCountries', 'roleFamilies', 'salaryExpectation', 'sponsorshipMode', 'workAuthorization', 'workModes'];
     await open(preferences({ preferredCountries: ['Germany'], salaryExpectation: ' EUR 85,000 ', workAuthorization: '  ' }));
 
     await submit();
@@ -539,6 +554,95 @@ describe('JobSearchPreferencesComponent', () => {
     expect(Object.keys(sent()).sort()).toEqual([...chosen, 'includeRemoteWithoutArea', 'minimumSkillCoveragePercent'].sort());
     expect(sent().minimumSkillCoveragePercent).toBe(45);
     expect(sent().includeRemoteWithoutArea).toBe(true);
+  });
+
+  // Phase 2, step 2.5: the user decides which job sources a discovery asks.
+  describe('job sources', () => {
+    const boxes = () => Array.from(page.querySelectorAll<HTMLInputElement>('[data-testid="sources"] input[type="checkbox"]'));
+    const state = () => boxes().map(box => [box.closest('label')!.textContent!.trim(), box.checked]);
+
+    it('shows a box for every source of the app, ticked unless the user switched the source off', async () => {
+      await open(preferences({ disabledSources: ['Lever'] }));
+
+      expect(state()).toEqual([['Greenhouse', true], ['Lever', false], ['Arbeitnow', true]]);
+      expect(page.querySelector('[data-testid="sources"]')!.getAttribute('role')).toBe('group');
+      expect(page.querySelector('[data-testid="sources"]')!.getAttribute('aria-labelledby')).toBe('sources-heading');
+      expect(text('sources-hint')).toBe('Discovery asks the sources that are ticked. One that is not ticked is not asked, and each discovery names it.');
+      expect(text('gone-sources')).toBeNull();
+    });
+
+    it('saves the sources that are not ticked, in the order of the app, and a source that is ticked again is asked again', async () => {
+      await open(preferences());
+
+      boxes()[2].click();
+      boxes()[0].click();
+      await settle();
+      await submit();
+
+      expect(sent().disabledSources).toEqual(['Greenhouse', 'Arbeitnow']);
+      expect(state()).toEqual([['Greenhouse', false], ['Lever', true], ['Arbeitnow', false]]);
+
+      boxes()[0].click();
+      await settle();
+      await submit();
+
+      expect(sent().disabledSources).toEqual(['Arbeitnow']);
+    });
+
+    it('sends an empty list when every source is ticked, which takes a saved switch away', async () => {
+      await open(preferences({ disabledSources: ['Lever'] }));
+
+      boxes()[1].click();
+      await settle();
+      await submit();
+
+      expect(sent().disabledSources).toEqual([]);
+    });
+
+    it('says that a discovery would find nothing when no source is ticked', async () => {
+      await open(preferences({ disabledSources: ['Greenhouse', 'Lever'] }));
+      expect(text('sources-hint')).not.toContain('None is ticked');
+
+      boxes()[2].click();
+      await settle();
+
+      expect(text('sources-hint')).toContain('None is ticked, so a discovery would ask no source and find nothing.');
+    });
+
+    it('names a saved switch for a source the app no longer has, and does not send it: the API takes no name it does not know', async () => {
+      await open(preferences({ disabledSources: ['Monster', 'Lever'] }));
+
+      expect(text('gone-sources')).toBe('A switch is saved for Monster, which this version of the app does not have. It is taken out when you save.');
+      expect(state()).toEqual([['Greenhouse', true], ['Lever', false], ['Arbeitnow', true]]);
+
+
+      await submit();
+
+      expect(sent().disabledSources).toEqual(['Lever']);
+      expect(text('gone-sources')).toBeNull();
+    });
+
+    it('does not count a switch for a source it does not have as a box that is not ticked', async () => {
+      await open(preferences({ disabledSources: ['Monster', 'Lever', 'Greenhouse'] }));
+
+      // Three switches are saved and the app has three sources, but one of the three is still asked.
+      expect(state()).toEqual([['Greenhouse', false], ['Lever', false], ['Arbeitnow', true]]);
+      expect(text('sources-hint')).not.toContain('None is ticked');
+
+      await submit();
+
+      expect(sent().disabledSources).toEqual(['Greenhouse', 'Lever']);
+    });
+
+    it('shows no boxes and sends no switches when the app names no source', async () => {
+      await open(preferences({ knownSources: [], disabledSources: [] }));
+
+      expect(page.querySelector('[data-testid="sources"]')).toBeNull();
+
+      await submit();
+
+      expect('disabledSources' in sent()).toBe(false);
+    });
   });
 
   it('keeps its icons from being read aloud', async () => {

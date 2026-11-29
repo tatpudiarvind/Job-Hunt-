@@ -140,6 +140,59 @@ public sealed class JsonListRepositoryUpdateTests : IDisposable
         Assert.Equal(2, ((PlainRepository)repository).Upserts);
     }
 
+    // ---- Step 2.6: what a discovery run found out about every stored job is written in one step
+
+    [Fact]
+    public async Task ChangingEveryItem_ChangesThoseTheChangeChanges_AndWritesTheFileOnce()
+    {
+        var store = new CountingStore(FileStore());
+        var repository = await RepositoryAsync(store);
+        var other = Guid.NewGuid();
+        await repository.UpsertAsync(new Tally(other, 4, "another"), CancellationToken.None);
+        var savesBefore = store.Saves;
+
+        var changed = await repository.UpdateAllAsync(stored => stored.Count > 0 ? stored with { Count = stored.Count + 1 } : stored, CancellationToken.None);
+        var none = await repository.UpdateAllAsync(stored => stored, CancellationToken.None);
+
+        Assert.Equal((1, 0), (changed, none));
+        Assert.Equal(savesBefore + 1, store.Saves);
+        Assert.Equal([0, 5], (await new JsonListRepository<Tally>(FileStore(), t => t.Id).ListAsync(CancellationToken.None)).Select(t => t.Count).Order());
+    }
+
+    [Fact]
+    public async Task WhenChangingEveryItemFails_NothingIsChanged_InMemoryOrInTheFile()
+    {
+        var store = new CountingStore(FileStore());
+        var repository = await RepositoryAsync(store);
+        var other = Guid.NewGuid();
+        await repository.UpsertAsync(new Tally(other, 4, "another"), CancellationToken.None);
+        var before = File.ReadAllBytes(FilePath);
+
+        // The file cannot be written; a change gives an item another id; a change throws on the second item.
+        store.FailNextSave = true;
+        await Assert.ThrowsAsync<IOException>(() => repository.UpdateAllAsync(stored => stored with { Count = 9 }, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => repository.UpdateAllAsync(stored => stored.Id == other ? stored with { Id = Guid.NewGuid() } : stored with { Count = 9 }, CancellationToken.None));
+        await Assert.ThrowsAsync<FormatException>(() => repository.UpdateAllAsync(stored => stored.Id == other ? throw new FormatException() : stored with { Count = 9 }, CancellationToken.None));
+
+        Assert.Equal([0, 4], (await repository.ListAsync(CancellationToken.None)).Select(t => t.Count).Order());
+        Assert.Equal(before, File.ReadAllBytes(FilePath));
+    }
+
+    [Fact]
+    public async Task ARepositoryWithoutAStepOfItsOwn_StillChangesEveryItem()
+    {
+        IRepository<Tally> repository = new PlainRepository();
+        await repository.UpsertAsync(new Tally(id, 2, "as created"), CancellationToken.None);
+        await repository.UpsertAsync(new Tally(Guid.NewGuid(), 0, "another"), CancellationToken.None);
+
+        var changed = await repository.UpdateAllAsync(stored => stored.Count > 0 ? stored with { Count = 7 } : stored, CancellationToken.None);
+
+        Assert.Equal(1, changed);
+        Assert.Equal(7, (await repository.GetAsync(id, CancellationToken.None))!.Count);
+        // Written twice when they were created, and once for the one change.
+        Assert.Equal(3, ((PlainRepository)repository).Upserts);
+    }
+
     private sealed record Tally(Guid Id, int Count, string Note);
 
     private sealed class CountingStore(IJsonStore<List<Tally>> inner) : IJsonStore<List<Tally>>

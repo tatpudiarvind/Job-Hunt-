@@ -7,7 +7,7 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 | Baseline commit | `808da83` on `main` ("Arvind/analyze all jobs (#14)") |
 | Measured | 21–23 November 2026 on Windows 11, .NET SDK 10.0.402, Node 24.18.1, npm 11.16.0 |
 | Scope | 10 source projects, 7 test projects, the Angular app, scripts and docs |
-| Since the baseline | Phase 1 is implemented, has been reviewed and verified (sections 10.5 and 11.6), and is committed on the branch `arvind-tatpudi-global-career-agent`, one commit per step. It consists of PR 1, candidate facts and resume import trust ([section 10](#10-phase-1-pr-1-candidate-facts-and-resume-import-trust)), and the rest of the phase ([section 11](#11-phase-1-the-rest-of-the-phase)). [Section 12](#12-phase-2-file-level-plan) is the proposed plan for Phase 2; none of it is built. Sections 2 to 9 describe the baseline unless a line says otherwise. |
+| Since the baseline | Phase 1 is implemented, has been reviewed and verified (sections 10.5 and 11.6), and is committed on the branch `arvind-tatpudi-global-career-agent`, one commit per step. It consists of PR 1, candidate facts and resume import trust ([section 10](#10-phase-1-pr-1-candidate-facts-and-resume-import-trust)), and the rest of the phase ([section 11](#11-phase-1-the-rest-of-the-phase)). [Section 12](#12-phase-2-file-level-plan) was the plan for Phase 2. Phase 2 is built, reviewed and verified ([section 13](#13-phase-2-as-built)) and is not committed yet. [Section 14](#14-phase-3-file-level-plan) proposes Phase 3. Sections 2 to 9 describe the baseline unless a line says otherwise. |
 
 **Reading the references.** Code paths are relative to `src/ArvindJobHunter.<Project>/`, so `Application/Features/JobService.cs` means `src/ArvindJobHunter.Application/Features/JobService.cs`. Tests are written `Suite · Class.Method`, where the suite is a project under `tests/` (`Api.Tests` is `tests/ArvindJobHunter.Api.Tests`). Line numbers (`L92`) refer to the baseline commit.
 
@@ -24,7 +24,7 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 2. **The approval-first kernel is implemented and well tested.** Approvals are bound to a payload hash, an action, a mode and an expiry. They are consumed once, and every execution goes through `ExecuteApprovedActionCommand` and `ExternalActionGuard`.
 3. **The trust gap named in the plan is real, and wider than one line.** CV import marks extracted facts verified, overwrites the profile, deletes earlier CV facts, and turns keywords found in the CV into verified preferences. A nine-line sample CV produced ten verified facts, two of them certifications the CV does not contain (section 6). **Closed by Phase 1, PR 1 (section 10).**
 4. **Generated resume text is not required to carry evidence.** On a fresh install with no verified facts, "Prepare application" proposed a resume change with an empty evidence list and the invented phrase "verified experience in modern .NET technologies", and requested approval for it (R3). **Closed by Phase 1 (section 11.1).**
-5. **Job discovery and browser apply exist.** The README and roadmap said they did not. Discovery is hard-wired for a sponsorship-required search: sponsorship is always required, the 60% skill threshold is a constant, and the default Jobs list hides every job that does not mention sponsorship, including jobs the user adds by hand (R5). The sponsorship check itself can read a refusal as an offer (R6). **Still so; it is the subject of Phase 2 (section 12).**
+5. **Job discovery and browser apply exist.** The README and roadmap said they did not. Discovery is hard-wired for a sponsorship-required search: sponsorship is always required, the 60% skill threshold is a constant, and the default Jobs list hides every job that does not mention sponsorship, including jobs the user adds by hand (R5). The sponsorship check itself can read a refusal as an offer (R6). **Closed by Phase 2 (section 13), which is not committed yet.**
 6. **Missing entirely:** LinkedIn profile audit, GitHub and portfolio review, ATS keyword estimate, per-edit accept/reject, Kanban board, offer tracker, funnel analytics.
 7. **First-run seeding of the author's profile is already gone** and has a regression test. Some author-specific strings remain (R21). **Removed in Phase 1 (section 11.3).**
 8. **Security has improved since the October review.** Secrets are in a protected store and password reset needs the current password. Still open: host filtering is off (R4), account setup is not rate limited and authentication changes are not audited (R12). **All three closed by Phase 1 (section 11.4).**
@@ -116,7 +116,7 @@ The API only uses the Worker when both `Worker:BaseUrl` and `Worker:SharedSecret
 | Lever | `api.lever.co/v0/postings/{account}?mode=json` | 6 accounts hard-coded in the same file |
 | Arbeitnow | `www.arbeitnow.com/api/job-board-api?page=N` | First 5 pages |
 
-All three are always registered (`Infrastructure/DependencyInjection.cs`). There is no per-source switch, the sources are queried one after another with a 20-second timeout per request, and none has a test.
+All three are always registered (`Infrastructure/DependencyInjection.cs`). There is no per-source switch, the sources are queried one after another with a 20-second timeout per request, and none has a test. **Since Phase 2** (section 13.1, step 2.5) the boards are configuration (`Discovery:Greenhouse:Boards`, `Discovery:Lever:Accounts`, `Discovery:Arbeitnow:MaxPages`, `Discovery:Limits`), each source can be switched off in Settings, they are asked side by side within limits, each reports how it answered, and `IntegrationTests · JobSourceTests` tests each of them.
 
 ### 3.4 Settings
 
@@ -127,6 +127,7 @@ All three are always registered (`Infrastructure/DependencyInjection.cs`). There
 | `job-search-preferences.json` (`JobSearchPreferences`) | Preferred countries, preferred roles, work mode, salary expectation (free text), work authorisation (free text), LinkedIn URL, LinkedIn URL detected in the CV |
 | `Worker/appsettings.json` | `Worker:Port`, `SharedSecret`, `OutputDirectory`, `BrowserDirectory`, `Headless`, `DownloadsDirectory` |
 | Constants in code | Sponsorship always required (`JobDiscoveryService.cs` L224), 60% skill threshold (L17), default country list (L20), country keywords, technology vocabulary (L73), sponsorship phrases (L83, L89), 11 country resume profiles (`Domain/Entities/CountryProfile.cs`), site selectors (`Worker/Browser/sites.json`) |
+| Since Phase 2 | `appsettings.json` gains `Discovery:Defaults` (starting roles, countries, priorities, minimum skill match) and the source keys above. `job-search-preferences.json` gains role families with aliases, priority countries, places, work modes, the sponsorship setting, the two minimums, the decision about remote roles without a place and the sources switched off (section 13.1, step 2.2). Of the constants in the row above, the sponsorship requirement and the country list are gone, and the 60% threshold is only the value used when configuration names none. The country keywords and the sponsorship phrases are replaced by the location normaliser's country catalogue and the classifier's rules, which are code. The rest is unchanged. |
 
 ### 3.5 Web routes
 
@@ -161,25 +162,25 @@ Status after Phase 1. Rows marked PR 1 or Phase 1 changed since the baseline; se
 |---|---|---|---|
 | Manual entry and import preview from a URL | Implemented | `Api/Endpoints/JobEndpoints.cs`, `Infrastructure/Jobs/HttpJobPostingFetcher.cs`. `IntegrationTests · HttpJobPostingFetcherTests` (10 tests) | |
 | Capture from the visible browser and saved searches, one page at the user's request | Implemented | `Api/Endpoints/SubmissionEndpoints.cs` (`/api/browser/*`), `Worker/Browser/BrowserSessionManager.cs`, `Worker/Browser/JobLinkFilter.cs`. `Api.Tests · BrowserEndpointsTests`, `Worker.Tests · JobLinkFilterTests` | Saved searches may point at LinkedIn or Indeed result pages (R10). |
-| Source abstraction with three adapters | Partial | `Application/Abstractions/IJobDiscoverySource.cs`, `Infrastructure/Jobs/*JobDiscoverySource.cs` | Adapters are untested, always on, with hard-coded boards and no limit on response size or concurrency (R13). |
-| Filter, rank, de-duplicate, import | Partial | `Application/Features/JobDiscoveryService.cs`. `Application.Tests · JobDiscoveryServiceTests`, `Api.Tests · JobDiscoveryApiTests.DiscoverEndpoint_ReturnsOnlyImportedUkEuSponsoredJobs` | Sponsorship is always required and the skill threshold is fixed (R6). De-duplication compares the raw URL, or title, company and location (L368). |
-| Source status and failure visibility | Partial | Result carries source names and free-text notes | A failing board is logged and skipped; the user is not told (R13). |
-| Editable preferences | Partial | `GET` and `PUT /api/settings/job-search-preferences`. `IntegrationTests · JsonJobSearchPreferencesProviderTests` | No role aliases, city or region, language, seniority, salary range, sponsorship mode, freshness or source selection. Saving twice merges the roles (R11). |
-| Sponsorship evidence | **Risky** | `Domain/Entities/JobEvidence.cs` (`UNKNOWN`, `MENTIONED`, `EXCLUDED`), `JobDiscoveryService.EvaluateSponsorship` (L358). `Application.Tests · ApplicationPackageServiceTests.Sponsorship_IsUnknown_WhenPostingIsSilent_AndKeepsMatchedPhrase` | A refusal can be read as an offer, relocation counts as sponsorship, no snippet or URL is kept, and the user cannot correct the status (R6). |
-| Language, work mode, seniority and salary from the posting | Missing | Work mode is a keyword bonus only. Seniority exists in `JobAnalysis.SeniorityLevel`. | |
-| External ID, canonical URL, posted date, first and last seen, stale handling | Missing | `DiscoveredJobPosting.ExternalId` and `PostedAt` are parsed, then dropped. | |
+| Source abstraction with three adapters | Implemented (Phase 2; was Partial) | `Application/Abstractions/IJobDiscoverySource.cs`, `Infrastructure/Jobs/*JobDiscoverySource.cs`, `JobSourceHttp.cs`, `JobSourceOptions.cs`. `IntegrationTests · JobSourceTests`, `Api.Tests · JobSourceApiTests` | No source was added (section 13.8). |
+| Filter, rank, de-duplicate, import | Implemented (Phase 2; was Partial) | `Application/Features/JobDiscoveryService.cs`. `Application.Tests · JobDiscoveryServiceTests`, `Api.Tests · JobDiscoveryApiTests`, `JobIdentityApiTests` | Across sources the same role is matched by title, employer and place (section 13.9). |
+| Source status and failure visibility | Implemented (Phase 2; was Partial) | `JobSourceStatus` in the result; **Sources of this search** on the Jobs page. `Application.Tests · JobDiscoveryServiceTests`, `Api.Tests · JobSourceApiTests` | |
+| Editable preferences | Implemented (Phase 2; was Partial) | `Application/Features/JobSearchPreferencesService.cs`, `Web/src/app/features/settings/job-search-preferences.component.ts`. `Application.Tests · JobSearchPreferencesServiceTests`, `Api.Tests · JobSearchPreferencesApiTests`, `IntegrationTests · JobStoreCompatibilityTests` | No language, seniority, salary range or freshness window. |
+| Sponsorship evidence | Implemented (Phase 2; was **Risky**) | `Domain/Entities/JobEvidence.cs`, `Application/Features/SponsorshipClassifier*.cs`, `JobService.SetSponsorshipAsync`. `Application.Tests · SponsorshipClassifierTests`, `Api.Tests · SponsorshipApiTests` | A reading of English text, with the known limits of section 13.2. |
+| Language, work mode, seniority and salary from the posting | Partial (Phase 2; was Missing) | Work mode is a part of the fit score, read from the posting's words; seniority exists in `JobAnalysis.SeniorityLevel`. | Language and salary are not read. |
+| External ID, canonical URL, posted date, first and last seen, stale handling | Implemented (Phase 2; was Missing) | `Domain/Entities/Job.cs`, `JobUrl.cs`, `JobDiscoveryService.cs`. `Domain.Tests · JobIdentityTests`, `Application.Tests · JobDiscoveryServiceTests`, `Api.Tests · JobIdentityApiTests` | Only a board that was read to its end can tell that a posting is gone. |
 | Discovery runs only when the user asks | Implemented | No hosted services exist; discovery starts from `POST /api/jobs/discover`. | |
-| Jobs list | **Risky** | `JobEndpoints.cs` L17–L23, `Web/src/app/features/jobs/jobs.component.ts` L256 | Hides jobs without a sponsorship mention (R5). |
+| Jobs list | Implemented (Phase 2; was **Risky**) | `JobEndpoints.cs`, `Web/src/app/features/jobs/jobs.component.ts`. `Api.Tests · SponsorshipApiTests`, Vitest `jobs.component.spec.ts` | Every job is listed. No filter by country or source yet. |
 
 ### 4.3 Job fit ranking (plan 4.3)
 
 | Capability | Status | Evidence | Gap |
 |---|---|---|---|
-| Discovery ranking | Partial | `JobDiscoveryService.Rank` (L228–L244) adds points for skills, role, preferences, sponsorship, country and work mode, and builds reasons. | Score and reasons are neither stored nor returned. |
-| Match score for a job | **Risky** | `Agents/Tools/Tools.cs` `MatchJobTool` (L36–L52). `Agents.Tests · ToolRobustnessTests.MatchJobTool_AcceptsDecimalAndStringScores` | The score comes from the LLM (R8). No breakdown, weights or version. |
-| Preferred-country bonus | Implemented | `CountryProfiles.BoostForPreferredCountry`. `Domain.Tests · PreferredCountryBoostTests` | |
-| Thresholds the user can choose | Partial | `Runtime:QualificationThreshold` in configuration | Not editable in the app. The discovery threshold is a constant. |
-| Reasons shown to the user | Partial | Job detail shows the match reason and matched and missing skills. | Discovery reasons are not shown. |
+| Discovery ranking | Implemented (Phase 2; was Partial) | `JobDiscoveryService.Rank` orders the postings in scope by skill share, role, place and work mode; postings below the minimum are counted and the closest returned. | The order is not stored with a job; the fit score is, once the job is analysed. |
+| Match score for a job | Implemented (Phase 2; was **Risky**) | `Application/Features/JobFitScoring.cs`, called by `MatchJobTool`. `Application.Tests · JobFitScoringTests`, `Api.Tests · FitScoreApiTests` | The weights are versioned constants, not settings. |
+| Preferred-country bonus | Replaced (Phase 2) | A priority country earns the most points of the location part of the fit score. `CountryProfiles.BoostForPreferredCountry` and its tests are gone. | |
+| Thresholds the user can choose | Implemented (Phase 2; was Partial) | Minimum fit score and minimum skill match in Settings; `Runtime:QualificationThreshold` and `Discovery:Defaults` give the starting values. | |
+| Reasons shown to the user | Implemented (Phase 2; was Partial) | The job page shows each part of the score with what it rests on; the list shows the main reasons; discovery says what it left out and why. | |
 | Separate fit score and ATS score | Missing | | |
 
 ### 4.4 LinkedIn audit and 4.5 GitHub and portfolio review (plan 4.4, 4.5)
@@ -267,7 +268,7 @@ Ordered by impact on the product's promise that nothing untrue or unapproved lea
 
 ### Medium
 
-**R5. The Jobs list hides jobs.** `GET /api/jobs` returns only jobs in a target country whose text matches a sponsorship phrase unless `?all=true` is passed (`JobEndpoints.cs` L17–L23), and the Jobs page never passes it (`jobs.component.ts` L256). Observed: a job added by hand for "Berlin, Germany" was saved and then absent from the listing the Jobs page uses. The Dashboard, Applications and Interview prep pages do pass `all=true`, so such a job stays reachable only indirectly, through the job picker on the Interview prep page. Phase 2, or Phase 1 if you prefer (decision D6).
+**R5. The Jobs list hides jobs.** `GET /api/jobs` returns only jobs in a target country whose text matches a sponsorship phrase unless `?all=true` is passed (`JobEndpoints.cs` L17–L23), and the Jobs page never passes it (`jobs.component.ts` L256). Observed: a job added by hand for "Berlin, Germany" was saved and then absent from the listing the Jobs page uses. The Dashboard, Applications and Interview prep pages do pass `all=true`, so such a job stays reachable only indirectly, through the job picker on the Interview prep page. Phase 2, or Phase 1 if you prefer (decision D6). **Fixed in Phase 2** (section 13.1, step 2.1): every job is listed.
 
 **R6. Sponsorship logic is hard-coded and overstates.** Discovery always requires sponsorship (`JobDiscoveryService.cs` L224), and `ApplicationPackageService.cs` L110 blocks any job that excludes it. The classifier matches fixed phrases: 16 positive (L83–L87) and 5 negative (L89–L92). Measured against the baseline code:
 
@@ -280,21 +281,21 @@ Ordered by impact on the product's promise that nothing untrue or unapproved lea
 | "Sponsorship is not available." | `UNKNOWN` |
 | "Unfortunately we cannot sponsor work permits." | `EXCLUDED` |
 
-A job classified `MENTIONED` is imported by discovery and shown in the Jobs list. Phase 2.
+A job classified `MENTIONED` is imported by discovery and shown in the Jobs list. Phase 2. **Fixed in Phase 2** (section 13.1, step 2.1, and section 13.2): each of the six sentences above is read as what it says, and the user chooses whether sponsorship counts.
 
 **R7. Preferences and certifications are guessed from keywords.** `DetectPreferences` (`ResumeAnalysisService.cs` L229–L235) creates a preference fact for each of "Remote", "UK", "Europe", "Visa Sponsorship", "Relocation" and others that appears anywhere in the CV. `IsCertificationLine` (L257) treats up to three lines that mention "cert", "aws", "azure" or "scrum" as certifications. Both fill in when the model returns none, and R1 then verifies them. **Fixed in Phase 1, PR 1** (section 10): both scans are gone, and a certification or preference is proposed only from a section with that heading.
 
-**R8. The match score is produced by the LLM.** `MatchJobTool` asks the model for the score and clamps it (`Tools.cs` L50). With a real provider the same job can score differently on each run. Phase 2.
+**R8. The match score is produced by the LLM.** `MatchJobTool` asks the model for the score and clamps it (`Tools.cs` L50). With a real provider the same job can score differently on each run. Phase 2. **Fixed in Phase 2** (section 13.1, step 2.4): rules work the score out; the model only reads the posting.
 
 **R9. Gmail read access is requested but unused.** The OAuth scope list includes `gmail.readonly` (`GoogleOAuthService.cs` L39) and four read endpoints exist (`ReadModelEndpoints.cs` L283), but the web app calls none of them. `docs/gmail-integration.md` used to say the mailbox is never read; it now states what the code does. Decision D4.
 
 **R10. Automation on LinkedIn and Indeed.** `Worker/Browser/sites.json` defines form adapters for both; they are off by default (`SiteSettings.Defaults`). The form filler imitates a person's typing rhythm (`JobSiteAdapters.cs` L46, L147), and the user guide suggests LinkedIn and Indeed result pages as saved searches, which reads job links from a page behind the user's login. The plan forbids scraping these sites and working around anti-bot controls. Decision D5.
 
-**R11. Saving preferences twice merges the roles.** The Settings page shows roles joined by commas (`settings.component.ts` L432) but splits only on new lines when saving (L461). After the second save, "Backend Engineer, .NET Developer" is one role. Phase 2.
+**R11. Saving preferences twice merges the roles.** The Settings page shows roles joined by commas (`settings.component.ts` L432) but splits only on new lines when saving (L461). After the second save, "Backend Engineer, .NET Developer" is one role. Phase 2. **Fixed in Phase 2** (section 13.1, step 2.2).
 
 **R12. Authentication gaps.** `POST /api/auth/setup` creates the account and is not rate limited (`AuthEndpoints.cs` L17). Sign-up and password reset are logged but not written to the audit trail. "Forgot password" requires the current password, so a forgotten password cannot be recovered. Phase 1. **Fixed in Phase 1** (section 11.4): a one-time recovery code, rate limits on every account request, an audit event for each account change and each refused reset, and a refusal, before anything is counted, of what a page on another site posts.
 
-**R13. Discovery failures are invisible and adapters are untested.** Each adapter catches a failing board, logs it and continues, so the result looks complete. Responses are read whole with no size limit. Phase 2.
+**R13. Discovery failures are invisible and adapters are untested.** Each adapter catches a failing board, logs it and continues, so the result looks complete. Responses are read whole with no size limit. Phase 2. **Fixed in Phase 2** (section 13.1, step 2.5).
 
 **R14. CV text goes to the configured LLM without notice.** The first 8,000 characters, including contact details, are sent on upload (`ResumeAnalysisService.cs` L104–L114), and each "Prepare application" sends the text of every paragraph of the master resume (`Tools.cs` L87–L90). The provider is chosen independently of the execution mode, so with a cloud provider this text leaves the machine in DEMO and DRY_RUN as well. Phase 1: say so before upload and offer heuristics only. **Partly addressed in PR 1:** an upload no longer sends anything, and the import page says which provider will read the resume before the user starts the read. Still open: the same notice before "Prepare application", and a switch to read with the built-in rules only while a provider is configured (task 21). **Closed in Phase 1** (section 11.5): the Jobs pages and Settings say which provider does the work and what each action sends, and the import page can read the resume on this computer although a provider is configured. What remains is minimisation: contact details in the resume text are not masked before it is sent.
 
@@ -461,7 +462,7 @@ None of these was answered before Phase 1 was built. The last column says what w
 | D3 | Sample data for trying the app: none, or an explicit "load sample workspace" action? | An explicit action whose facts are labelled as samples. Never loaded automatically. | **Built as a script** the user runs (`scripts/load-sample-workspace.ps1`, section 11.3). A button in the app is left open: it would put sample facts into a workspace that can later be switched to LIVE. |
 | D4 | Gmail read access (`gmail.readonly` and four endpoints): remove it, or keep it for reply tracking in Phase 5? | Remove it now and request it again when a feature needs it. | **Open.** Not touched. |
 | D5 | LinkedIn and Indeed form adapters, typing that imitates a person, and saved searches on their result pages: keep, restrict or remove? | Remove the two adapters and the typing imitation, and stop recommending those sites for saved searches. Keep the generic adapter for company career sites. | **Open.** Not touched. |
-| D6 | Show every job in the Jobs list with sponsorship as a badge and a filter: now or in Phase 2? | Phase 1. It is a small change and jobs currently disappear. | **Not built.** It is the first step of the Phase 2 plan (section 12.3, step 2.1), together with the sponsorship statuses it needs for the badge. |
+| D6 | Show every job in the Jobs list with sponsorship as a badge and a filter: now or in Phase 2? | Phase 1. It is a small change and jobs currently disappear. | **Not built in Phase 1. Built in Phase 2** (section 13.1, step 2.1), together with the sponsorship statuses it needs for the badge. |
 | D7 | Add `<clear />` and package source mapping to `nuget.config`? | Yes, unless a private feed is required for this repository. | **Open.** Not touched (group F). |
 | D8 | Password recovery: one-time recovery code, or current password only? | Recovery code, shown once at sign-up. | **Built as recommended** (section 11.4). To be confirmed. |
 
@@ -879,7 +880,7 @@ The web app follows all of these. A script or another client that called `setup`
 
 ## 12. Phase 2: file-level plan
 
-**Not started. No Phase 2 code exists.** This section is the proposal to review before any of it is written. Phase 2 is the plan's "global discovery and explainable fit" (plan sections 4.2, 4.3 and 6). It extends `IJobDiscoverySource` and `JobDiscoveryService`; it adds no second discovery path, no new job site, no background refresh and nothing that reads a site behind a login.
+**Built: section 13 says what was built and where it differs from this plan.** This section is the proposal as it was reviewed before any of it was written. Phase 2 is the plan's "global discovery and explainable fit" (plan sections 4.2, 4.3 and 6). It extends `IJobDiscoverySource` and `JobDiscoveryService`; it adds no second discovery path, no new job site, no background refresh and nothing that reads a site behind a login.
 
 ### 12.1 What the code does today, and what has to change
 
@@ -1033,3 +1034,173 @@ Six pull-request-sized steps, in this order. Each one carries its tests and its 
 | P5 | D2, the branch order | Before Phase 2. |
 | P6 | D5, the LinkedIn and Indeed adapters | Before step 2.5, which adds the per-source switches. |
 | P7 | A stale posting: after how many days without being seen, and hidden by default or marked? | 14 days, marked and kept in the list. |
+
+## 13. Phase 2: as built
+
+Built as the six steps of section 12.3, each reviewed and tested before the next began, and the whole phase reviewed three times by independent reviewers, one of them reading the sponsorship classifier adversarially. Verified on 27 November 2026 (section 13.6). **Not committed:** the work is in the working tree of the branch `arvind-tatpudi-global-career-agent`, on top of the Phase 1 commits, until it is approved. The Phase 1 commits are not pushed either, because the machine's credential helper gave no GitHub login.
+
+### 13.1 What each step does
+
+| Step | What it does | Main files |
+|---|---|---|
+| 2.1 Sponsorship evidence and the Jobs list (R5, R6, D6) | Every job is listed. A classifier reads what a posting says about visa sponsorship as one of five statuses and keeps the sentence the status rests on, the address of the posting, when it was read and the version of the rules. The user can set a status of their own with a note; a later reading never replaces it, and both changes are audited (`SPONSORSHIP_CORRECTED`, `SPONSORSHIP_CORRECTION_REMOVED`). Three settings decide what discovery imports and what the list shows first: Relaxed (the default), Strict and Off; none hides a job for good. A job read by earlier rules is read again when it is listed; its file entry changes only when the job is next saved. | `Domain/Entities/JobEvidence.cs`, `Application/Features/SponsorshipClassifier*.cs` (six files), `JobService.SetSponsorshipAsync`, `ApplicationPackageService.cs`, `Api/Endpoints/JobEndpoints.cs`, `Infrastructure/Persistence/JsonStorage.cs`, `Web/src/app/features/jobs/sponsorship.ts`, `jobs.component.ts`, `job-detail.component.ts` |
+| 2.2 Editable preferences (R11) | Roles with aliases, target and priority countries, other places to count, whether remote roles that name no place count, work modes, the minimum skill match, the minimum fit score, the sponsorship setting and the job sources to ask. Starting values come from configuration (`Discovery:Defaults`) and apply only while the user has saved nothing for a setting; nothing writes them into the user's data, and the pages say when they apply. Validation and the audit event `JOB_SEARCH_PREFERENCES_UPDATED` are in a service; a field that a request leaves out stays as saved. The form is a component of its own with one row per role, so saving twice keeps two roles as two. | `Application/Abstractions/IJobSearchPreferencesProvider.cs`, `Features/JobSearchPreferencesService.cs`, `Api/DiscoveryConfiguration.cs`, `Api/appsettings.json`, `Web/src/app/features/settings/job-search-preferences.component.ts` |
+| 2.3 Locations and role aliases | One normaliser says where a job is: the country, the city, and whether it is remote and for which area, read from the location, or from a sentence of the description that says where the role is. A head office named elsewhere is not taken. "Remote" without a place is "remote, area not stated", counted or left out as the user chose, and never taken for every country. A title matches a role by the words that tell roles apart, in their usual spellings; engineer, developer and programmer are one word, and nothing else is derived. | `Domain/Entities/LocationNormalizer.cs`, `CountryProfile.cs`, `Application/Features/RoleMatcher.cs` |
+| 2.4 Fit score with its breakdown (R8) | The score is worked out by fixed rules (`JobFitScoring`, rules version 1) from the stored analysis, the verified skills and the preferences: required skills 45, preferred skills 10, role 15, location 10, work mode 5, visa sponsorship 10, freshness 5. A part that cannot be evaluated is left out of the total. The breakdown is stored with the match and shown on the job page, and the list shows the main reasons. No model gives a score. **Update score** (`POST /api/jobs/{id}/score`) works the score out again from the stored analysis without a model; a match that is out of date because a skill was verified or withdrawn is renewed the same way. A job is marked as qualified only when the score reaches the user's minimum and rests on required skills. The analysis no longer sends the names of the verified skills to the AI provider. | `Application/Features/JobFitScoring.cs`, `Agents/Tools/Tools.cs` (`MatchJobTool`), `Agents/AgentOrchestrator.cs`, `Agents/Llm/DemoLlmProvider.cs`, `Domain/Entities/Job.cs` |
+| 2.5 Source status, limits and adapter tests (R13) | Each source says how it answered (`OK`, `PARTIAL`, `FAILED`, `DISABLED`), what went wrong where, and how many postings it listed and kept; the result says what is missing and why, and a run that could read no source says that, not that there are no jobs. Three sources are asked at a time and four boards of a source; an answer is read up to 32 MB and 30 seconds, and a redirect is followed only to the same host over https. The boards are configuration (`Discovery:Greenhouse:Boards`, `Discovery:Lever:Accounts`, shipped with the lists earlier versions had compiled in), and a source can be switched off in Settings. The answer of a source is used again for the same search for 10 minutes; **Ask the sources again** asks anew. A posting keeps its lines (headings and lists), including one read from its address, and Lever's closing text is read. | `Application/Abstractions/IJobDiscoverySource.cs`, `Features/JobDiscoveryService.cs`, `JobSourceMemory.cs`, `PostingText.cs`, `Infrastructure/Jobs/*` (`SupportedCareerBoards.cs` removed), `Web/src/app/features/jobs/jobs.component.ts` |
+| 2.6 Job identity, duplicates, postings no longer listed | A job that a search found keeps the name its posting has at its source, the date the source gives for it, when a search last found it listed and when a search last read its whole board. One posting is one job: it is found by that name, by its address in a canonical form (scheme, case of the host, default port, a slash at the end, the fragment and tracking parameters do not count), or, across sources, by the same title, employer and place. A job whose board was read in full and no longer lists its posting is marked **No longer listed**, not hidden or changed otherwise. An address that is not an http or https address is refused (400), and a posting that is a job already is refused (409) with the id of that job. The freshness part of the score uses the posting's date. | `Domain/Entities/JobUrl.cs`, `Job.cs`, `Application/Features/JobDiscoveryService.cs`, `JobService.cs`, `Infrastructure/Persistence/JsonListRepository.cs` (`UpdateAllAsync`), the three adapters, `Api/Endpoints/JobEndpoints.cs` |
+
+### 13.2 The sponsorship classifier
+
+It reads English text by fixed rules (`SponsorshipClassifier.Version` is 3). An offer is the hardest status to reach: it is read only from wordings on a list (a statement with its own subject and verb, a label with a value that says yes, an item under a heading that says what is offered, the words set apart in a title), and only where what stands around the statement is known to leave it as it is. A question, a condition, a restriction or words on no list make it possible or unclear. A refusal outweighs an offer elsewhere in the posting, and a refusal said of others (interns, contractors, "some roles") is unclear unless the title names that group. Help with relocation is recorded separately. A picture is read by its alternative text, and struck-out text counts as a mark that says neither yes nor no.
+
+What is read has bounds: 200,000 characters of a description, and of those at most 300 sentences and 30,000 characters that speak of the matter. A run of words longer than 1,000 characters is read around each mention, and a statement in it is possible at most. Each rule has a time limit of two seconds; a rule that runs out keeps what was read before it, so a refusal stays a refusal and anything else becomes unclear. What was not read is never taken for silence.
+
+How it was tested: ten corpora of invented sentences with the status each must get (1,087 lines) and fact tests, 1,155 tests in all (`Application.Tests · SponsorshipClassifierTests`, generated from the corpora). Mutation runs changed one rule at a time on a copy of the classifier and ran the tests: the first run (400 changes) found 99 that no test noticed, among them ten false offers, which were fixed; the second (395) found 6, closed with 27 corpus lines; the third (517, after the adversarial review) found 11, and one change did not build. Nine of the 11 were closed with 64 corpus lines. For one, a doubt after a label's yes ("Yes, if eligible"), the rule was changed: such a value is now read as possible, like other words after a yes, instead of unclear. One, "elsewhere" as a restriction, was a condition on which no reading rested, and was removed. The 22 changed or added entries, seven of them for the bound of 30,000 characters (added because a text that names the matter hundreds of times took seconds), were run again, and all were noticed.
+
+Known limits, each shown with the sentence it rests on so that the user can set the status: there is no sentence end after "U.S."; about eighteen common wordings are read as unclear or not mentioned, among them "We are a visa sponsor.", "Sponsorship (H1B/TN/E3) is available." and "Please do not apply if you need a visa to work in the UK."; "…but we do for permanent roles like this one" is unclear; "Visa sponsorship is not a problem" is unclear. The slowest text found, a run of the words "visa sponsorship" 4,000 times, takes 0.1 to 0.2 seconds in a Release build.
+
+### 13.3 API
+
+| Endpoint | Change |
+|---|---|
+| `GET /api/jobs` | Returns every job (R5); `?all=true` is still accepted and changes nothing. A job carries `sponsorship` (`status`, `snippet`, `sourceUrl`, `checkedAt`, `classifierVersion`, `relocationSnippet`, `conflictingSnippet`, `correction`), `match.fit` (the breakdown), and `externalId`, `postedAt`, `lastSeenAt` and `lastCheckedAt`. |
+| `POST /api/jobs` | 400 with the reason under `url` when the address is not an http or https address; 409 when a job has that posting's address already, with `existingJobId`. |
+| `PUT /api/jobs/{id}/sponsorship` | New. The user's status and note; a `status` of null goes back to what the posting says. |
+| `POST /api/jobs/{id}/score` | New. Works the score out again without a model: 200 with the job and the agent run, 404, or 409 when the job was never analysed. |
+| `POST /api/jobs/discover` | The request takes `askAgain`. The response adds `sourceStatuses`, `sponsorshipMode`, `minimumSkillCoveragePercent`, `belowSkillThreshold` and `borderline`; `sources` names the sources that gave postings, and `notes` say what is missing and why. |
+| `GET` and `PUT /api/settings/job-search-preferences` | The new settings, the starting values (`defaults`), what a search uses (`effective`), `knownCountries` and `knownSources`. A setting that a `PUT` leaves out stays as saved; errors come back as a validation problem by field. |
+| `GET /api/jobs/skill-demand` | Counts the postings the sponsorship setting lets through, by the user's minimum skill match. |
+
+### 13.4 Stored data and compatibility
+
+No data file is added or renamed, and an export holds the same files as before.
+
+| File | This version reading an earlier file | An earlier build reading this version's file |
+|---|---|---|
+| `jobs.json` | Loads unchanged. The three old status names are read; a job is read again by the current rules when it is listed. The breakdown and the identity fields are absent, which means: no breakdown (the score says it is from an earlier version) and nothing known of the source. | The status is still written under one of the three old names, with the new reading beside it, so an earlier build reads it; it passes over the breakdown and the identity fields. An earlier build that saves the file drops what it does not know: this version then reads the status again from the posting's text, a job has no breakdown until its score is updated, and a user's own status is lost. `Infrastructure/Persistence/JsonStorage.cs` writes the old name; without it, an earlier build would set the whole file aside. `IntegrationTests · JobStoreCompatibilityTests` reads the files with the record types of an earlier build. |
+| `job-search-preferences.json` | Loads unchanged. Roles become role families without aliases and the one work mode a set of one; nothing is decided for the user (no minimum, no decision about remote roles, no source switched off). | Reads what it knows: `preferredRoles` is still written with the role names, and `workMode` while exactly one mode is chosen. |
+
+### 13.5 Behaviour a user will notice
+
+- Every job is listed with a sponsorship badge. The sponsorship setting decides what discovery imports and what the list shows first, a line counts what it keeps out of view, and **Show all** shows it.
+- Discovery imports by the user's countries, sponsorship setting and minimum skill match (60% until changed). The closest postings below the minimum are listed with the result and not stored. Starting roles and countries come from configuration and are named as such.
+- The description of a posting is no longer searched for any country name: only a sentence that says where the role is counts. "Other European Countries" means any European country the app knows, and postings that name Europe, the EU, the EEA or EMEA.
+- The fit score is worked out by rules and shown part by part. A score of an earlier version says so and can be replaced with **Update score**. The current role of the profile counts for the role part only while the user has saved no role.
+- The classifier reads fewer offers than before and says when it cannot tell: a statement in a very long run is read as possible at most, and a refusal for another group of people is unclear.
+- The Demo analysis reads skills as whole words and calls a skill nice to have only where the posting does.
+- The two minimum fields are text fields with their own check, so a typing mistake no longer clears a saved minimum.
+- Each discovery says how each source answered; answers are reused for 10 minutes; sources can be switched off; postings keep their lines.
+- One posting is one job, and a job whose posting has gone from its board is marked **No longer listed**.
+
+### 13.6 Verification
+
+«VERIFICATION»
+
+### 13.7 Tests changed or removed, with the reason
+
+Every removed test has a replacement that tests what the new behaviour promises.
+
+| Test | Change | Reason |
+|---|---|---|
+| `Web · settings.component.spec` "does not put the LinkedIn URL from a resume into the field…" | Moved to `job-search-preferences.component.spec.ts` | The form moved into a component of its own (2.2). |
+| `Agents.Tests · DemoLlmProviderTests.JobMatch_ReturnsScoreBetween0And100` | Replaced by `AFitScore_IsNotGivenByTheOfflineProvider_BecauseNoneIsAskedOfAModel` | No model is asked for a score (2.4). |
+| `Agents.Tests · ToolRobustnessTests.MatchJobTool_AcceptsDecimalAndStringScores` (3 rows) | Replaced by `MatchJobTool_AsksNoModel…` and two facts | The same three model answers are fed and none is read (2.4). |
+| `Application.Tests · ApplicationPackageServiceTests.Sponsorship_IsUnknown_WhenPostingIsSilent…` | Renamed `…IsNotMentioned…` | Silence has a status of its own (2.1). |
+| `Application.Tests · JobDiscoveryServiceTests.IsEligible_…` and `SkillDemand_CountsSkillsFromEligibleSponsoredPostings…` | Replaced by tests for the three settings | `IsEligible` is gone: every job is listed (D6). |
+| `Domain.Tests · PreferredCountryBoostTests` (5 cases) | Deleted with `CountryProfiles.BoostForPreferredCountry`; covered by `JobFitScoringTests` | A model's score is no longer raised by 5 points; the place is a part of the score (2.4). |
+| `Agents.Tests · EvidenceGuardTests.TheOfflineProvider_ReadsThePosting_NotThePromptAroundIt` | Both skills of "You will work with C# and Docker." are required | The old split came from the order of the Demo provider's own list (review 3). |
+| `JobSearchPreferencesServiceTests` and `JobSearchPreferencesApiTests`, the audit text | Gained `MinimumFit=…` and `SourcesOff=…` | New settings are audited (2.4, 2.5). |
+| `JobFitScoringTests` | Location rows check the exact sentence; the posting's date comes from the job | Review 3; 2.6 stores the date with the job. |
+| `IntegrationTests · JobSourceTests` (Greenhouse, Lever) | A posting's name includes its board (`contoso/4001`) | 2.6: a job knows which board it stands on. |
+| `SponsorshipClassifierTests`, four corpus lines of earlier corpora | v2 "We hold a sponsor licence, although it does not cover this role." unclear → refusal; v2 "Sponsorship is available for nationals of countries that do not need an ATAS certificate." offer → possible; v3c "…we sponsor Skilled Worker visas for all engineering roles." offer → possible; v3d "Whether or not visa sponsorship is available depends on the role." unclear → possible | Review 3: the first says the licence does not cover this role; the second and third name some people or roles; "whether or not" is no negation. |
+| `SponsorshipClassifierTests`, fact tests | A refusal "for interns" became "for this role" in two tests; long-run tests expect possible instead of offer (five tests); two fillers reshaped | A refusal for interns is no refusal for another job; a statement in a run longer than a sentence is possible at most. |
+
+### 13.8 Decisions, and where the build differs from section 12
+
+| Item | As built |
+|---|---|
+| P1 default sponsorship setting | Relaxed. |
+| P2 starting roles and countries | Configuration (`Discovery:Defaults`), labelled as starting values. |
+| P3 weights | As proposed, with location and work mode as two parts (10 and 5), so that each can be unknown without the other. |
+| P4 language of a role | Not in Phase 2. |
+| P5 / D2 branch order | Not decided. `Arvind/external-templates` is not merged, and Phase 2 changed the Jobs, job and Settings pages further (R25). |
+| P6 / D5 LinkedIn and Indeed adapters | Unchanged and off by default. |
+| P7 stale postings | Changed: no 14-day rule. A job is marked when a search reads its board in full and the posting is not listed; a time rule would mark jobs only because no search ran. Nothing is hidden. |
+| Identity fields | `SourceKey` is the existing `Source`; the canonical address is worked out when addresses are compared, not stored, so a better rule applies to every job at once; first seen is `CreatedAt`. |
+| Fit service | `JobFitScoring` is a static class, not a service: it has no state and no dependency. |
+| The Jobs list | Filters by status and sponsorship, sorts by score; no filter by country or source yet. |
+| New sources | None. Each candidate (Ashby, Workable, SmartRecruiters, Recruitee, Personio) needs its public API and terms checked first. |
+
+### 13.9 Open risks
+
+| Risk | Detail |
+|---|---|
+| The classifier reads text | Section 13.2 lists the known limits. The sentence is always shown and the status can be set by the user. |
+| Time limits in tests | A few classifier tests allow two to five seconds for a reading. On a heavily loaded machine they can fail; alone they take about a second at most. |
+| The same role at two sources | Two openings with the same title, employer and place at two different sources become one job. Within one source they stay two. |
+| Postings no longer listed | Only a board that was read to its end can tell. Arbeitnow is read for five pages and seldom to its end, so its jobs are seldom marked. |
+| The shipped boards | `appsettings.json` names 32 real employers' public boards, the lists earlier versions had in code. Whether to ship them or an empty list is a decision. |
+| Small follow-ups | The score card of the job page uses a fixed 60 for its "low" look, not the user's minimum. |
+
+## 14. Phase 3: file-level plan
+
+**Not started.** The proposal to review before any of it is written. Phase 3 is the plan's "candidate profile, LinkedIn and portfolio intelligence" (plan sections 4.1, 4.4, 4.5 and 6). Its acceptance rule: every suggestion traces to content the user supplied or to public source evidence, and no achievement that is not supported is stated as a fact. It builds on what Phase 1 made trustworthy: facts are verified only by the user (`CandidateFactService`), each fact keeps its provenance (`FactProvenance`), and generated text must rest on verified facts (`ResumeEvidenceCheck`, section 11.1).
+
+### 14.1 What exists, and what is missing
+
+| Plan item | Today | Missing |
+|---|---|---|
+| CV import preview and fact verification inbox | Built in Phase 1 (sections 10 and 11.2): preview, confirm, review filter, edit, verify, revoke | A proposed item cannot be edited before it is accepted; facts cannot be merged or rejected; near-duplicates ("ASP.NET", "ASP.NET Core") are not pointed out |
+| LinkedIn text or export review | Only the profile URL is stored | Everything |
+| Public GitHub and portfolio review | Nothing | Everything |
+| Profile versioning and audit of accepted changes | Accepted changes of facts are audited; `CandidateProfile` has no version and no timestamps (`Infrastructure/Persistence/CandidateProfileDocument.cs`) | A history of what the user accepted |
+
+### 14.2 Steps and files
+
+Four steps, each with its tests and documentation, in this order.
+
+**3.1 The fact inbox**
+
+| Layer | Files |
+|---|---|
+| Domain | `Entities/CandidateFact.cs`: merging two facts keeps both provenance lists and the verification of neither, unless both were verified by the user. |
+| Application | `Features/CandidateFactService.cs`: `MergeAsync`, audited (`FACT_MERGED`); a fact the user rejects is deleted with an audit event that keeps its provenance. `Features/ResumeAnalysisService.cs`: `ConfirmAsync` accepts an edited name or value for a proposed item, stored unverified with the edit recorded. A hint for near-duplicates by the whole-word matcher of Phase 2 (`RoleMatcher.ContainsPhrase`). |
+| API, Web | `Api/Endpoints/CandidateFactEndpoints.cs`: `POST facts/{id}/merge`. `Web/src/app/features/profile/profile.component.ts`, `resume-import.component.ts`. |
+| Tests | Merging never makes a fact verified; an edited proposal is stored unverified with its source; Vitest for both pages. |
+
+**3.2 LinkedIn profile review** (plan 4.4)
+
+| Layer | Files |
+|---|---|
+| Domain | New `Entities/ProfileReview.cs`: the sections the user supplied (headline, about, experience, skills, featured), the target roles, each suggestion with the verified facts it rests on, and what the user accepted and when. |
+| Application | New `Features/LinkedInProfileReviewService.cs`. Scores of each section by fixed rules (length, the target roles' words, the skills the user verified and the postings ask for: Phase 2's skill demand); rewrite suggestions from the AI provider, checked by the evidence rule of Phase 1: a statement without a verified fact is turned into a question to the user, never shown as a claim. New `Features/LinkedInExportReader.cs` for the archive LinkedIn gives its members ("Get a copy of your data"), read from an upload, with size and entry limits. |
+| Infrastructure | `profile-reviews.json` through `JsonListRepository`; added to the export. |
+| API, Web | New `Api/Endpoints/ProfileReviewEndpoints.cs` and contracts. New page `features/linkedin-review/` with copy buttons and, for each suggestion, the facts it rests on. |
+| Tests | No request is ever made to linkedin.com (an architecture test like `FactVerificationGuardTests`); every suggestion names verified facts or is a question; the archive reader refuses archives over the limits. |
+
+**3.3 Public GitHub and portfolio review** (plan 4.5)
+
+| Layer | Files |
+|---|---|
+| Application | New `Abstractions/IPortfolioSource.cs`. New `Features/PortfolioReviewService.cs`: a scorecard by fixed rules (a README and its sections, tests, CI workflows, licence, releases, a demo or setup instructions, recent activity with the plan's caveat). Skills the repositories evidence are proposed as **unverified** facts with provenance (the repository, the path, a short excerpt), and become verified only through the existing review. |
+| Infrastructure | New `Portfolio/GitHubPublicSource.cs`: the public REST API of `api.github.com` only, with the limits of Phase 2's sources (size, time, https to the same host, cancellation) and the rate limit the API reports. README text is untrusted data: it is passed to a model only inside the delimiters the resume pipeline uses, and is never shown as markup. |
+| API, Web | New `Api/Endpoints/PortfolioEndpoints.cs`; new page `features/portfolio-review/`. |
+| Tests | Fixtures built in the tests from invented repositories; an instruction inside a README is not followed; no fact is verified by the review. |
+
+**3.4 Profile history**
+
+| Layer | Files |
+|---|---|
+| Domain, Infrastructure | `CandidateProfile` gains a version and the time of each change (`CandidateProfileDocument.cs`); an accepted suggestion is kept with its review. |
+| Tests | An earlier `candidate.json` loads unchanged; every accepted change is audited. |
+
+### 14.3 Decisions needed before Phase 3
+
+| # | Question | Recommendation |
+|---|---|---|
+| Q1 | LinkedIn input: pasted text only, or also the data archive LinkedIn gives its members? | Both: pasting first, the archive in the same step. Neither touches LinkedIn. |
+| Q2 | GitHub: the public API without a token (60 requests an hour), or an optional token in the secret store? | Without a token first. A token only for private repositories, if ever, with the smallest scope and the user's consent. |
+| Q3 | Keep reviews in new data files, or only in memory? | Keep them (the plan asks for versioning), and export them like the other files. |
+| Q4 | Scores of sections and repositories: rules or a model? | Rules, as for the fit score. The model only writes suggestions, under the evidence rule. |
+| Q5 | D2, the branch `Arvind/external-templates` | Decide before Phase 3: it adds two pages and changes the profile pages. |

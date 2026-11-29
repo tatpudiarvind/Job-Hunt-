@@ -6,7 +6,7 @@ import { TabsModule } from 'primeng/tabs';
 import { AccordionModule } from 'primeng/accordion';
 import { SelectModule } from 'primeng/select';
 import { ApiService } from '../../core/api.service';
-import { CountryProfile, EmailDraft, Job, JobApplication, JobFitBreakdown, ResumeVersion, SponsorshipStatus } from '../../core/models';
+import { CountryProfile, EmailDraft, hasScore, Job, JobApplication, JobFitBreakdown, JobMatch, noLongerListed, ResumeVersion, SponsorshipStatus } from '../../core/models';
 import { describePrepared } from './prepared-result';
 import { SPONSORSHIP_CAVEAT, SPONSORSHIP_STATUSES, SponsorshipDisplay, sponsorshipDisplay, sponsorshipOf } from './sponsorship';
 import { describeError } from '../../core/auth.interceptor';
@@ -37,14 +37,29 @@ const FACT_REFERENCE = 'CandidateFact:';
           <div class="identity">
             <div class="row"><h1>{{ j.title }}</h1><app-status-chip [status]="j.status" /></div>
             <p class="muted">{{ j.company }}@if (j.location) { · {{ j.location }}} · {{ j.source }}@if (j.url) { · <a [href]="j.url" target="_blank" rel="noopener noreferrer external">posting <span class="material-symbols-rounded">open_in_new</span></a>}</p>
+            @if (j.postedAt || j.lastSeenAt) {
+              <p class="muted small" data-testid="listing">@if (j.postedAt) {Posted {{ j.postedAt | date:'mediumDate' }}. }@if (j.lastSeenAt) {Last listed at {{ j.source }} on {{ j.lastSeenAt | date:'mediumDate' }}.}</p>
+            }
             @if (application(); as app) { <div class="row small"><span class="muted">Application:</span><app-status-chip [status]="app.status" /><a routerLink="/applications" class="small">manage</a></div> }
           </div>
           @if (j.match; as m) {
-            <div class="score-card" [class.low]="m.score < 60" data-testid="score-card">
-              <b>{{ m.score }}%</b><span>fit</span>
-            </div>
+            @if (scored(m)) {
+              <div class="score-card" [class.low]="m.score < 60" data-testid="score-card">
+                <b>{{ m.score }}%</b><span>fit</span>
+              </div>
+            } @else {
+              <div class="score-card none" data-testid="score-card">
+                <b aria-hidden="true">—</b><span>no score</span>
+              </div>
+            }
           }
         </section>
+
+        @if (gone(j)) {
+          <div class="alert warn" data-testid="no-longer-listed" role="status"><span class="material-symbols-rounded" aria-hidden="true">event_busy</span>
+            <span>When {{ j.source }} was last read, on {{ j.lastCheckedAt | date:'mediumDate' }}, it no longer listed this posting. The role may be filled or the posting withdrawn. The job stays here; the posting is the place to check.</span>
+          </div>
+        }
 
         <section class="card">
           <div class="row actions">
@@ -189,13 +204,21 @@ const FACT_REFERENCE = 'CandidateFact:';
                       </tbody>
                     </table>
                     @for (w of fit.warnings; track w) { <p class="small fit-warning" data-testid="fit-warning"><span class="material-symbols-rounded" aria-hidden="true">info</span><span>{{ w }}</span></p> }
-                    <p class="muted small mt" data-testid="fit-rules">Worked out by fixed rules (version {{ fit.rulesVersion }}) on {{ m.matchedAt | date:'medium' }}, from the analysis beside it, your verified skills and your job search preferences as they were then. No AI model gives the score; the skills it compares yours with are the ones the analysis read in the posting, so check them there. After you change your skills or your preferences, analyse the job again.</p>
+                    <p class="muted small mt" data-testid="fit-rules">Worked out by fixed rules (version {{ fit.rulesVersion }}) on {{ m.matchedAt | date:'medium' }}, from the analysis beside it, your verified skills and your job search preferences as they were then. No AI model gives the score; the skills it compares yours with are the ones the analysis read in the posting, so check them there.</p>
+                    <div class="row update-score">
+                      <button pButton outlined size="small" type="button" [disabled]="busy()" (click)="updateScore()" data-testid="update-score"><span class="material-symbols-rounded" aria-hidden="true">refresh</span>Update score</button>
+                      <span class="muted small">After you change your verified skills, your preferences, the country of this job or your own sponsorship status, this works the score out again from the same analysis. Nothing is sent to an AI provider.</span>
+                    </div>
                   } @else {
                     <h4 class="mt">Matched</h4>
                     <div class="chips">@for (s of m.matchedSkills; track s) { <span class="chip success">{{ s }}</span> } @empty { <span class="muted small">none</span> }</div>
                     <h4 class="mt">Missing</h4>
                     <div class="chips">@for (s of m.missingSkills; track s) { <span class="chip danger">{{ s }}</span> } @empty { <span class="muted small">none</span> }</div>
-                    <p class="muted small mt" data-testid="fit-legacy">This score was given by an AI model in an earlier version of the app on {{ m.matchedAt | date:'medium' }}, and has no breakdown. Analyse the job again to have the score worked out by fixed rules and to see what it rests on.</p>
+                    <p class="muted small mt" data-testid="fit-legacy">This score comes from an earlier version of the app ({{ m.matchedAt | date:'medium' }}). How it was worked out is not recorded, so it has no breakdown.</p>
+                    <div class="row update-score">
+                      <button pButton outlined size="small" type="button" [disabled]="busy() || !j.analysis" (click)="updateScore()" data-testid="update-score"><span class="material-symbols-rounded" aria-hidden="true">refresh</span>Update score</button>
+                      <span class="muted small">This works the score out by fixed rules from the analysis beside it, and shows what it rests on. Nothing is sent to an AI provider.</span>
+                    </div>
                   }
                 } @else { <div class="empty"><span class="material-symbols-rounded" aria-hidden="true">rule</span>The fit score appears after analysis.</div> }
               </section>
@@ -274,6 +297,9 @@ const FACT_REFERENCE = 'CandidateFact:';
     .identity h1 { font-size: 1.5rem; }
     .score-card { display: grid; justify-items: center; padding: .75rem 1.25rem; border-radius: 12px; background: var(--ajh-success-soft); color: var(--ajh-success); flex: none; }
     .score-card.low { background: var(--ajh-warn-soft); color: var(--ajh-warn); }
+    .score-card.none { background: var(--ajh-surface-2, transparent); color: var(--ajh-muted); border: 1px solid var(--ajh-border); }
+    .update-score { align-items: center; gap: .75rem; margin-top: .75rem; }
+    .update-score .small { flex: 1 1 16rem; }
     .score-card b { font-size: 2rem; line-height: 1; }
     .score-card span { font-size: .75rem; text-transform: uppercase; letter-spacing: .05em; }
     .actions { align-items: center; }
@@ -369,7 +395,15 @@ export class JobDetailComponent {
   /** The points the evaluated parts of a fit score earned together. */
   earned(fit: JobFitBreakdown): number { return fit.components.reduce((sum, part) => sum + (part.points ?? 0), 0); }
 
+  /** Whether the match has a score to show (see hasScore). */
+  scored(match: JobMatch): boolean { return hasScore(match); }
+
+  /** Whether the posting was gone from its source when the source was last read in full. */
+  gone(job: Job): boolean { return noLongerListed(job); }
+
   analyze(): Promise<void> { return this.run(async () => { await this.api.analyzeJob(this.jobId); this.notify.success('Analysis and match complete.'); }); }
+  /** Works the score out again from the stored analysis, with the facts and the preferences as they are now. */
+  updateScore(): Promise<void> { return this.run(async () => { await this.api.updateJobScore(this.jobId); this.notify.success('The score was worked out again.'); }); }
   prepare(): Promise<void> {
     return this.run(async () => {
       const result = await this.api.prepareJob(this.jobId);
@@ -378,7 +412,18 @@ export class JobDetailComponent {
     });
   }
   setCountry(code: string): Promise<void> {
-    return this.run(async () => { await this.api.setJobCountry(this.jobId, code || null); });
+    return this.run(async () => {
+      await this.api.setJobCountry(this.jobId, code || null);
+      if (this.job()?.match) this.notify.info('The country is saved.' + this.scoreIsOlder());
+    });
+  }
+
+  /**
+   * What to say after a change that the fit score does not follow by itself: the score of a job that has one was
+   * worked out before the change.
+   */
+  private scoreIsOlder(): string {
+    return this.job()?.match ? ' The fit score was worked out before this change: choose \u201cUpdate score\u201d to have it count.' : '';
   }
 
   sponsorship(job: Job): SponsorshipDisplay { return sponsorshipDisplay(sponsorshipOf(job)); }
@@ -392,14 +437,14 @@ export class JobDetailComponent {
       await this.api.setJobSponsorship(this.jobId, status, this.sponsorshipNote.trim() || null);
       this.sponsorshipChoice = null;
       this.sponsorshipNote = '';
-      this.notify.success('Your status is saved. It stays when the posting is read again.');
+      this.notify.success('Your status is saved. It stays when the posting is read again.' + this.scoreIsOlder());
     });
   }
 
   clearSponsorship(): Promise<void> {
     return this.run(async () => {
       await this.api.setJobSponsorship(this.jobId, null, null);
-      this.notify.info('The status is read from the posting again.');
+      this.notify.info('The status is read from the posting again.' + this.scoreIsOlder());
     });
   }
   setTemplate(resume: ResumeVersion, template: string): Promise<void> {

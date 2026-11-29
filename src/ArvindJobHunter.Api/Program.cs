@@ -72,7 +72,9 @@ new WorkerOptions
 { 
     BaseUrl = builder.Configuration["Worker:BaseUrl"] ?? "",
     SharedSecret = builder.Configuration["Worker:SharedSecret"] ?? ""
-});
+},
+// Which careers boards the job sources ask is configuration as well (Discovery:Greenhouse:Boards, Discovery:Lever:Accounts).
+DiscoveryConfiguration.ReadSources(builder.Configuration));
 builder.Services.AddAgents(new OpenAiOptions
 {
     ApiKey = builder.Configuration["OpenAI:ApiKey"] ?? builder.Configuration["Runtime:LlmApiKey"] ?? "",

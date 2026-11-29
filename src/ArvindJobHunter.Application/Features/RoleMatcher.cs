@@ -138,23 +138,49 @@ public static partial class RoleMatcher
     }
 
     /// <summary>
-    /// Whether the text has the phrase as whole words, in any case: "Java" is not in "JavaScript", "C" is not in "C#"
-    /// or "C++", and "Go" is not in "Google".
+    /// Whether the text has the phrase as whole words: "Java" is not in "JavaScript", "C" is not in "C#" or "C++",
+    /// "Go" is not in "Google", and nothing is found inside a name joined with "&amp;" ("R" in "R&amp;D").
+    /// <para>
+    /// The case of the letters makes no difference, except for a phrase of one or two letters. Such a phrase is too
+    /// easily a word of its own: "Go" is not the "go" of "go the extra mile", and it is not found in a word joined
+    /// with a hyphen either ("C-level", "Go-to-market"). A posting that writes it in another case is not matched,
+    /// which leaves a skill out rather than claim one.
+    /// </para>
     /// </summary>
-    public static bool ContainsPhrase(string? text, string? phrase)
+    public static bool ContainsPhrase(string? text, string? phrase) => Find(text, phrase, orItsPlural: false);
+
+    /// <summary>
+    /// The same, and the phrase with a lower-case "s" after it counts as the phrase: "REST APIs" for "REST API". Not
+    /// for a phrase of fewer than three characters, whose plural is too easily another word ("CS", "iOS").
+    /// </summary>
+    public static bool ContainsPhraseOrItsPlural(string? text, string? phrase) => Find(text, phrase, orItsPlural: true);
+
+    /// <summary>
+    /// The same as <see cref="ContainsPhrase"/>, in the case the phrase is written in only: for a name that is a word
+    /// of the language as well, such as "REST" beside "the rest of the team".
+    /// </summary>
+    public static bool ContainsPhraseInItsOwnCase(string? text, string? phrase) => Find(text, phrase, orItsPlural: false, ownCase: true);
+
+    private static bool Find(string? text, string? phrase, bool orItsPlural, bool ownCase = false)
     {
         if (string.IsNullOrWhiteSpace(text) || string.IsNullOrWhiteSpace(phrase)) return false;
         var needle = phrase.Trim();
-        for (var index = text.IndexOf(needle, StringComparison.OrdinalIgnoreCase); index >= 0; index = text.IndexOf(needle, index + 1, StringComparison.OrdinalIgnoreCase))
+        var shortWord = needle.Length <= 2 && needle.All(char.IsLetter);
+        var comparison = shortWord || ownCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
+        var plural = orItsPlural && needle.Length >= 3 && char.IsLetter(needle[^1]);
+        for (var index = text.IndexOf(needle, comparison); index >= 0; index = text.IndexOf(needle, index + 1, comparison))
         {
-            var before = index == 0 || !char.IsLetterOrDigit(text[index - 1]);
+            if (index > 0 && Joins(text[index - 1], shortWord)) continue;
             var end = index + needle.Length;
-            var after = end >= text.Length || !(char.IsLetterOrDigit(text[end]) || text[end] is '+' or '#');
-            if (before && after) return true;
+            if (plural && end < text.Length && text[end] == 's') end++;
+            if (end >= text.Length || !(Joins(text[end], shortWord) || text[end] is '+' or '#')) return true;
         }
 
         return false;
     }
+
+    // What makes the character beside a phrase part of the same word.
+    private static bool Joins(char neighbour, bool shortWord) => char.IsLetterOrDigit(neighbour) || neighbour == '&' || (shortWord && neighbour == '-');
 
     [GeneratedRegex(@"[\p{L}\p{N}+#.]+", RegexOptions.None, 1000)]
     private static partial Regex Token();

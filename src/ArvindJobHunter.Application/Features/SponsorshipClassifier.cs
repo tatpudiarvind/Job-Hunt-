@@ -11,9 +11,18 @@ namespace ArvindJobHunter.Application.Features;
 /// subject and verb ("we sponsor visas", "this role offers visa sponsorship", "visa sponsorship is available"), a
 /// label with a value that says yes, an item under a heading that says what is offered, or the words set apart in a
 /// title. The statement must open its clause, or follow words that are known to leave it as it is ("please note
-/// that"); a question, a condition, a negation or a restriction around it makes it something less. Whatever else
-/// speaks of sponsorship is read as unclear, as possible or as a refusal, and a refusal outweighs an offer elsewhere
-/// in the posting. Reading an offer as unclear costs the user little. Reading a refusal as an offer does not.
+/// that"), and what follows it in its own clause must be known in the same way ("for this role", "for international
+/// candidates"); a question, a condition, a negation or a restriction around it makes it something less, and so do
+/// words there that are on no list. In a run of words that is longer than a sentence may be, a rule sees only a
+/// fixed way around a statement, which is then read as possible at most. Whatever else speaks of sponsorship is
+/// read as unclear, as possible or as a refusal, and a refusal outweighs an offer elsewhere in the posting. Reading
+/// an offer as unclear costs the user little. Reading a refusal as an offer does not.
+/// </para>
+/// <para>
+/// A refusal is read from the words that refuse sponsorship itself. What is said of something else ("relocation is
+/// not provided"), of other people ("EU citizens do not need sponsorship"), of some roles ("we do not sponsor
+/// visas for internships", unless the title says this is one) or with a negation that is itself denied ("there is
+/// no reason we can't") is not one.
 /// </para>
 /// <para>
 /// A list item is read with the heading it stands under ("What we don't offer"), a label with the value on the next
@@ -29,15 +38,28 @@ public static partial class SponsorshipClassifier
 
     private const int MaxPhraseLength = 100;
     private const int MaxItemWords = 8;
-    // A posting speaks of the matter in a few sentences. A text that does so in hundreds was not written as one, and
-    // is not read to its end.
+    private const int MaxListWords = 41;
+    // A title is a line. Of one that is longer, the beginning says what the job is.
+    private const int MaxTitleLength = 300;
+    // A posting speaks of the matter in a few sentences. A text that does so in hundreds, or at a length that no
+    // posting has, was not written as one, and is not read to its end. The length bounds the time a text can cost:
+    // a run of words that names the matter hundreds of times is read around each of them.
     private const int MaxSentencesRead = 300;
+    private const int MaxCharactersRead = 30_000;
 
     private enum Reading { Mention, Possible, Offer, Refusal }
 
-    private enum HeadingKind { Neutral, Offering, Refusing }
+    /// <summary>
+    /// What a heading says of the lines under it: nothing, that they are offered, that they are offered to some or
+    /// perhaps ("Benefits may include"), that they are not offered, or that they are what the person hired does.
+    /// </summary>
+    private enum HeadingKind { Neutral, Offering, Qualified, Refusing, Duties }
 
-    private sealed record Finding(Reading Reading, string Sentence, int Index, string Phrase);
+    private sealed record Finding(Reading Reading, string Sentence, int Index, string Phrase)
+    {
+        /// <summary>Read from a label and the value on the line after it.</summary>
+        public bool FromNext { get; init; }
+    }
 
     /// <summary>The line that introduces a list, and whether it says that what follows is offered or is not.</summary>
     private sealed record Heading(string Text, HeadingKind Kind);
@@ -70,7 +92,7 @@ public static partial class SponsorshipClassifier
     }
 
     /// <summary>Words that look like an offer: where they stand, and what kind of statement they are.</summary>
-    private readonly record struct Shape(int Index, int Length, bool OwnSubject, bool OwnVerb, bool Soft);
+    private readonly record struct Shape(int Index, int Length, bool OwnSubject, bool OwnVerb, bool Soft, bool Bare = false);
 
     /// <summary>
     /// What the text says. <paramref name="now"/> is recorded as the time the text was read. <paramref name="company"/>
@@ -79,35 +101,49 @@ public static partial class SponsorshipClassifier
     public static SponsorshipEvidence Classify(string? title, string? description, string? location, string source, string? url, DateTimeOffset now, string? company = null)
     {
         var address = string.IsNullOrWhiteSpace(url) ? null : url.Trim();
+        Finding? refusal = null, offer = null, possible = null, mention = null, previous = null;
+        string? relocation = null;
+        var readToTheEnd = true;
         try
         {
             // Most postings say nothing of the matter, and are not taken apart to find that out. Of a text that is
             // longer than is read, the rest may say something: what was read of it is then not the whole answer.
             var (heading, body, place) = (Clean(title, out var titleCut), Clean(description, out var bodyCut), Clean(location, out var placeCut));
-            var readToTheEnd = !(titleCut || bodyCut || placeCut);
+            readToTheEnd = !(titleCut || bodyCut || placeCut);
             if (!Topical(heading) && !Topical(body) && !Topical(place))
                 return new SponsorshipEvidence(readToTheEnd ? SponsorshipStatus.NOT_MENTIONED : SponsorshipStatus.UNKNOWN, null, source, now, null, address, Version);
 
-            Finding? refusal = null, offer = null, possible = null, mention = null, previous = null;
-            string? relocation = null;
             // In a job whose work is sponsorship ("HR Advisor", "Immigration Paralegal"), the word in a list names a duty.
-            var isTheJob = title is not null && HrTitle().IsMatch(title);
+            var jobTitle = heading.Length <= MaxTitleLength ? heading : heading[..MaxTitleLength];
+            var isTheJob = HrTitle().IsMatch(jobTitle);
 
             var sentencesRead = 0;
+            var charactersRead = 0;
+            // The line that holds the value of the label before it ("Visa sponsorship" / "Yes") was read with that label.
+            string? valueRead = null;
             foreach (var segment in Segments(heading, body, place))
             {
                 Finding? read = null;
                 if (Topical(segment.Text))
                 {
-                    if (++sentencesRead > MaxSentencesRead)
+                    charactersRead += segment.Text.Length;
+                    if (++sentencesRead > MaxSentencesRead || charactersRead > MaxCharactersRead)
                     {
                         readToTheEnd = false;
                         break;
                     }
 
                     if (relocation is null && segment.Find(Relocation()) is { Success: true } moved) relocation = Excerpt(segment.Text, moved.Index);
-                    read = Read(segment, company, isTheJob);
+                    read = Read(segment, company, isTheJob, jobTitle);
                 }
+                else if (valueRead is not null && segment.Text == valueRead)
+                {
+                    // What follows the value still follows the label: "Visa sponsorship" / "Yes" / "Senior roles only".
+                    valueRead = null;
+                    continue;
+                }
+
+                valueRead = read is { FromNext: true } ? segment.Next : null;
 
                 // A sentence that says nothing of the matter itself may say something of the one before it. A long run
                 // is such a sentence where it begins.
@@ -118,6 +154,15 @@ public static partial class SponsorshipClassifier
                     // sentence takes the first one back for this posting, and the two are shown together.
                     var both = Both(previous!.Sentence, segment);
                     read = new Finding(Reading.Refusal, both.Text, both.SecondAt + back.Groups["no"].Index, Phrase(back.Groups["no"].Value));
+                    previous = null;
+                }
+                else if (followsOn && previous!.Reading is Reading.Offer or Reading.Possible && NoLonger().IsMatch(segment.Text))
+                {
+                    // "We sponsor visas. Not anymore.", "They offer visa sponsorship. We don't." What was said is taken
+                    // back, and by whom and for whom is not said: the two are shown together, and nothing is claimed.
+                    if (ReferenceEquals(offer, previous)) offer = null;
+                    if (ReferenceEquals(possible, previous)) possible = null;
+                    read = previous with { Reading = Reading.Mention, Sentence = Both(previous.Sentence, segment).Text };
                     previous = null;
                 }
                 else if (followsOn && previous!.Reading == Reading.Offer && RefersBack().IsMatch(segment.Text))
@@ -142,38 +187,39 @@ public static partial class SponsorshipClassifier
                     case { } found: mention ??= found; break;
                 }
             }
-
-            var decisive = refusal ?? offer ?? possible ?? mention;
-            var status = decisive?.Reading switch
-            {
-                Reading.Refusal => SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE,
-                // What was not read may refuse. A refusal that was read stands whatever follows; anything else is
-                // unclear, and the sentence that was read is still shown.
-                _ when !readToTheEnd => SponsorshipStatus.UNKNOWN,
-                Reading.Offer => SponsorshipStatus.EXPLICITLY_AVAILABLE,
-                Reading.Possible => SponsorshipStatus.POSSIBLE_OR_CONSIDERED,
-                Reading.Mention => SponsorshipStatus.UNKNOWN,
-                _ => SponsorshipStatus.NOT_MENTIONED
-            };
-            // A posting that both refuses and offers is read as a refusal, and the other sentence is kept so that the user sees both.
-            var other = refusal is null ? null : offer ?? possible;
-
-            return new SponsorshipEvidence(
-                status,
-                decisive?.Phrase,
-                source,
-                now,
-                decisive is null ? null : Excerpt(decisive.Sentence, decisive.Index),
-                address,
-                Version,
-                relocation,
-                other is null ? null : Excerpt(other.Sentence, other.Index));
         }
         catch (RegexMatchTimeoutException)
         {
-            // The text could not be read in the time allowed. Neither an offer nor a refusal nor silence is claimed for it.
-            return new SponsorshipEvidence(SponsorshipStatus.UNKNOWN, null, source, now, null, address, Version);
+            // A piece of the text could not be read in the time allowed. What was read before it stands as far as it
+            // can: a refusal stays a refusal, and anything else is unclear, as with a text that was not read to its end.
+            readToTheEnd = false;
         }
+
+        var decisive = refusal ?? offer ?? possible ?? mention;
+        var status = decisive?.Reading switch
+        {
+            Reading.Refusal => SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE,
+            // What was not read may refuse. A refusal that was read stands whatever follows; anything else is
+            // unclear, and the sentence that was read is still shown.
+            _ when !readToTheEnd => SponsorshipStatus.UNKNOWN,
+            Reading.Offer => SponsorshipStatus.EXPLICITLY_AVAILABLE,
+            Reading.Possible => SponsorshipStatus.POSSIBLE_OR_CONSIDERED,
+            Reading.Mention => SponsorshipStatus.UNKNOWN,
+            _ => SponsorshipStatus.NOT_MENTIONED
+        };
+        // A posting that both refuses and offers is read as a refusal, and the other sentence is kept so that the user sees both.
+        var other = refusal is null ? null : offer ?? possible;
+
+        return new SponsorshipEvidence(
+            status,
+            decisive?.Phrase,
+            source,
+            now,
+            decisive is null ? null : Excerpt(decisive.Sentence, decisive.Index),
+            address,
+            Version,
+            relocation,
+            other is null ? null : Excerpt(other.Sentence, other.Index));
     }
 
     /// <summary>

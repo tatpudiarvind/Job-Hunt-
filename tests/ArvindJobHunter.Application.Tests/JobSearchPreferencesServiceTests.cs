@@ -31,12 +31,19 @@ public sealed class JobSearchPreferencesServiceTests
         public Task SaveAsync(RuntimeSettings settings, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
-    private static Kit Create(JobSearchPreferences? saved = null, JobDiscoveryDefaults? defaults = null, int? configuredFitScore = null)
+    private static Kit Create(JobSearchPreferences? saved = null, JobDiscoveryDefaults? defaults = null, int? configuredFitScore = null, params string[] sources)
     {
         var stored = new ResumeImportTestKit.InMemoryPreferences(saved ?? new JobSearchPreferences());
         var audit = new ResumeImportTestKit.RecordingAuditStore();
         var settings = configuredFitScore is { } score ? new FixedSettings(new RuntimeSettings { QualificationThreshold = score }) : null;
-        return new Kit(new JobSearchPreferencesService(stored, new AuditService(audit, NullLogger<AuditService>.Instance), defaults, settings), stored, audit);
+        return new Kit(new JobSearchPreferencesService(stored, new AuditService(audit, NullLogger<AuditService>.Instance), defaults, settings, sources.Select(name => new NamedSource(name))), stored, audit);
+    }
+
+    /// <summary>A job source that is only its name: the preferences know the sources by name, and never ask one.</summary>
+    private sealed class NamedSource(string name) : IJobDiscoverySource
+    {
+        public string Name => name;
+        public Task<JobSourceResult> SearchAsync(JobDiscoveryRequest request, CancellationToken cancellationToken) => throw new InvalidOperationException("The preferences never ask a source.");
     }
 
     /// <summary>A request as the page of this version sends it: every setting named.</summary>
@@ -542,9 +549,78 @@ public sealed class JobSearchPreferencesServiceTests
         Assert.Equal(User, entry.UserId);
         // Step 2.3 added the last two entries: how many places the user listed, and what was decided about remote roles without a place.
         // Step 2.4 added MinimumFit: the fit score from which a job is marked as qualified.
-        Assert.Equal("Countries=2; Priority=1; Roles=2; Aliases=2; WorkModes=Remote+Hybrid; Sponsorship=STRICT; MinimumSkillMatch=45%; MinimumFit=(starting value); LinkedIn=set; Places=0; RemoteWithoutArea=(not decided)", entry.Details);
+        // Step 2.5 added SourcesOff: the sources the user switched off.
+        Assert.Equal("Countries=2; Priority=1; Roles=2; Aliases=2; WorkModes=Remote+Hybrid; Sponsorship=STRICT; MinimumSkillMatch=45%; MinimumFit=(starting value); LinkedIn=set; Places=0; RemoteWithoutArea=(not decided); SourcesOff=(none)", entry.Details);
         foreach (var written in new[] { "Backend", "Platform", "API Engineer", "85,000", "Skilled Worker", "jordan-avery" })
             Assert.DoesNotContain(written, entry.Details);
+    }
+
+    // ---- Step 2.5: the sources the user switched off
+
+    [Fact]
+    public async Task ThePreferences_NameTheSourcesThereAre_AndWhichOfThemAreSwitchedOff()
+    {
+        var kit = Create(sources: ["Greenhouse", "Lever", "Arbeitnow", "greenhouse"]);
+
+        var fresh = await kit.Service.GetAsync(CancellationToken.None);
+        var saved = await kit.Service.UpdateAsync(User, Request() with { DisabledSources = [" lever ", "ARBEITNOW", "Lever"] }, CancellationToken.None);
+
+        // Each source once, in the order they are asked.
+        Assert.Equal(["Greenhouse", "Lever", "Arbeitnow"], fresh.KnownSources);
+        Assert.Empty(fresh.DisabledSources!);
+        Assert.True(saved.Saved);
+        // Written as the source is named, each once.
+        Assert.Equal(["Lever", "Arbeitnow"], saved.Preferences!.DisabledSources);
+        Assert.Equal(["Lever", "Arbeitnow"], kit.Stored.Value.DisabledSources);
+        Assert.EndsWith("; SourcesOff=Lever+Arbeitnow", Assert.Single(kit.Audit.Events).Details);
+    }
+
+    [Fact]
+    public async Task TheSwitches_StayWhenARequestLeavesThemOut_AndGoWhenItSendsAnEmptyList()
+    {
+        var kit = Create(new JobSearchPreferences { DisabledSources = ["Lever"] }, sources: ["Greenhouse", "Lever"]);
+
+        var leftOut = await kit.Service.UpdateAsync(User, Request(countries: ["Germany"]), CancellationToken.None);
+        var emptied = await kit.Service.UpdateAsync(User, Request(countries: ["Germany"]) with { DisabledSources = [] }, CancellationToken.None);
+
+        Assert.Equal(["Lever"], leftOut.Preferences!.DisabledSources);
+        Assert.Empty(emptied.Preferences!.DisabledSources!);
+        Assert.Empty(kit.Stored.Value.DisabledSources);
+        Assert.EndsWith("; SourcesOff=(none)", kit.Audit.Events[^1].Details);
+    }
+
+    [Fact]
+    public async Task ANameThatIsNoSourceOfTheApp_IsRefused_AndNothingIsSaved()
+    {
+        var kit = Create(sources: ["Greenhouse", "Lever"]);
+        var withoutSources = Create();
+
+        var refused = await kit.Service.UpdateAsync(User, Request(countries: ["Germany"]) with { DisabledSources = ["Lever", "LinkedIn"] }, CancellationToken.None);
+        var none = await withoutSources.Service.UpdateAsync(User, Request() with { DisabledSources = ["Lever"] }, CancellationToken.None);
+
+        Assert.False(refused.Saved);
+        Assert.Equal("Not a job source of this app: LinkedIn. The sources are: Greenhouse, Lever.", Assert.Single(refused.Errors["disabledSources"]));
+        Assert.Empty(kit.Stored.Value.PreferredCountries);
+        Assert.Empty(kit.Stored.Value.DisabledSources);
+        Assert.Empty(kit.Audit.Events);
+        Assert.Equal("Not a job source of this app: Lever. It has none that could be switched off.", Assert.Single(none.Errors["disabledSources"]));
+    }
+
+    [Fact]
+    public async Task ASourceThatWasSwitchedOff_AndIsNoLongerOneOfTheApps_IsStillListedAsSwitchedOff_AndCanBeTakenOut()
+    {
+        // A source can go with a later version. The switch that was saved for it does no harm, and the user can clear it.
+        var kit = Create(new JobSearchPreferences { DisabledSources = ["Monster"] }, sources: ["Greenhouse"]);
+
+        var shown = await kit.Service.GetAsync(CancellationToken.None);
+        var kept = await kit.Service.UpdateAsync(User, Request(countries: ["Germany"]), CancellationToken.None);
+        var cleared = await kit.Service.UpdateAsync(User, Request(countries: ["Germany"]) with { DisabledSources = [] }, CancellationToken.None);
+
+        Assert.Equal(["Monster"], shown.DisabledSources);
+        Assert.Equal(["Greenhouse"], shown.KnownSources);
+        Assert.True(kept.Saved);
+        Assert.Equal(["Monster"], kept.Preferences!.DisabledSources);
+        Assert.Empty(cleared.Preferences!.DisabledSources!);
     }
 
     // ---- Step 2.4: the fit score from which a job is marked as qualified

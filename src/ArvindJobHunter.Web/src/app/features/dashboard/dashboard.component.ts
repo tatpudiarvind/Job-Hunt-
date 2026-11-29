@@ -2,7 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
-import { ApprovalRequest, Dashboard, Job, JobApplication, Settings } from '../../core/models';
+import { ApprovalRequest, Dashboard, hasScore, Job, JobApplication, Settings } from '../../core/models';
 import { describeError } from '../../core/auth.interceptor';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { StatusChipComponent } from '../../shared/status-chip.component';
@@ -127,7 +127,8 @@ export class DashboardComponent {
         this.jobs = jobs;
         this.dueFollowUps.set(due);
         this.pending.set(approvals.filter(a => a.status === 'PENDING'));
-        this.topJobs.set(jobs.filter(j => j.match).sort((a, b) => (b.match!.score - a.match!.score)).slice(0, 5));
+        // A job of which nothing could be evaluated has no score, and is not a match to show here.
+        this.topJobs.set(jobs.filter(j => hasScore(j.match)).sort((a, b) => (b.match!.score - a.match!.score)).slice(0, 5));
       })
       .catch(e => this.error.set(describeError(e)));
     this.api.settings().then(s => this.settings.set(s)).catch(() => undefined);

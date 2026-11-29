@@ -20,6 +20,9 @@ public sealed partial class DemoLlmProvider : ILlmProvider
         "REST", "gRPC", "Entity Framework", "CI/CD", "Git", "Python", "Java", "Agile", "Scrum", "DevOps", "Terraform", "Kafka", "RabbitMQ", "Redis"
     ];
 
+    // Words of the language as well ("the rest of the team"), so they count as skills in capitals only.
+    private static readonly string[] InCapitalsOnly = ["REST", "RAG"];
+
     public string Name => LlmProviders.Demo;
     public bool IsConfigured => true;
 
@@ -44,10 +47,9 @@ public sealed partial class DemoLlmProvider : ILlmProvider
         // The posting is read, not the prompt around it: its headers and the instruction after it are not the job.
         var sections = ParseSections(input);
         var description = sections.Count == 0 ? input : sections.GetValueOrDefault("JOB_DESCRIPTION", "");
-        var posting = $"{sections.GetValueOrDefault("JOB_TITLE", "")}\n{description}";
-        var found = KnownSkills.Where(s => posting.Contains(s, StringComparison.OrdinalIgnoreCase)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var required = found.Take(Math.Max(1, found.Count * 2 / 3)).ToList();
-        var nice = found.Skip(required.Count).ToList();
+        var title = sections.GetValueOrDefault("JOB_TITLE", "");
+        var posting = $"{title}\n{description}";
+        var (required, nice) = SkillsOf(title, description);
         var seniority = SeniorityRegex().Match(posting) is { Success: true } m ? Capitalize(m.Value) : null;
         var responsibilities = description.Split(['\n', '.'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
             .Where(l => l.Length is > 20 and < 200).Take(5).ToList();
@@ -56,12 +58,62 @@ public sealed partial class DemoLlmProvider : ILlmProvider
             requiredSkills = required,
             niceToHaveSkills = nice,
             seniorityLevel = seniority ?? "Not stated",
-            summary = required.Count == 0
-                ? "The posting names none of the skills the offline provider knows."
-                : $"{(seniority is null ? "Role" : $"{seniority} role")} requiring {string.Join(", ", required.Take(4))}.",
+            summary = required.Count > 0
+                ? $"{(seniority is null ? "Role" : $"{seniority} role")} requiring {string.Join(", ", required.Take(4))}."
+                : nice.Count > 0
+                    ? "The posting names skills the offline provider knows only as nice to have, and none as required."
+                    : "The posting names none of the skills the offline provider knows.",
             responsibilities
         });
     }
+
+    /// <summary>
+    /// The skills of the list that the posting names as whole words: "Java" is not read out of "JavaScript", nor
+    /// "REST" out of "interest". Nothing here understands the posting, so which skills are only nice to have is kept
+    /// to what its words say: a skill is nice to have where every sentence that names it calls it a plus, or stands
+    /// under a heading that does. Every other skill the posting names is listed as required.
+    /// </summary>
+    private static (List<string> Required, List<string> NiceToHave) SkillsOf(string title, string description)
+    {
+        var asked = new List<string> { title };
+        var plus = new List<string>();
+        var underAPlusHeading = false;
+        foreach (var line in description.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (IsHeading(line))
+            {
+                underAPlusHeading = SaysAPlus().IsMatch(line);
+                continue;
+            }
+
+            foreach (var sentence in SentenceEnd().Split(line))
+            {
+                // A remark in brackets that names a skill is read on its own: "C#, .NET (Docker a plus)".
+                var remarks = Remark().Matches(sentence).Select(match => match.Groups[1].Value).Where(remark => Named(remark).Count > 0).ToList();
+                var rest = remarks.Aggregate(sentence, (text, remark) => text.Replace($"({remark})", " ", StringComparison.Ordinal));
+                foreach (var part in remarks.Append(rest))
+                    (underAPlusHeading || SaysAPlus().IsMatch(part) ? plus : asked).Add(part);
+            }
+        }
+
+        var required = Named(string.Join("\n", asked));
+        return (required, Named(string.Join("\n", plus)).Except(required, StringComparer.OrdinalIgnoreCase).ToList());
+    }
+
+    // A short line of its own that is neither a sentence nor a list item and names no skill: "Requirements", "Nice to have:".
+    private static bool IsHeading(string line) =>
+        line.Length <= 60 && !ListItem().IsMatch(line) && !".!?,;".Contains(line[^1]) && Named(line).Count == 0;
+
+    private static List<string> Named(string text)
+    {
+        var found = KnownSkills.Where(skill => Names(text, skill)).ToList();
+        // A skill that is named only inside a longer one is that longer skill: "SQL" in "SQL Server".
+        return found.Where(skill => !found.Any(longer => longer.Length > skill.Length && RoleMatcher.ContainsPhrase(longer, skill)
+            && !Names(text.Replace(longer, " ", StringComparison.OrdinalIgnoreCase), skill))).ToList();
+    }
+
+    private static bool Names(string text, string skill) =>
+        InCapitalsOnly.Contains(skill) ? RoleMatcher.ContainsPhraseInItsOwnCase(text, skill) : RoleMatcher.ContainsPhrase(text, skill);
 
     private static string ProposeResumeChanges(string input)
     {
@@ -188,4 +240,16 @@ public sealed partial class DemoLlmProvider : ILlmProvider
 
     [GeneratedRegex(@"^###\s*([A-Z_]+)\s*:?")]
     private static partial Regex SectionRegex();
+
+    [GeneratedRegex(@"\b(?:nice[- ]to[- ]have|good[- ]to[- ]have|a plus|pluses|bonus|preferred|preferably|desirable|an advantage|advantageous|ideally|optional|optionally|would be (?:great|nice))\b", RegexOptions.IgnoreCase)]
+    private static partial Regex SaysAPlus();
+
+    [GeneratedRegex(@"(?<=[.!?;])\s+")]
+    private static partial Regex SentenceEnd();
+
+    [GeneratedRegex(@"\(([^()]{1,200})\)")]
+    private static partial Regex Remark();
+
+    [GeneratedRegex(@"^(?:[-*\u2022\u2013\u00B7]|\d{1,2}[.)])\s")]
+    private static partial Regex ListItem();
 }

@@ -322,6 +322,35 @@ public sealed class JobStoreCompatibilityTests : IDisposable
     }
 
     [Fact]
+    public async Task WhereAPostingStandsAtItsSource_IsWrittenToTheFile_ReadBack_AndPassedOverByAnEarlierBuild()
+    {
+        // Step 2.6. Jobs of earlier versions know nothing of where their posting stands, and are not marked.
+        var earlierJobs = await Jobs().ListAsync(CancellationToken.None);
+        Assert.All(earlierJobs, job =>
+        {
+            Assert.Equal((null, null, null, null), (job.ExternalId, job.PostedAt, job.LastSeenAt, job.LastCheckedAt));
+            Assert.False(job.NoLongerListed());
+        });
+
+        var seen = new DateTimeOffset(2026, 11, 20, 9, 0, 0, TimeSpan.Zero);
+        var posted = new DateTimeOffset(2026, 11, 2, 9, 0, 0, TimeSpan.Zero);
+        var changed = await Service().SightAllAsync(job => job.Id == Guid.Parse(Offer) ? job.Sighted(seen, seen.AddDays(5), "offers/1", posted).Sighted(null, seen.AddDays(6)) : job, CancellationToken.None);
+
+        Assert.Equal(1, changed);
+        var reloaded = Assert.Single(await Jobs().ListAsync(CancellationToken.None), job => job.Id == Guid.Parse(Offer));
+        Assert.Equal(("offers/1", posted, seen, seen.AddDays(6)), (reloaded.ExternalId, reloaded.PostedAt, reloaded.LastSeenAt, reloaded.LastCheckedAt));
+        Assert.True(reloaded.NoLongerListed());
+        var file = File.ReadAllText(JobsPath);
+        Assert.Contains("\"externalId\": \"offers/1\"", file);
+        Assert.Contains("\"lastCheckedAt\"", file);
+        // What is worked out from it is not stored.
+        Assert.DoesNotContain("noLongerListed", file, StringComparison.OrdinalIgnoreCase);
+        // A build from before reads the job, and passes over what it does not know.
+        var earlier = Assert.Single(JsonSerializer.Deserialize<EarlierEnvelope>(file, EarlierOptions)!.Data, job => job.Id == Guid.Parse(Offer));
+        Assert.Equal(("Offers GmbH", "https://boards.example.com/offers/1"), (earlier.Company, earlier.Url));
+    }
+
+    [Fact]
     public async Task AStatusNameThisBuildDoesNotKnow_IsPassedOver_AndTheFileIsNotSetAside()
     {
         // As a later build might write it: the name every build knows, and beside it one that only the later build knows.
@@ -419,6 +448,8 @@ public sealed class JobStoreCompatibilityTests : IDisposable
         Assert.Empty(loaded.LocationKeywords);
         // Step 2.4: no fit score of the user's own, so the one of the configuration applies.
         Assert.Null(loaded.MinimumFitScore);
+        // Step 2.5: no job source is switched off.
+        Assert.Empty(loaded.DisabledSources);
         Assert.Equal("https://www.linkedin.com/in/jordan-avery/", loaded.LinkedInProfileUrl);
         // Reading changes nothing in the file.
         Assert.Equal(EarlierPreferences, File.ReadAllText(Path.Combine(directory, "job-search-preferences.json")));
@@ -438,7 +469,8 @@ public sealed class JobStoreCompatibilityTests : IDisposable
             MinimumSkillCoveragePercent = 45,
             MinimumFitScore = 70,
             IncludeRemoteWithoutArea = false,
-            LocationKeywords = ["Rhein-Main", "Leiden"]
+            LocationKeywords = ["Rhein-Main", "Leiden"],
+            DisabledSources = ["Lever"]
         }, CancellationToken.None);
 
         var reloaded = await new JsonJobSearchPreferencesProvider(new JsonFileStore<JobSearchPreferences>(directory, "job-search-preferences.json")).GetAsync(CancellationToken.None);
@@ -454,6 +486,7 @@ public sealed class JobStoreCompatibilityTests : IDisposable
         Assert.Equal(70, reloaded.MinimumFitScore);
         Assert.False(reloaded.IncludeRemoteWithoutArea);
         Assert.Equal(["Rhein-Main", "Leiden"], reloaded.LocationKeywords);
+        Assert.Equal(["Lever"], reloaded.DisabledSources);
         // What was there before is still there.
         Assert.Equal(["Germany", "Netherlands"], reloaded.PreferredCountries);
         Assert.Equal("€85,000", reloaded.SalaryExpectation);
@@ -463,6 +496,7 @@ public sealed class JobStoreCompatibilityTests : IDisposable
         Assert.Contains("\"aliases\"", file);
         Assert.Contains("\"minimumSkillCoveragePercent\": 45", file);
         Assert.Contains("\"minimumFitScore\": 70", file);
+        Assert.Contains("\"disabledSources\"", file);
         // Only what the user saved is stored: nothing that is worked out from it.
         Assert.DoesNotContain("\"terms\"", file);
     }
@@ -484,6 +518,7 @@ public sealed class JobStoreCompatibilityTests : IDisposable
                 ],
                 "workModes": ["remote", "Anywhere", "on-site"],
                 "minimumSkillCoveragePercent": 250,
+                "disabledSources": [" Lever ", "lever", "", "Arbeitnow"],
                 "sponsorshipMode": "STRICT"
               }
             }
@@ -497,6 +532,8 @@ public sealed class JobStoreCompatibilityTests : IDisposable
         Assert.Equal(["Backend Developer", "API Engineer"], family.Aliases);
         Assert.Equal(["Remote", "Onsite"], loaded.WorkModes);
         Assert.Equal(100, loaded.MinimumSkillCoveragePercent);
+        // A source is named once, without blanks around the name.
+        Assert.Equal(["Lever", "Arbeitnow"], loaded.DisabledSources);
         Assert.Equal(SponsorshipFilterMode.STRICT, loaded.SponsorshipMode);
     }
 

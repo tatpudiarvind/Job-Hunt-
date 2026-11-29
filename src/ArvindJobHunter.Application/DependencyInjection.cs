@@ -17,6 +17,8 @@ public static class DependencyInjection
         services.AddScoped<ApprovalService>();
         services.AddScoped<ResumeEvidenceCheck>();
         services.AddScoped<JobService>();
+        // What the sources answered a short while ago is kept for the whole process, so that a repeated search does not ask them again.
+        services.AddSingleton<JobSourceMemory>();
         services.AddScoped<JobDiscoveryService>();
         services.AddSingleton<InterviewPrepService>();
         services.AddScoped<ApplicationService>();

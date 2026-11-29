@@ -174,6 +174,52 @@ public sealed class GeneratedContentEvidenceApiTests
         Assert.Contains(application.GetProperty("history").EnumerateArray(), step => step.GetProperty("reason").GetString() == "Resume changes proposed.");
     }
 
+    // Review 3, finding 11. The check that stands before a resume version is saved was never reached by a test: the
+    // tests that delete a job during a run have no resume on file, so no change was proposed in them.
+    [Fact]
+    public async Task AJobDeletedWhileItsResumeChangesAreBeingWritten_GetsNoResumeVersion_NoApprovalAndNoLetter()
+    {
+        HttpClient? client = null;
+        Guid jobId = default;
+        var deleted = false;
+        var model = new ScriptedModel(request =>
+        {
+            if (request.JsonSchemaName == "ResumeChanges")
+            {
+                // The model takes its time, and the user deletes the job in another tab meanwhile.
+                client!.DeleteAsync($"/api/jobs/{jobId}").GetAwaiter().GetResult().EnsureSuccessStatusCode();
+                deleted = true;
+            }
+
+            return request.JsonSchemaName switch
+            {
+                "JobAnalysis" => """{"requiredSkills":["C#"],"niceToHaveSkills":[],"seniorityLevel":"Senior","summary":"s","responsibilities":[]}""",
+                "JobMatch" => throw new InvalidOperationException("No model is asked for a fit score."),
+                "ResumeChanges" => $$"""{"changes":[{"section":"SUMMARY","oldText":"{{Summary}}","newText":"Backend engineer with nine years of C# experience.","evidence":["C#"]}]}""",
+                _ => """{"subject":"Application","body":"I would like to apply."}"""
+            };
+        });
+        using var factory = new EvidenceApiFactory(model);
+        client = await SignedInClientAsync(factory);
+        await UploadResumeAsync(client);
+        await AddVerifiedSkillAsync(client, "C#");
+        jobId = await CreateJobAsync(client);
+
+        var prepared = await client.PostAsync($"/api/jobs/{jobId}/prepare", null);
+
+        Assert.True(deleted);
+        Assert.Equal(HttpStatusCode.NotFound, prepared.StatusCode);
+        var problem = await prepared.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Job not found", problem.GetProperty("title").GetString());
+        Assert.Equal("The job was deleted while this run was working on it, so nothing more was saved for it.", problem.GetProperty("detail").GetString());
+        Assert.Empty(await ListAsync(client, "/api/resumes"));
+        Assert.Empty(await ListAsync(client, "/api/approvals"));
+        Assert.Empty(await ListAsync(client, "/api/applications"));
+        Assert.Empty(await ListAsync(client, "/api/emails"));
+        // The run ended where the job was found to be gone: no letter was asked for after that.
+        Assert.Equal(["JobAnalysis", "ResumeChanges"], model.Requests.Select(request => request.JsonSchemaName));
+    }
+
     [Fact]
     public async Task AChangeWhoseEvidenceWasWithdrawn_CanNeitherBeApprovedNorApplied_UntilTheFactIsVerifiedAgain()
     {
@@ -261,14 +307,16 @@ public sealed class GeneratedContentEvidenceApiTests
         await AddVerifiedSkillAsync(client, "C#");
         var second = await PrepareAsync(client, jobId);
 
-        // The job was matched again, so the skill that is verified now is used.
-        Assert.Equal(["AnalyzeJobTool", "MatchJobTool", "ReadResumeTool", "CustomizeResumeTool", "GenerateCoverLetterTool"], ToolsCalled(second));
+        // The job was matched again, so the skill that is verified now is used. It is matched from the analysis that
+        // is stored: this used to expect "AnalyzeJobTool" first, which read the posting a second time and, with an AI
+        // provider, sent it a second time (review 3, finding 2).
+        Assert.Equal(["MatchJobTool", "ReadResumeTool", "CustomizeResumeTool", "GenerateCoverLetterTool"], ToolsCalled(second));
         Assert.Equal(["C#"], second.GetProperty("job").GetProperty("match").GetProperty("matchedSkills").EnumerateArray().Select(s => s.GetString()!));
         Assert.Equal(["CandidateFact:C#"], Assert.Single(second.GetProperty("resume").GetProperty("changes").EnumerateArray()).GetProperty("evidence").EnumerateArray().Select(e => e.GetString()!));
         Assert.Contains("My verified experience includes C#,", second.GetProperty("coverLetter").GetProperty("body").GetString());
         Assert.Empty(second.GetProperty("notes").EnumerateArray());
 
-        // Nothing was verified or withdrawn since, so preparing once more does not analyse the job a third time.
+        // Nothing was verified or withdrawn since, so preparing once more does not match the job a third time.
         var third = await PrepareAsync(client, jobId);
         Assert.Equal(["ReadResumeTool", "CustomizeResumeTool", "GenerateCoverLetterTool"], ToolsCalled(third));
     }

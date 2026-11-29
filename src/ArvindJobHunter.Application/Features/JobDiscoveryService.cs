@@ -1,4 +1,5 @@
 using ArvindJobHunter.Application.Abstractions;
+using ArvindJobHunter.Domain;
 using ArvindJobHunter.Domain.Entities;
 using Microsoft.Extensions.Logging;
 
@@ -13,10 +14,14 @@ public sealed class JobDiscoveryService(
     AuditService audit,
     ILogger<JobDiscoveryService> logger,
     TimeProvider? clock = null,
-    JobDiscoveryDefaults? defaults = null)
+    JobDiscoveryDefaults? defaults = null,
+    JobSourceMemory? memory = null)
 {
     /// <summary>A posting that names fewer skills the application knows than this gives no share to measure.</summary>
     public const int MinimumRequiredSkillsDetected = 3;
+
+    /// <summary>How many sources are asked at a time. Each source limits its own requests beside that.</summary>
+    public const int MaxConcurrentSources = 3;
 
     private readonly TimeProvider time = clock ?? TimeProvider.System;
 
@@ -34,7 +39,11 @@ public sealed class JobDiscoveryService(
         "CI/CD", "Machine Learning", "LLM", "RAG", "OpenAI", "Spark", "Hadoop", "Airflow", "dbt", "Linux"
     ];
 
-    public async Task<JobDiscoveryResult> DiscoverAsync(Guid userId, int maxResults, CancellationToken cancellationToken)
+    /// <summary>
+    /// Asks the sources, and imports what is in scope. <paramref name="askAgain"/> asks every source anew; without it,
+    /// a source that answered the same search a short while ago is not asked again (<see cref="JobSourceMemory"/>).
+    /// </summary>
+    public async Task<JobDiscoveryResult> DiscoverAsync(Guid userId, int maxResults, CancellationToken cancellationToken, bool askAgain = false)
     {
         var profile = await profiles.GetCurrentAsync(cancellationToken);
         var verifiedFacts = await facts.ListVerifiedAsync(cancellationToken);
@@ -59,20 +68,22 @@ public sealed class JobDiscoveryService(
         if (effective.RolesAreDefaults)
             notes.Add($"You have not saved a role, so the starting values were used to rank the postings: {Listed(effective.RoleFamilies.Select(family => family.Name).ToList())}. Save your own in Settings.");
 
-        var fetched = new List<DiscoveredJobPosting>();
-        foreach (var source in sources)
-        {
-            try
-            {
-                fetched.AddRange(await source.SearchAsync(request, cancellationToken));
-            }
-            catch (Exception ex) when (ex is HttpRequestException or InvalidOperationException or TaskCanceledException)
-            {
-                logger.LogWarning(ex, "Job discovery source {Source} failed", source.Name);
-                notes.Add($"Source {source.Name} failed: {ex.Message}");
-            }
-        }
+        // The sources are asked side by side, a few at a time, and each says how complete its answer is. One that
+        // fails does not take the others with it; what is missing is said with the result.
+        var all = sources.ToList();
+        var switchedOff = new HashSet<string>(jobSearchPreferences.Normalized().DisabledSources, StringComparer.OrdinalIgnoreCase);
+        var answers = new SourceAnswer[all.Count];
+        await Parallel.ForEachAsync(Enumerable.Range(0, all.Count), new ParallelOptions { MaxDegreeOfParallelism = MaxConcurrentSources, CancellationToken = cancellationToken },
+            async (index, token) => answers[index] = await AskAsync(all[index], request, switchedOff.Contains(all[index].Name), askAgain, token));
+        var given = answers.SelectMany(answer => answer.Postings).ToList();
+        // A job is stored with the address of its posting and shown with it as a link. A posting whose source gave no
+        // web address is not taken.
+        var fetched = given.Where(posting => JobUrl.IsWebAddress(posting.Url)).ToList();
+        var statuses = answers.Select(answer => answer.Status).ToList();
+        AddSourceNotes(statuses, notes);
 
+        if (given.Count > fetched.Count)
+            notes.Add($"{given.Count - fetched.Count} posting(s) were left out because their source gave no web address for them.");
         if (request.Skills.Count == 0)
             notes.Add("You have no verified skill, so no share of skills could be worked out for any posting. Verify your skills on the Profile page.");
 
@@ -122,11 +133,11 @@ public sealed class JobDiscoveryService(
             .ThenBy(m => m.Ranked.Posting.Company, StringComparer.OrdinalIgnoreCase)
             .ToList();
         var qualified = measured.Where(m => m.Coverage.Percent >= minimum).ToList();
-        var existing = await jobs.ListAsync(cancellationToken);
+        var known = new StoredJobs(await jobs.ListAsync(cancellationToken));
         // Those with a share that could be worked out come first, closest first; the others follow. A posting that is
         // already one of the user's jobs is not "not imported": it stays where it is, and is not offered again.
         var belowAll = measured.Where(m => m.Coverage.Percent < minimum).OrderByDescending(m => m.Coverage.Measurable).ToList();
-        var below = belowAll.Where(m => !existing.Any(job => SamePosting(job, m.Ranked.Posting))).ToList();
+        var below = belowAll.Where(m => known.Find(m.Ranked.Posting) is null).ToList();
         if (below.Count > 0)
         {
             // Nothing is dropped without a word: how many, why, how many of them could not be measured at all, and where to change it.
@@ -143,17 +154,38 @@ public sealed class JobDiscoveryService(
         var imported = 0;
         var updated = 0;
         var skipped = 0;
+        // Jobs whose text was stored again with its lines kept, and says what it said before.
+        var relaid = 0;
         var persisted = new List<Job>();
         var ranked = new List<RankedDiscoveredJob>();
         // The limit of a run is on what the run brings in: postings that are new, or whose text has changed. One that is
         // already stored as it is costs nothing, so the best postings being stored does not keep the next ones out for good.
         var overLimit = 0;
+        // Postings that are a role another source gave already. Such a role is one job.
+        var listedTwice = 0;
+        // When each source was read: now, or earlier for an answer that was used again.
+        var readAt = new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
+        foreach (var answer in answers.Where(answer => answer.Status.ReadAt is not null)) readAt.TryAdd(answer.Status.Source, answer.Status.ReadAt!.Value);
 
         foreach (var rankedPosting in qualified.Select(m => m.Ranked))
         {
             var posting = rankedPosting.Posting;
-            var duplicate = existing.FirstOrDefault(j => SamePosting(j, posting));
-            if (imported + updated >= request.MaxResults && (duplicate is null || NeedsRefresh(duplicate, posting)))
+            var found = known.Find(posting);
+            if (found is { ElsewhereToo: true })
+            {
+                // The job stays as the source that was read first gave it, and is not rewritten from one source and
+                // then from the other. It costs nothing of the limit.
+                ranked.Add(rankedPosting);
+                if (!persisted.Any(job => job.Id == found.Job.Id)) persisted.Add(found.Job);
+                listedTwice++;
+                skipped++;
+                continue;
+            }
+
+            var duplicate = found?.Job;
+            // A posting that says what the stored job says, in other lines, brings nothing new and takes nothing of the limit.
+            var sameWords = duplicate is not null && OnlyLayoutDiffers(duplicate, posting);
+            if (imported + updated >= request.MaxResults && (duplicate is null || (NeedsRefresh(duplicate, posting) && !sameWords)))
             {
                 overLimit++;
                 continue;
@@ -163,10 +195,11 @@ public sealed class JobDiscoveryService(
             if (duplicate is null)
             {
                 // The new job's sponsorship evidence is read from the same text when it is created.
-                var created = await jobs.CreateAsync(posting.Title, posting.Company, posting.Location, posting.Source, posting.Url, posting.Description, userId, cancellationToken);
+                var created = await jobs.CreateAsync(posting.Title, posting.Company, posting.Location, posting.Source, posting.Url, posting.Description, userId, cancellationToken,
+                    new PostingSighting(posting.ExternalId, posting.PostedAt, readAt.GetValueOrDefault(posting.Source, now)));
                 persisted.Add(created);
                 imported++;
-                existing = [.. existing, created];
+                known.Add(created);
                 continue;
             }
 
@@ -189,7 +222,15 @@ public sealed class JobDiscoveryService(
                 // Deleted while the sources were being read: it is not brought back.
                 if (refreshed is null) continue;
                 persisted.Add(refreshed);
-                updated++;
+                if (sameWords)
+                {
+                    relaid++;
+                    skipped++;
+                }
+                else
+                {
+                    updated++;
+                }
             }
             else
             {
@@ -200,9 +241,24 @@ public sealed class JobDiscoveryService(
 
         if (overLimit > 0)
             notes.Add($"{overLimit} more posting(s) matched and were not imported because this run was limited to {request.MaxResults}. Search again to bring them in.");
+        if (relaid > 0)
+            notes.Add($"The text of {relaid} job(s) you already have was stored again with its lines kept, so that the lists and headings in it can be read. What such a job says about sponsorship was read again from it.");
+        if (listedTwice > 0)
+            notes.Add($"{listedTwice} posting(s) are a role that another source lists as well: the same title at the same employer in the same place, or the same address. Each is one job, as it was stored first.");
+
+        // What this search found out about the jobs that are stored: which postings are still listed at their source,
+        // and of which boards that can be told at all.
+        var gone = await RecordSightingsAsync(answers, cancellationToken);
+        if (gone.Count > 0)
+            notes.Add($"{gone.Count} of your jobs {(gone.Count == 1 ? "is" : "are")} no longer listed at {(gone.Count == 1 ? "its" : "their")} source: {Listed(gone.Select(job => $"{job.Title} at {job.Company}").ToList())}. "
+                + $"The role may be filled or the posting withdrawn. {(gone.Count == 1 ? "The job stays" : "The jobs stay")} in your list and {(gone.Count == 1 ? "is" : "are")} marked.");
+        // The jobs of the result as they are stored now, with what was just found out.
+        var current = (await jobs.ListAsync(cancellationToken)).ToDictionary(job => job.Id);
+        persisted = persisted.Select(job => current.GetValueOrDefault(job.Id, job)).ToList();
 
         await audit.RecordAsync(userId, "JOB_DISCOVERY_COMPLETED", "Job", "search", "SUCCESS",
-            $"Fetched={fetched.Count}; Ranked={ranked.Count}; Imported={imported}; Updated={updated}; Skipped={skipped}; Sponsorship={mode}", cancellationToken);
+            $"Fetched={fetched.Count}; Ranked={ranked.Count}; Imported={imported}; Updated={updated}; Skipped={skipped}; Relaid={relaid}; Sponsorship={mode}; "
+            + $"Sources={string.Join(",", statuses.Select(status => $"{status.Source}:{status.Status}{(status.FromMemory ? "(memory)" : "")}"))}", cancellationToken);
         logger.LogInformation("Job discovery completed: fetched={Fetched}, ranked={Ranked}, imported={Imported}, updated={Updated}, skipped={Skipped}, sponsorship={SponsorshipMode}",
             fetched.Count, ranked.Count, imported, updated, skipped, mode);
 
@@ -218,10 +274,12 @@ public sealed class JobDiscoveryService(
             imported,
             updated,
             skipped,
-            sources.Select(s => s.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList(),
+            // The sources that gave postings to this run. One that failed or was not asked is not among them.
+            statuses.Where(status => status.Status is JobSourceState.OK or JobSourceState.PARTIAL).Select(status => status.Source).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList(),
             notes,
             mode)
         {
+            SourceStatuses = statuses,
             MinimumSkillCoveragePercent = minimum,
             BelowSkillThreshold = below.Count,
             Borderline = below.Take(JobDiscoveryResult.MaxBorderline)
@@ -229,6 +287,86 @@ public sealed class JobDiscoveryService(
                     m.Coverage.Measurable ? m.Coverage.Percent : null))
                 .ToList()
         };
+    }
+
+    private sealed record SourceAnswer(IReadOnlyList<DiscoveredJobPosting> Postings, JobSourceStatus Status, IReadOnlyList<JobSourceListing> Listings);
+
+    /// <summary>
+    /// Asks one source, or takes what it answered to the same search a short while ago. Whatever goes wrong with a
+    /// source is its status; only the caller's cancellation ends the run.
+    /// </summary>
+    private async Task<SourceAnswer> AskAsync(IJobDiscoverySource source, JobDiscoveryRequest request, bool switchedOff, bool askAgain, CancellationToken cancellationToken)
+    {
+        if (switchedOff) return new SourceAnswer([], new JobSourceStatus(source.Name, JobSourceState.DISABLED, 0, 0, 0, 0, [], 0), []);
+
+        var key = JobSourceMemory.KeyFor(source.Name, request);
+        if (!askAgain && memory?.Find(key) is { } remembered) return Answer(source.Name, remembered.Result, TimeSpan.Zero, remembered.ReadAt, fromMemory: true);
+
+        var readAt = time.GetUtcNow();
+        var started = time.GetTimestamp();
+        JobSourceResult result;
+        try
+        {
+            result = await source.SearchAsync(request, cancellationToken);
+        }
+        catch (Exception ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogWarning(ex, "Job discovery source {Source} failed", source.Name);
+            result = new JobSourceResult([], [new JobSourceProblem("The source", $"failed: {ex.Message}")], 1, 0, 0);
+        }
+
+        memory?.Remember(key, result, readAt);
+        return Answer(source.Name, result, time.GetElapsedTime(started), readAt, fromMemory: false);
+    }
+
+    private static SourceAnswer Answer(string source, JobSourceResult result, TimeSpan elapsed, DateTimeOffset readAt, bool fromMemory)
+    {
+        var answered = result.State is JobSourceState.OK or JobSourceState.PARTIAL;
+        return new SourceAnswer(answered ? result.Postings : [],
+            new JobSourceStatus(source, result.State, result.Asked, result.Answered, result.PostingsRead, result.Postings.Count,
+                result.Problems.Take(JobSourceStatus.MaxProblemsShown).Select(problem => problem.ToString()).ToList(), (long)elapsed.TotalMilliseconds)
+            {
+                ProblemCount = result.Problems.Count,
+                ReadAt = readAt,
+                FromMemory = fromMemory
+            },
+            answered ? result.Listings ?? [] : []);
+    }
+
+    /// <summary>Says in words what is missing from a run and why: a source that failed, one that answered in part, one that was not asked.</summary>
+    private void AddSourceNotes(IReadOnlyList<JobSourceStatus> statuses, List<string> notes)
+    {
+        static string Problems(JobSourceStatus status)
+        {
+            const int shown = 3;
+            // A reason may be a message that ends in a full stop of its own.
+            var first = string.Join("; ", status.Problems.Take(shown).Select(problem => problem.TrimEnd('.', ' ')));
+            return status.ProblemCount > shown ? $"{first}; and {status.ProblemCount - shown} more." : $"{first}.";
+        }
+
+        foreach (var status in statuses)
+        {
+            if (status.Status == JobSourceState.FAILED)
+                notes.Add($"{status.Source} could not be read, so its postings are missing from this result. {Problems(status)}");
+            else if (status.Status == JobSourceState.PARTIAL)
+                notes.Add($"{status.Source} was read in part ({status.Answered} of {status.Asked} request(s) answered), so some of its postings may be missing from this result. {Problems(status)}");
+            else if (status.Status == JobSourceState.DISABLED && status.ProblemCount > 0)
+                notes.Add($"{status.Source} was not asked. {Problems(status)}");
+        }
+
+        var off = statuses.Where(status => status.Status == JobSourceState.DISABLED && status.ProblemCount == 0).Select(status => status.Source).ToList();
+        if (off.Count > 0) notes.Add($"Switched off in Settings and not asked: {string.Join(", ", off)}.");
+
+        var remembered = statuses.Where(status => status.FromMemory && status.ReadAt is not null).ToList();
+        if (remembered.Count > 0)
+        {
+            var minutes = (int)Math.Floor((time.GetUtcNow() - remembered.Min(status => status.ReadAt!.Value)).TotalMinutes);
+            notes.Add($"{string.Join(", ", remembered.Select(status => status.Source))} {(remembered.Count == 1 ? "was" : "were")} not asked again: the answer to the same search from {(minutes < 1 ? "less than a minute" : minutes == 1 ? "1 minute" : $"{minutes} minutes")} ago was used. "
+                + $"A source is asked again after {(int)JobSourceMemory.Lifetime.TotalMinutes} minutes, or when you choose to ask the sources again.");
+        }
+
+        if (statuses.Any(status => status.Status == JobSourceState.FAILED) && !statuses.Any(status => status.Status is JobSourceState.OK or JobSourceState.PARTIAL))
+            notes.Add("No source could be read, so no posting was found. Check the connection to the internet and search again.");
     }
 
     private static string Listed(IReadOnlyList<string> values) =>
@@ -255,8 +393,11 @@ public sealed class JobDiscoveryService(
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
+        // The roles the user saved are the roles the user looks for. The current role of the profile stands in only as
+        // long as none is saved, beside the starting values where there are any. The fit score keeps the same rule.
+        var ownRoles = effective.RoleFamilies.Count > 0 && !effective.RolesAreDefaults;
         return new JobDiscoveryRequest(
-            profile?.CurrentRole,
+            ownRoles ? null : profile?.CurrentRole,
             skills,
             mergedPreferences,
             roleTerms,
@@ -409,23 +550,140 @@ public sealed class JobDiscoveryService(
         };
     }
 
-    private static bool SamePosting(Job job, DiscoveredJobPosting posting)
+    /// <summary>A stored job that a posting is, and whether it is so as the same role listed at another source.</summary>
+    private sealed record StoredPosting(Job Job, bool ElsewhereToo);
+
+    /// <summary>
+    /// The stored jobs, arranged so that a posting finds the job it is. In this order: the job with the name the
+    /// posting has at its source; a job with the same address (<see cref="JobUrl"/>); a job with the same title at
+    /// the same employer in the same place, where one of the two has no address or the two come from different
+    /// sources. Two postings of one source with different addresses are two postings, however alike they are.
+    /// <para>
+    /// A job that one source gave under a name of its own, and that another source lists as well, is the same role
+    /// listed twice (<c>ElsewhereToo</c>). Where several stored jobs could be meant, it is the oldest.
+    /// </para>
+    /// </summary>
+    private sealed class StoredJobs
     {
-        if (!string.IsNullOrWhiteSpace(job.Url) && !string.IsNullOrWhiteSpace(posting.Url))
+        private readonly Dictionary<string, Job> byName = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, Job> byAddress = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, List<Job>> byRole = new(StringComparer.Ordinal);
+
+        public StoredJobs(IEnumerable<Job> jobs)
         {
-            return string.Equals(job.Url, posting.Url, StringComparison.OrdinalIgnoreCase);
+            foreach (var job in jobs.OrderBy(job => job.CreatedAt)) Add(job);
         }
 
-        return string.Equals(job.Title, posting.Title, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(job.Company, posting.Company, StringComparison.OrdinalIgnoreCase)
-            && string.Equals(job.Location, posting.Location, StringComparison.OrdinalIgnoreCase);
+        public void Add(Job job)
+        {
+            if (!string.IsNullOrEmpty(job.ExternalId)) byName.TryAdd(NameKey(job.Source, job.ExternalId), job);
+            if (JobUrl.Canonical(job.Url) is { } address) byAddress.TryAdd(address, job);
+            var role = RoleKey(job.Title, job.Company, job.Location);
+            if (!byRole.TryGetValue(role, out var alike)) byRole[role] = alike = [];
+            alike.Add(job);
+        }
+
+        public StoredPosting? Find(DiscoveredJobPosting posting)
+        {
+            bool FromItsSource(Job job) => string.Equals(job.Source, posting.Source, StringComparison.OrdinalIgnoreCase);
+
+            if (!string.IsNullOrEmpty(posting.ExternalId) && byName.TryGetValue(NameKey(posting.Source, posting.ExternalId), out var named))
+                return new StoredPosting(named, false);
+            if (JobUrl.Canonical(posting.Url) is { } address && byAddress.TryGetValue(address, out var addressed))
+                return new StoredPosting(addressed, !string.IsNullOrEmpty(addressed.ExternalId) && !FromItsSource(addressed));
+            if (!byRole.TryGetValue(RoleKey(posting.Title, posting.Company, posting.Location), out var alike)) return null;
+            var withoutAddress = string.IsNullOrWhiteSpace(posting.Url);
+            var same = alike.FirstOrDefault(job => withoutAddress || string.IsNullOrWhiteSpace(job.Url) || !FromItsSource(job));
+            // With an address on both sides it is the same role at two sources. Without one, the posting is the job.
+            return same is null ? null : new StoredPosting(same, !withoutAddress && !string.IsNullOrWhiteSpace(same.Url));
+        }
+
+        private static string NameKey(string source, string externalId) => $"{source.Trim().ToUpperInvariant()}\n{externalId}";
+
+        private static string RoleKey(string title, string company, string location) => $"{Plain(title)}\n{Plain(company)}\n{Plain(location)}";
+
+        // Without the case and with one blank between words: "Contoso  GmbH" is "contoso gmbh".
+        private static string Plain(string? text) => string.Join(' ', (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToUpperInvariant();
     }
 
+    /// <summary>
+    /// Records for the stored jobs what the sources said about their postings in this run: a posting that a source
+    /// gave, or that stands in the listing of its board, is listed; a job whose board was read to its end has been
+    /// checked. Returns the jobs whose postings were listed until now and are listed no longer.
+    /// </summary>
+    private async Task<List<Job>> RecordSightingsAsync(IReadOnlyList<SourceAnswer> answers, CancellationToken cancellationToken)
+    {
+        var read = new Dictionary<string, Sightings>(StringComparer.OrdinalIgnoreCase);
+        foreach (var answer in answers.Where(answer => answer.Status.ReadAt is not null && answer.Status.Status is JobSourceState.OK or JobSourceState.PARTIAL))
+            read.TryAdd(answer.Status.Source, new Sightings(answer));
+        var gone = new List<Job>();
+        if (read.Count == 0) return gone;
+        await jobs.SightAllAsync(job =>
+        {
+            if (!read.TryGetValue(job.Source, out var source)) return job;
+            var sighted = source.Of(job);
+            // A job the user dismissed is marked as well, and not named: it is no longer one the user looks at.
+            if (!job.NoLongerListed() && sighted.NoLongerListed() && job.Status != JobStatus.DISMISSED) gone.Add(sighted);
+            return sighted;
+        }, cancellationToken);
+        return gone;
+    }
+
+    /// <summary>What one source said in a run, arranged so that a stored job finds its posting in it.</summary>
+    private sealed class Sightings
+    {
+        private readonly DateTimeOffset at;
+        private readonly IReadOnlyList<JobSourceListing> listings;
+        private readonly Dictionary<string, DiscoveredJobPosting> byName = new(StringComparer.OrdinalIgnoreCase);
+        private readonly Dictionary<string, DiscoveredJobPosting> byAddress = new(StringComparer.Ordinal);
+
+        public Sightings(SourceAnswer answer)
+        {
+            at = answer.Status.ReadAt!.Value;
+            listings = answer.Listings;
+            foreach (var posting in answer.Postings)
+            {
+                if (!string.IsNullOrEmpty(posting.ExternalId)) byName.TryAdd(posting.ExternalId, posting);
+                if (JobUrl.Canonical(posting.Url) is { } address) byAddress.TryAdd(address, posting);
+            }
+        }
+
+        /// <summary>The job with what the source said of its posting, or the job as it is when the source said nothing of it.</summary>
+        public Job Of(Job job)
+        {
+            // The posting among those the source gave: by the name it has there or, for a job that was stored before
+            // names were kept, by its address.
+            DiscoveredJobPosting? found = null;
+            if (!string.IsNullOrEmpty(job.ExternalId)) byName.TryGetValue(job.ExternalId, out found);
+            else if (JobUrl.Canonical(job.Url) is { } address) byAddress.TryGetValue(address, out found);
+            var name = string.IsNullOrEmpty(job.ExternalId) ? found?.ExternalId : job.ExternalId;
+            // The board the posting stands on, when it was read to its end. Only then is a posting that is missing gone.
+            var board = listings.FirstOrDefault(listing => listing.Covers(name));
+            var listed = found is not null || board?.ExternalIds.Contains(name!) == true;
+            return job.Sighted(listed ? at : null, board is null ? null : at, found?.ExternalId, found?.PostedAt);
+        }
+    }
+
+    // An address that differs only in what does not name the posting is the same address, and is left as it is stored.
     private static bool NeedsRefresh(Job job, DiscoveredJobPosting posting) =>
         !string.Equals(job.Description, posting.Description, StringComparison.Ordinal)
         || !string.Equals(job.Location, posting.Location, StringComparison.OrdinalIgnoreCase)
         || !string.Equals(job.Source, posting.Source, StringComparison.OrdinalIgnoreCase)
-        || !string.Equals(job.Url, posting.Url, StringComparison.OrdinalIgnoreCase);
+        || !JobUrl.Same(job.Url, posting.Url);
+
+    /// <summary>
+    /// Whether the posting says what the stored job says, letter for letter, and differs only in how the text is laid
+    /// out: its lines, its blanks, its list marks, its markup. A job stored by an earlier version has its text in one
+    /// line, or still has the markup of its source in it.
+    /// </summary>
+    private static bool OnlyLayoutDiffers(Job job, DiscoveredJobPosting posting) =>
+        !string.Equals(job.Description, posting.Description, StringComparison.Ordinal)
+        && string.Equals(job.Location, posting.Location, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(job.Source, posting.Source, StringComparison.OrdinalIgnoreCase)
+        && JobUrl.Same(job.Url, posting.Url)
+        && string.Equals(LettersOf(job.Description), LettersOf(posting.Description), StringComparison.Ordinal);
+
+    private static string LettersOf(string text) => string.Concat(PostingText.FromHtml(text).Where(char.IsLetterOrDigit));
 
     private static bool ContainsPhrase(string text, string phrase) => RoleMatcher.ContainsPhrase(text, phrase);
 

@@ -16,7 +16,7 @@ const preferences: JobSearchPreferences = {
   preferredCountries: ['Germany'], priorityCountries: [], linkedInProfileUrl: null, resumeLinkedInProfileUrl: 'https://www.linkedin.com/in/asha-verma',
   effectiveLinkedInProfileUrl: 'https://www.linkedin.com/in/asha-verma', preferredRoles: ['Backend Engineer'], roleFamilies: [{ name: 'Backend Engineer', aliases: [] }],
   workMode: null, workModes: [], salaryExpectation: null, workAuthorization: null, sponsorshipMode: 'STRICT', minimumSkillCoveragePercent: 60, minimumFitScore: null,
-  includeRemoteWithoutArea: null, locationKeywords: [], knownCountries: ['Germany'],
+  includeRemoteWithoutArea: null, locationKeywords: [], knownCountries: ['Germany'], knownSources: [], disabledSources: [],
   defaults: { roleFamilies: [], countries: [], priorityCountries: [], minimumSkillCoveragePercent: 60, minimumFitScore: 60 },
   effective: {
     roleFamilies: [{ name: 'Backend Engineer', aliases: [] }], rolesAreDefaults: false, countries: ['Germany'], countriesAreDefaults: false,

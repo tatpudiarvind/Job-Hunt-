@@ -33,7 +33,7 @@ describe('LlmNoticeComponent', () => {
     expect(text).toContain('Preparing an application (“Apply” in the job list) also sends your name, the names of your verified facts and the text of the master resume used for the job, contact details included.');
     expect(text).toContain('Drafting a recruiter email sends the job title, the company, your name and the names of your verified facts.');
     // A letter or an email can start an analysis, and an analysis sends the description.
-    expect(text).toContain('A job that was not analysed yet, or whose match is out of date, is analysed first, which sends its description as well.');
+    expect(text).toContain('A job that was not analysed yet is analysed first, which sends its description as well. A match that is out of date is worked out again on this computer, and nothing is sent for that.');
     expect(text).toContain('it applies in DEMO and DRY_RUN as well');
   });
 

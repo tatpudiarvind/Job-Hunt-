@@ -5,7 +5,7 @@ namespace ArvindJobHunter.Application.Features;
 
 /// <summary>
 /// What a fit score is worked out from: the job with its analysis, the names of the verified skills, the search
-/// preferences as they apply, and the time. <c>PostedAt</c> is the date of the posting when it is known.
+/// preferences as they apply, and the time. The date of the posting is the job's, where its source gave one.
 /// </summary>
 public sealed record JobFitInput(
     Job Job,
@@ -14,8 +14,7 @@ public sealed record JobFitInput(
     EffectiveJobSearchPreferences Preferences,
     SponsorshipFilterMode SponsorshipMode,
     string? CurrentRole,
-    DateTimeOffset Now,
-    DateTimeOffset? PostedAt = null);
+    DateTimeOffset Now);
 
 /// <summary>
 /// Works out how well a job fits, by fixed rules, from what is stored: the requirements the analysis names, the
@@ -29,8 +28,9 @@ public sealed record JobFitInput(
 /// <para>
 /// A requirement counts as covered when one of the verified skills is named in it, or names it, as a whole word or
 /// phrase ("ASP.NET Core Web API" by "ASP.NET Core", "SQL" by "SQL Server", "REST APIs" by "REST API"; "Java" is not
-/// in "JavaScript"). What is recorded as matched is the verified skill, never the words of the posting, so nothing
-/// that is written from a match can name a skill the user has not verified.
+/// in "JavaScript", and a skill of one or two letters is found in its own case only). What is recorded as matched is
+/// the verified skill, never the words of the posting, so nothing that is written from a match can name a skill the
+/// user has not verified.
 /// </para>
 /// </summary>
 public static class JobFitScoring
@@ -97,7 +97,8 @@ public static class JobFitScoring
             warnings.Add("Nothing could be evaluated, so there is no score.");
         if (input.Preferences.RolesAreDefaults)
             warnings.Add("You have saved no role of your own. The title was compared with the starting values from the configuration.");
-        if (input.Preferences.CountriesAreDefaults)
+        // Said only where the place was compared with something.
+        if (input.Preferences.CountriesAreDefaults && components.Any(part => part.Key == JobFitComponents.Location && part.Points is not null))
             warnings.Add("You have chosen no target country of your own. The place was compared with the starting values from the configuration.");
 
         var matched = requiredCovered.Concat(preferredCovered).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -123,8 +124,7 @@ public static class JobFitScoring
         return named ?? verifiedSkills.FirstOrDefault(skill => Names(skill, wanted));
     }
 
-    private static bool Names(string text, string phrase) =>
-        RoleMatcher.ContainsPhrase(text, phrase) || RoleMatcher.ContainsPhrase(text, phrase + "s");
+    private static bool Names(string text, string phrase) => RoleMatcher.ContainsPhraseOrItsPlural(text, phrase);
 
     private static List<string> Requirements(IReadOnlyList<string>? values) =>
         (values ?? []).Where(value => !string.IsNullOrWhiteSpace(value)).Select(value => value.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -157,40 +157,63 @@ public static class JobFitScoring
     {
         const string label = "Role";
         var families = input.Preferences.RoleFamilies;
-        var roles = new RoleSet([.. families.SelectMany(family => family.Terms()), input.CurrentRole]);
+        // The roles the user saved are the roles the user looks for. The current role of the profile stands in only
+        // as long as none is saved, beside the starting values where there are any.
+        var ownRoles = families.Count > 0 && !input.Preferences.RolesAreDefaults;
+        var roles = new RoleSet([.. families.SelectMany(family => family.Terms()), ownRoles ? null : input.CurrentRole]);
         if (roles.Count == 0) return new JobFitComponent(JobFitComponents.Role, label, RoleWeight, null, "You have saved no role to compare the title with.", [], []);
         var closest = roles.Best(input.Job.Title);
         if (closest.Points == 0) return new JobFitComponent(JobFitComponents.Role, label, RoleWeight, 0, "The title matches none of your roles.", [], []);
+        var whose = families.Any(family => family.Terms().Contains(closest.Term!, StringComparer.OrdinalIgnoreCase)) ? "" : ", the current role of your profile";
         return closest.Full
-            ? new JobFitComponent(JobFitComponents.Role, label, RoleWeight, RoleWeight, $"The title matches \"{closest.Term}\".", [closest.Term!], [])
-            : new JobFitComponent(JobFitComponents.Role, label, RoleWeight, (RoleWeight + 1) / 2, $"The title is close to \"{closest.Term}\".", [closest.Term!], []);
+            ? new JobFitComponent(JobFitComponents.Role, label, RoleWeight, RoleWeight, $"The title matches \"{closest.Term}\"{whose}.", [closest.Term!], [])
+            : new JobFitComponent(JobFitComponents.Role, label, RoleWeight, (RoleWeight + 1) / 2, $"The title is close to \"{closest.Term}\"{whose}.", [closest.Term!], []);
     }
 
     private static JobFitComponent Location(JobFitInput input)
     {
         const string label = "Location";
         var preferences = input.Preferences;
+        JobFitComponent Part(int? points, string detail) => new(JobFitComponents.Location, label, LocationWeight, points, detail, [], []);
+        if (preferences.Countries.Count == 0) return Part(null, "You have chosen no target country to compare the place with.");
+
         var where = LocationNormalizer.Locate(input.Job.Location, input.Job.Description);
         var scope = LocationNormalizer.Match(where, preferences.Countries, preferences.IncludeRemoteWithoutArea, preferences.LocationKeywords);
-        JobFitComponent Part(int? points, string detail) => new(JobFitComponents.Location, label, LocationWeight, points, detail, [], []);
+        string? Priority(NormalizedLocation place) =>
+            preferences.PriorityCountries.FirstOrDefault(name => LocationNormalizer.Match(place, [name], includeRemoteWithoutArea: false).Kind == LocationMatchKind.Country)?.Trim();
+
+        // The posting names no country. Where one is set for the job (the user can set it on the job's page), that is
+        // the country there is, and the part says that it does not come from the posting.
+        if (scope.Kind is LocationMatchKind.NoPlace or LocationMatchKind.RemoteAreaNotStated && CountryCatalogue.ByCode(input.Job.CountryCode ?? "") is { } country)
+        {
+            var set = LocationNormalizer.Locate(country.Name, null);
+            var from = $"The posting names no country. The country set for this job is {country.Name}";
+            if (LocationNormalizer.Match(set, preferences.Countries, includeRemoteWithoutArea: false).Kind != LocationMatchKind.Country)
+                return Part(0, $"{from}, which is none of the places you look in.");
+            return Priority(set) is null
+                ? Part(8, $"{from}, which is one of the places you look in.")
+                : Part(LocationWeight, $"{from}, which has priority among the places you look in.");
+        }
+
         switch (scope.Kind)
         {
-            case LocationMatchKind.NoTargets:
-                return Part(null, "You have chosen no target country to compare the place with.");
             case LocationMatchKind.NoPlace:
                 return Part(null, "The posting does not say where the role is.");
             case LocationMatchKind.Country:
-                var priority = preferences.PriorityCountries.FirstOrDefault(country => LocationNormalizer.Match(where, [country], includeRemoteWithoutArea: false).Kind == LocationMatchKind.Country);
-                return priority is null ? Part(8, scope.Reason) : Part(LocationWeight, $"{scope.Reason} {priority} is one of your priority countries.");
+                return Priority(where) is { } priority
+                    ? Part(LocationWeight, $"{scope.Sentence} {priority} has priority among the places you look in.")
+                    : Part(8, $"{scope.Sentence} {scope.Target!.Trim()} is one of the places you look in.");
             case LocationMatchKind.Area:
-                return Part(7, scope.Reason);
+                return Part(7, $"{scope.Sentence} A wider area counts for less than a country you look in.");
             case LocationMatchKind.Worldwide or LocationMatchKind.Keyword:
-                return Part(6, scope.Reason);
+                return Part(6, $"{scope.Sentence} That counts for less than a country you look in.");
             case LocationMatchKind.RemoteAreaNotStated:
                 // In scope when the user counts such roles; where the work can be done from is still not known.
-                return Part(scope.InScope ? 4 : 0, scope.Reason);
+                return scope.InScope
+                    ? Part(4, $"{scope.Sentence} You count such roles; where the work can be done from is still not known.")
+                    : Part(0, $"{scope.Sentence} You leave such roles out.");
             default:
-                return Part(0, scope.Reason);
+                return Part(0, $"{scope.Sentence} That is none of the places you look in.");
         }
     }
 
@@ -231,7 +254,8 @@ public static class JobFitScoring
     {
         const string label = "Freshness";
         JobFitComponent Part(int? points, string detail) => new(JobFitComponents.Freshness, label, FreshnessWeight, points, detail, [], []);
-        if (input.PostedAt is not { } posted) return Part(null, "The date of the posting is not known.");
+        // The date the source of the posting gave. A job that was added by hand has none.
+        if (input.Job.PostedAt is not { } posted) return Part(null, "The date of the posting is not known.");
         var days = Math.Max(0, (int)Math.Floor((input.Now - posted).TotalDays));
         var points = days switch { <= 7 => FreshnessWeight, <= 14 => 4, <= 30 => 3, <= 60 => 1, _ => 0 };
         return Part(points, days == 0 ? "Posted today." : days == 1 ? "Posted yesterday." : $"Posted {days} days ago.");

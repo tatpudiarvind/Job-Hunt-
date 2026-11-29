@@ -20,7 +20,7 @@ describe('Help content', () => {
     expect(first.answer).toContain('The Demo provider works on this computer and sends nothing.');
     expect(first.answer).toContain('Analysing a job sends its title, company and description; the fit score is then worked out on this computer by fixed rules, and your verified skills are not sent for it.');
     expect(first.answer).toContain(
-      'A job that has not been analysed yet, or whose match is out of date because your verified skills changed, is analysed first when you prepare an application or draft an email, which sends its description as well.');
+      'A job that has not been analysed yet is analysed first when you prepare an application or draft an email, which sends its description as well. A match that is out of date because your verified skills changed is worked out again on this computer from the analysis that is stored, and nothing is sent for that.');
     expect(first.answer).toContain('This applies in Demo and Dry Run modes as well');
   });
 
@@ -33,6 +33,10 @@ describe('Help content', () => {
     expect(first.answer).toContain('A skill of the posting counts only when one of your verified skills covers it.');
     expect(first.answer).toContain('missing information neither raises nor lowers it');
     expect(first.answer).toContain('only when the score rests on required skills');
+    // Review 3: the same job does not always get the same score, because analysing it again may read it differently.
+    expect(first.answer).toContain('the same analysis, the same skills and the same preferences always give the same score');
+    expect(first.answer).not.toContain('given by an AI model');
+    expect(first.answer).toContain('choose “Update score” on the job page');
   });
 
   it('says what executing an approved action does in each mode, and that the mode does not choose the provider', () => {

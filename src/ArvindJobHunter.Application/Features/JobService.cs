@@ -5,6 +5,9 @@ using Microsoft.Extensions.Logging;
 
 namespace ArvindJobHunter.Application.Features;
 
+/// <summary>What a search knows of a posting at its source: the name it has there, when it was published, and when the search found it.</summary>
+public sealed record PostingSighting(string? ExternalId, DateTimeOffset? PostedAt, DateTimeOffset SeenAt);
+
 public sealed class JobService(IRepository<Job> jobs, IRepository<JobApplication> applications, AuditService audit, ILogger<JobService> logger, TimeProvider? clock = null)
 {
     private readonly TimeProvider time = clock ?? TimeProvider.System;
@@ -15,9 +18,14 @@ public sealed class JobService(IRepository<Job> jobs, IRepository<JobApplication
     public async Task<Job?> GetAsync(Guid id, CancellationToken cancellationToken) =>
         await jobs.GetAsync(id, cancellationToken) is { } job ? WithCurrentSponsorship(job) : null;
 
-    public async Task<Job> CreateAsync(string title, string company, string? location, string? source, string? url, string description, Guid userId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Stores a new job. <paramref name="found"/> is what a search knows of the posting at its source; a job that is
+    /// added by hand has none. An address that is no web address is refused (ArgumentException).
+    /// </summary>
+    public async Task<Job> CreateAsync(string title, string company, string? location, string? source, string? url, string description, Guid userId, CancellationToken cancellationToken, PostingSighting? found = null)
     {
         var job = Job.Create(title, company, location ?? "", source ?? "MANUAL", url, description);
+        if (found is not null) job = job.Sighted(found.SeenAt, null, found.ExternalId, found.PostedAt);
         job = job with { Sponsorship = SponsorshipClassifier.Classify(job.Title, job.Description, job.Location, job.Source, job.Url, time.GetUtcNow(), job.Company) };
         await jobs.UpsertAsync(job, cancellationToken);
         await applications.UpsertAsync(JobApplication.Create(job.Id), cancellationToken);
@@ -25,6 +33,21 @@ public sealed class JobService(IRepository<Job> jobs, IRepository<JobApplication
         await audit.RecordAsync(userId, "JOB_CREATED", "Job", job.Id.ToString(), "SUCCESS", $"{job.Title} @ {job.Company}", cancellationToken);
         return job;
     }
+
+    /// <summary>
+    /// The job that has this address already, or null. Two addresses that differ only in what does not name a posting
+    /// are the same (<see cref="JobUrl"/>). The oldest such job is given.
+    /// </summary>
+    public async Task<Job?> FindByAddressAsync(string? url, CancellationToken cancellationToken) =>
+        JobUrl.Canonical(url) is null
+            ? null
+            : (await jobs.ListAsync(cancellationToken)).Where(job => JobUrl.Same(job.Url, url)).OrderBy(job => job.CreatedAt).FirstOrDefault();
+
+    /// <summary>
+    /// Records for every stored job what a search found out about its posting (<see cref="Job.Sighted"/>), in one
+    /// step. Returns how many jobs it changed.
+    /// </summary>
+    public Task<int> SightAllAsync(Func<Job, Job> sighted, CancellationToken cancellationToken) => jobs.UpdateAllAsync(sighted, cancellationToken);
 
     /// <summary>
     /// Changes a job as it is stored now, and saves it. Whoever worked on a job for a while (an analysis that waited

@@ -14,9 +14,17 @@ public sealed record JobSearchPreferencesUpdateResult(JobSearchPreferencesRespon
 /// Reads and changes the job search preferences. It says what the user saved, what the starting values of the
 /// configuration are, and which of the two a search uses, so that no page has to work that out for itself.
 /// </summary>
-public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider provider, AuditService audit, JobDiscoveryDefaults? defaults = null, IRuntimeSettingsProvider? settings = null)
+public sealed class JobSearchPreferencesService(
+    IJobSearchPreferencesProvider provider,
+    AuditService audit,
+    JobDiscoveryDefaults? defaults = null,
+    IRuntimeSettingsProvider? settings = null,
+    IEnumerable<IJobDiscoverySource>? sources = null)
 {
     private readonly JobDiscoveryDefaults starting = (defaults ?? JobDiscoveryDefaults.None).Normalized();
+
+    // The job sources there are, by name, in the order they are asked. A source can be switched off, not added, here.
+    private readonly IReadOnlyList<string> sourceNames = (sources ?? []).Select(source => source.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
 
     public async Task<JobSearchPreferencesResponse> GetAsync(CancellationToken cancellationToken) =>
         Describe(await provider.GetAsync(cancellationToken), await StartingFitScoreAsync(cancellationToken));
@@ -77,6 +85,18 @@ public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider pr
         else if (keywords.FirstOrDefault(keyword => keyword.Length > JobSearchPreferences.MaxLocationKeywordLength) is { } longPlace)
             errors["locationKeywords"] = [$"A place has at most {JobSearchPreferences.MaxLocationKeywordLength} characters: '{Shorten(longPlace)}'."];
 
+        // Left out, the saved switches stay.
+        var switchedOff = current.DisabledSources;
+        if (request.DisabledSources is not null)
+        {
+            var named = CleanList(request.DisabledSources);
+            var strangers = named.Where(name => !sourceNames.Contains(name, StringComparer.OrdinalIgnoreCase)).ToList();
+            if (strangers.Count > 0)
+                errors["disabledSources"] = [$"Not a job source of this app: {string.Join(", ", strangers.Take(5).Select(Shorten))}. {(sourceNames.Count == 0 ? "It has none that could be switched off." : $"The sources are: {string.Join(", ", sourceNames)}.")}"];
+            // Written as the source itself is named.
+            else switchedOff = named.Select(name => sourceNames.First(known => known.Equals(name, StringComparison.OrdinalIgnoreCase))).ToList();
+        }
+
         // A priority is a priority among the countries the search covers: the chosen ones, or the starting ones while none is chosen.
         var searched = countries.Count > 0 ? countries : starting.Countries;
         IReadOnlyList<string> priorities;
@@ -114,7 +134,8 @@ public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider pr
             MinimumSkillCoveragePercent = request.ResetMinimumSkillCoveragePercent == true ? null : request.MinimumSkillCoveragePercent ?? current.MinimumSkillCoveragePercent,
             MinimumFitScore = request.ResetMinimumFitScore == true ? null : request.MinimumFitScore ?? current.MinimumFitScore,
             IncludeRemoteWithoutArea = request.IncludeRemoteWithoutArea ?? current.IncludeRemoteWithoutArea,
-            LocationKeywords = keywords
+            LocationKeywords = keywords,
+            DisabledSources = switchedOff
         }).Normalized();
 
         await provider.SaveAsync(updated, cancellationToken);
@@ -123,7 +144,8 @@ public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider pr
             $"Countries={updated.PreferredCountries.Count}; Priority={updated.PriorityCountries.Count}; Roles={updated.RoleFamilies.Count}; Aliases={updated.RoleFamilies.Sum(family => family.Aliases.Count)}; "
             + $"WorkModes={(updated.WorkModes.Count == 0 ? "(none)" : string.Join("+", updated.WorkModes))}; Sponsorship={updated.SponsorshipMode}; "
             + $"MinimumSkillMatch={(updated.MinimumSkillCoveragePercent is { } percent ? $"{percent}%" : "(starting value)")}; MinimumFit={(updated.MinimumFitScore is { } fit ? $"{fit}" : "(starting value)")}; LinkedIn={(updated.EffectiveLinkedInProfileUrl is null ? "missing" : "set")}; "
-            + $"Places={updated.LocationKeywords.Count}; RemoteWithoutArea={(updated.IncludeRemoteWithoutArea switch { true => "counted", false => "left out", _ => "(not decided)" })}",
+            + $"Places={updated.LocationKeywords.Count}; RemoteWithoutArea={(updated.IncludeRemoteWithoutArea switch { true => "counted", false => "left out", _ => "(not decided)" })}; "
+            + $"SourcesOff={(updated.DisabledSources.Count == 0 ? "(none)" : string.Join("+", updated.DisabledSources))}",
             cancellationToken);
         return new JobSearchPreferencesUpdateResult(Describe(updated, await StartingFitScoreAsync(cancellationToken)), errors);
     }
@@ -220,7 +242,9 @@ public sealed class JobSearchPreferencesService(IJobSearchPreferencesProvider pr
             saved.IncludeRemoteWithoutArea,
             saved.LocationKeywords,
             CountryCatalogue.Names,
-            saved.MinimumFitScore);
+            saved.MinimumFitScore,
+            saved.DisabledSources,
+            sourceNames);
     }
 
     private static IReadOnlyList<RoleFamilyDto> ToContract(IReadOnlyList<RoleFamily> families) =>

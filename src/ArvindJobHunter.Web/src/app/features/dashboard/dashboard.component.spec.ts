@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { providePrimeNG } from 'primeng/config';
 import { ApiService } from '../../core/api.service';
-import { Dashboard } from '../../core/models';
+import { Dashboard, Job } from '../../core/models';
 import { DashboardComponent } from './dashboard.component';
 
 const dashboard: Dashboard = {
@@ -40,6 +40,29 @@ describe('DashboardComponent', () => {
     const prompt = page.querySelector('[data-testid="facts-review-prompt"]')!;
     expect(prompt.textContent).toContain('3 fact(s) read from your resume are waiting for your review');
     expect(prompt.querySelector('a[href="/profile?filter=review"]')).not.toBeNull();
+  });
+
+  it('lists the jobs with the highest scores, and none that has no score', async () => {
+    const job = (id: string, title: string, match: Job['match']): Job => ({
+      id, title, company: 'Contoso', location: 'Berlin', source: 'Manual', url: null, description: 'C#', status: 'ANALYZED',
+      createdAt: '2026-11-27T09:00:00Z', updatedAt: '2026-11-27T09:00:00Z', analysis: null, match
+    } as Job);
+    const match = (score: number, evaluatedWeight?: number): Job['match'] => ({
+      score, matchedSkills: [], missingSkills: [], reason: '', matchedAt: '2026-11-27T09:00:00Z',
+      ...(evaluatedWeight === undefined ? {} : { fit: { rulesVersion: 1, evaluatedWeight, warnings: [], components: [] } })
+    });
+    api['jobs'].mockResolvedValue([
+      job('a', 'Scored by the rules', match(72, 80)),
+      // Nothing of it could be evaluated: its number is 0, which is no score.
+      job('b', 'Nothing evaluated', match(0, 0)),
+      job('c', 'Scored by an earlier version', match(91)),
+      job('d', 'Not analysed', null)
+    ]);
+
+    const page = await render(dashboard);
+
+    const items = Array.from(page.querySelectorAll('.item')).filter(item => item.querySelector('.score'));
+    expect(items.map(item => [item.querySelector('.title')!.textContent, item.querySelector('.score')!.textContent])).toEqual([['Scored by an earlier version', '91%'], ['Scored by the rules', '72%']]);
   });
 
   it('shows no review prompt when nothing is waiting', async () => {

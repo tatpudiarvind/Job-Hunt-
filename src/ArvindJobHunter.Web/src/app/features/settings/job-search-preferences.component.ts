@@ -16,15 +16,17 @@ import { SPONSORSHIP_MODES, describeSponsorshipMode } from '../jobs/sponsorship'
 /** One role in the editor. The aliases are typed into one field and separated when the form is saved. */
 interface RoleRow { id: number; name: string; aliasesText: string; }
 
-/** A number field that holds nothing. The browser gives null for it, and an empty text when the field was cleared by hand. */
-function isEmpty(value: number | string | null | undefined): boolean {
-  return value === null || value === undefined || value === '';
+/**
+ * A field for a number that holds nothing. The two minimums are text fields: a number field hands over nothing for
+ * what it cannot read ("abc", "45%"), which would be taken for a field that was emptied and take a saved minimum away.
+ */
+function isEmpty(value: string | number | null | undefined): boolean {
+  return value === null || value === undefined || String(value).trim() === '';
 }
 
-/** A whole number from 0 to 100. */
-function isWholePercent(value: number | string | null | undefined): boolean {
-  const number = Number(value);
-  return Number.isInteger(number) && number >= 0 && number <= 100;
+/** A whole number from 0 to 100, written in digits and nothing else. */
+function isWholePercent(value: string | number | null | undefined): boolean {
+  return /^\s*\d{1,3}\s*$/.test(String(value ?? '')) && Number(value) <= 100;
 }
 
 /** The aliases typed into one field, separated at commas, semicolons and line breaks, without blanks and repeats. */
@@ -144,7 +146,7 @@ export function listed(values: string[], max = 6): string {
 
           <div class="field">
             <label class="field-label" for="f-minimumSkillMatch">Minimum skill match (%)</label>
-            <input class="percent" id="f-minimumSkillMatch" pInputText type="number" inputmode="numeric" min="0" max="100" step="1" name="minimumSkillCoveragePercent" [(ngModel)]="form.minimumSkillCoveragePercent" [placeholder]="'' + p.defaults.minimumSkillCoveragePercent" aria-describedby="minimum-hint" [attr.aria-invalid]="minimumInvalid() ? 'true' : null" />
+            <input class="percent" id="f-minimumSkillMatch" pInputText type="text" inputmode="numeric" autocomplete="off" name="minimumSkillCoveragePercent" [(ngModel)]="form.minimumSkillCoveragePercent" [placeholder]="'' + p.defaults.minimumSkillCoveragePercent" aria-describedby="minimum-hint" [attr.aria-invalid]="minimumInvalid() ? 'true' : null" />
             @if (minimumInvalid()) { <small class="field-error" role="alert" data-testid="minimum-error">Enter a whole number from 0 to 100, or leave the field empty.</small> }
             <small class="field-hint" id="minimum-hint" data-testid="minimum-hint">
               Discovery imports a posting when at least this share of the skills it names are among your verified skills. Postings below it are counted and the closest are shown, so none is left out without a word. 0 imports every posting in scope.
@@ -155,10 +157,10 @@ export function listed(values: string[], max = 6): string {
 
           <div class="field">
             <label class="field-label" for="f-minimumFit">Minimum fit score</label>
-            <input class="percent" id="f-minimumFit" pInputText type="number" inputmode="numeric" min="0" max="100" step="1" name="minimumFitScore" [(ngModel)]="form.minimumFitScore" [placeholder]="'' + p.defaults.minimumFitScore" aria-describedby="fit-hint" [attr.aria-invalid]="fitInvalid() ? 'true' : null" />
+            <input class="percent" id="f-minimumFit" pInputText type="text" inputmode="numeric" autocomplete="off" name="minimumFitScore" [(ngModel)]="form.minimumFitScore" [placeholder]="'' + p.defaults.minimumFitScore" aria-describedby="fit-hint" [attr.aria-invalid]="fitInvalid() ? 'true' : null" />
             @if (fitInvalid()) { <small class="field-error" role="alert" data-testid="fit-error">Enter a whole number from 0 to 100, or leave the field empty.</small> }
             <small class="field-hint" id="fit-hint" data-testid="fit-hint">
-              An analysed job is marked as qualified when its fit score reaches this number. The score is worked out by fixed rules from the job's analysis, your verified skills and these preferences, and the job page shows how. A change applies from the next analysis on: a job that is analysed already keeps its status until you analyse it again.
+              An analysed job is marked as qualified when its fit score reaches this number. The score is worked out by fixed rules from the job's analysis, your verified skills and these preferences, and the job page shows how. A change applies from the next time a score is worked out: a job that is analysed already keeps its status until you analyse it again or update its score on its page.
               @if (p.minimumFitScore === null || p.minimumFitScore === undefined) { While the field is empty, the starting value from the app's configuration applies: {{ p.defaults.minimumFitScore }}. It is not written into your data. }
               @else { Empty the field and save to go back to the starting value of {{ p.defaults.minimumFitScore }}. }
             </small>
@@ -169,6 +171,24 @@ export function listed(values: string[], max = 6): string {
             <p-select inputId="sponsorship-mode" name="sponsorshipMode" [(ngModel)]="form.sponsorshipMode" [options]="sponsorshipModeOptions" optionLabel="label" optionValue="value" appendTo="body" />
             <small class="field-hint" data-testid="sponsorship-mode-hint">{{ sponsorshipModeMeaning() }} The setting decides which postings discovery imports and which jobs the Jobs list shows first; no job is hidden for good. What a posting says about sponsorship never says whether you would be granted a visa.</small>
           </div>
+
+          @if (knownSources().length) {
+            <div class="field" role="group" aria-labelledby="sources-heading" data-testid="sources">
+              <span class="field-label" id="sources-heading">Job sources to ask</span>
+              <div class="row modes">
+                @for (source of knownSources(); track source) {
+                  <label class="check"><input type="checkbox" [name]="'source' + source" [checked]="!form.disabledSources.includes(source)" (change)="toggleSource(source, $event)" />{{ source }}</label>
+                }
+              </div>
+              <small class="field-hint" data-testid="sources-hint">
+                Discovery asks the sources that are ticked. One that is not ticked is not asked, and each discovery names it.
+                @if (form.disabledSources.length === knownSources().length) { None is ticked, so a discovery would ask no source and find nothing. }
+              </small>
+              @if (goneSources().length) {
+                <small class="field-hint" data-testid="gone-sources">A switch is saved for {{ list(goneSources()) }}, which this version of the app does not have. It is taken out when you save.</small>
+              }
+            </div>
+          }
 
           <div class="field">
             <label class="field-label" for="f-linkedInProfileUrl">LinkedIn profile URL</label>
@@ -247,8 +267,11 @@ export class JobSearchPreferencesComponent {
 
   form = {
     preferredCountries: [] as string[], priorityCountries: [] as string[], workModes: [] as WorkMode[],
-    minimumSkillCoveragePercent: null as number | null, minimumFitScore: null as number | null, sponsorshipMode: 'RELAXED' as SponsorshipMode,
+    // As typed: see isEmpty.
+    minimumSkillCoveragePercent: '', minimumFitScore: '', sponsorshipMode: 'RELAXED' as SponsorshipMode,
     includeRemoteWithoutArea: true, locationKeywordsText: '',
+    // The sources that are not ticked.
+    disabledSources: [] as string[],
     linkedInProfileUrl: '', salaryExpectation: '', workAuthorization: ''
   };
 
@@ -308,6 +331,20 @@ export class JobSearchPreferencesComponent {
       .filter(value => value === mode ? chosen : this.form.workModes.includes(value));
   }
 
+  /** The job sources of the app, in the order they are asked. */
+  knownSources(): string[] { return this.preferences()?.knownSources ?? []; }
+
+  /** Sources that a saved switch names and this version of the app does not have. The API takes no such name, so they go with the next save. */
+  goneSources(): string[] {
+    const known = this.knownSources();
+    return (this.preferences()?.disabledSources ?? []).filter(source => !known.includes(source));
+  }
+
+  toggleSource(source: string, event: Event): void {
+    const asked = (event.target as HTMLInputElement).checked;
+    this.form.disabledSources = this.knownSources().filter(name => name === source ? !asked : this.form.disabledSources.includes(name));
+  }
+
   addRole(): void { this.roles.update(rows => [...rows, this.row('', '')]); }
   /**
    * Takes a row away. The button that was pressed goes with it, so the keyboard focus is put on the button of the row
@@ -360,6 +397,8 @@ export class JobSearchPreferencesComponent {
       else if (this.preferences()?.minimumFitScore != null) body.resetMinimumFitScore = true;
       // The box is sent once it is the user's decision, not while it only shows what a search does without one.
       if (this.remoteDecided) body.includeRemoteWithoutArea = this.form.includeRemoteWithoutArea;
+      // The switches are sent when there are sources to switch. The form holds only names the app has: it takes no other.
+      if (this.knownSources().length) body.disabledSources = this.form.disabledSources;
       const saved = await this.api.updateJobSearchPreferences(body);
       this.show(saved);
       this.notify.success('Job search preferences saved.');
@@ -389,12 +428,14 @@ export class JobSearchPreferencesComponent {
       priorityCountries: [...p.priorityCountries],
       workModes: [...p.workModes],
       // The user's own number, or nothing: the starting value is shown beside the field, not in it.
-      minimumSkillCoveragePercent: p.minimumSkillCoveragePercent ?? null,
-      minimumFitScore: p.minimumFitScore ?? null,
+      minimumSkillCoveragePercent: p.minimumSkillCoveragePercent == null ? '' : String(p.minimumSkillCoveragePercent),
+      minimumFitScore: p.minimumFitScore == null ? '' : String(p.minimumFitScore),
       sponsorshipMode: p.sponsorshipMode ?? 'RELAXED',
       // What a search does now: the user's own decision, or that such roles count while there is none.
       includeRemoteWithoutArea: p.includeRemoteWithoutArea ?? p.effective.includeRemoteWithoutArea ?? true,
       locationKeywordsText: (p.locationKeywords ?? []).join(', '),
+      // In the order of the app, and without a switch that is saved for a source the app no longer has: there is no box for it.
+      disabledSources: (p.knownSources ?? []).filter(source => (p.disabledSources ?? []).includes(source)),
       linkedInProfileUrl: p.linkedInProfileUrl ?? '',
       salaryExpectation: p.salaryExpectation ?? '',
       workAuthorization: p.workAuthorization ?? ''

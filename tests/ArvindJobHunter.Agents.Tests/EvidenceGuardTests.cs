@@ -322,11 +322,13 @@ public sealed class EvidenceGuardTests
         Assert.True(result.Succeeded, result.Error);
         var analysis = result.Value!;
         Assert.Equal(["You will look after the build pipeline every day", "You will work with C# and Docker"], analysis.Responsibilities);
-        Assert.Equal(["C#"], analysis.RequiredSkills);
-        Assert.Equal(["Docker"], analysis.NiceToHaveSkills);
+        // The posting asks for both and calls neither a plus. This used to expect "Docker" as nice to have, which
+        // was the order of the provider's own list and nothing the posting says (review 3, finding 1).
+        Assert.Equal(["C#", "Docker"], analysis.RequiredSkills);
+        Assert.Empty(analysis.NiceToHaveSkills);
         // The posting names no level, and none is assumed.
         Assert.Equal("Not stated", analysis.SeniorityLevel);
-        Assert.Equal("Role requiring C#.", analysis.Summary);
+        Assert.Equal("Role requiring C#, Docker.", analysis.Summary);
     }
 
     [Fact]

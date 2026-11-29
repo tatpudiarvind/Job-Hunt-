@@ -147,6 +147,124 @@ public sealed class FitScoreApiTests
         Assert.Contains("Only 25 of 100 points could be evaluated, so the score rests on little.", warnings);
     }
 
+    // ---- Review 3, findings 2 and 7: a score follows what changed after the analysis, and no model is asked for it
+
+    [Fact]
+    public async Task UpdatingTheScore_WorksItOutAgainFromTheStoredAnalysis_AndAsksNoModel()
+    {
+        var model = new ScriptedModel(TwoRequiredOnePreferred);
+        using var factory = new FitApiFactory(model);
+        var client = await SignedInClientAsync(factory);
+        await AddVerifiedSkillAsync(client, "C#");
+        var id = await CreateJobAsync(client);
+        Assert.Equal(60, Score(await AnalyseAsync(client, id)));
+
+        // What changed after the analysis: a skill was verified, and the user knows that the employer sponsors.
+        await AddVerifiedSkillAsync(client, "Kafka");
+        (await client.PutAsJsonAsync($"/api/jobs/{id}/sponsorship", new { status = "EXPLICITLY_AVAILABLE", note = "The recruiter said so." })).EnsureSuccessStatusCode();
+        var before = await client.GetFromJsonAsync<JsonElement>($"/api/jobs/{id}");
+        Assert.Equal(60, before.GetProperty("match").GetProperty("score").GetInt32());
+
+        var updated = await UpdateScoreAsync(client, id);
+
+        // 45 of 45 for both required skills, 0 of 10 for the preferred one, 15 for the title, 10 for the place and
+        // 10 for sponsorship: 80 of the 90 points that could be evaluated.
+        Assert.Equal(89, Score(updated));
+        var match = updated.GetProperty("job").GetProperty("match");
+        Assert.Equal(["C#", "Kafka"], Strings(match.GetProperty("matchedSkills")));
+        var sponsorship = match.GetProperty("fit").GetProperty("components").EnumerateArray().Single(part => part.GetProperty("key").GetString() == "SPONSORSHIP");
+        Assert.Equal(10, sponsorship.GetProperty("points").GetInt32());
+        Assert.Equal("By your own status, visa sponsorship is available.", sponsorship.GetProperty("detail").GetString());
+        // The model read the posting once. The score was worked out twice, by the rules.
+        Assert.Equal(["JobAnalysis"], model.Requests.Select(request => request.JsonSchemaName));
+        var run = updated.GetProperty("run");
+        Assert.Equal(["MatchJobTool"], run.GetProperty("toolCalls").EnumerateArray().Select(call => call.GetProperty("toolName").GetString()!));
+        Assert.Equal("UpdateScore", run.GetProperty("workflow").GetString());
+        Assert.Equal("COMPLETED", run.GetProperty("status").GetString());
+        // The analysis is the one that was stored, and the job as it is stored is what was returned.
+        Assert.Equal(before.GetProperty("analysis").GetRawText(), updated.GetProperty("job").GetProperty("analysis").GetRawText());
+        Assert.Equal(89, (await client.GetFromJsonAsync<JsonElement>($"/api/jobs/{id}")).GetProperty("match").GetProperty("score").GetInt32());
+    }
+
+    [Fact]
+    public async Task UpdatingTheScore_OfAJobThatWasNeverAnalysed_IsRefused_AndStartsNoRun()
+    {
+        var model = new ScriptedModel(TwoRequiredOnePreferred);
+        using var factory = new FitApiFactory(model);
+        var client = await SignedInClientAsync(factory);
+        var id = await CreateJobAsync(client);
+
+        var refused = await client.PostAsync($"/api/jobs/{id}/score", null);
+        var unknown = await client.PostAsync($"/api/jobs/{Guid.NewGuid()}/score", null);
+
+        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
+        var problem = await refused.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Not analysed yet", problem.GetProperty("title").GetString());
+        Assert.Equal("This job has not been analysed yet, so there is nothing to work a score out from. Analyse it first.", problem.GetProperty("detail").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
+        Assert.Empty(model.Requests);
+        Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>("/api/agent-runs")).GetArrayLength());
+        var job = await client.GetFromJsonAsync<JsonElement>($"/api/jobs/{id}");
+        Assert.Equal("DISCOVERED", job.GetProperty("status").GetString());
+        Assert.False(job.TryGetProperty("match", out var stored) && stored.ValueKind != JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task UpdatingTheScore_MovesAJobBetweenAnalysedAndQualified_AndLeavesADismissedJobDismissed()
+    {
+        using var factory = new FitApiFactory(new ScriptedModel(TwoRequiredOnePreferred));
+        var client = await SignedInClientAsync(factory);
+        await AddVerifiedSkillAsync(client, "C#");
+        var id = await CreateJobAsync(client);
+        Assert.Equal("QUALIFIED", Status(await AnalyseAsync(client, id)));
+
+        // The score is 60. Whether that qualifies the job is the user's setting as it is now.
+        (await client.PutAsJsonAsync(PreferencesUrl, new { minimumFitScore = 61 })).EnsureSuccessStatusCode();
+        Assert.Equal("ANALYZED", Status(await UpdateScoreAsync(client, id)));
+        (await client.PutAsJsonAsync(PreferencesUrl, new { minimumFitScore = 60 })).EnsureSuccessStatusCode();
+        Assert.Equal("QUALIFIED", Status(await UpdateScoreAsync(client, id)));
+
+        // A job the user dismissed gets its new score and stays dismissed: a score is no wish to have it back.
+        (await client.PostAsync($"/api/jobs/{id}/dismiss", null)).EnsureSuccessStatusCode();
+        await AddVerifiedSkillAsync(client, "Kafka");
+        var dismissed = await UpdateScoreAsync(client, id);
+        Assert.Equal(88, Score(dismissed));
+        Assert.Equal("DISMISSED", Status(dismissed));
+        // Analysing it is such a wish, as before.
+        Assert.Equal("QUALIFIED", Status(await AnalyseAsync(client, id)));
+    }
+
+    // The match of a job is out of date once a skill it names is no longer verified, or one was verified after it.
+    // It used to be renewed by analysing the job again, which sent the posting to the provider a second time.
+    [Fact]
+    public async Task AMatchThatIsOutOfDate_IsRenewedFromTheStoredAnalysis_BeforeAnEmailIsWritten_AndThePostingIsNotSentAgain()
+    {
+        var model = new ScriptedModel(TwoRequiredOnePreferred);
+        using var factory = new FitApiFactory(model);
+        var client = await SignedInClientAsync(factory);
+        await AddVerifiedSkillAsync(client, "C#");
+        var id = await CreateJobAsync(client);
+        Assert.Equal(60, Score(await AnalyseAsync(client, id)));
+        await AddVerifiedSkillAsync(client, "Kafka");
+
+        var email = await client.PostAsJsonAsync($"/api/jobs/{id}/recruiter-email", new { recipient = "jane@contoso.example" });
+
+        Assert.True(email.IsSuccessStatusCode, await email.Content.ReadAsStringAsync());
+        Assert.Equal(["JobAnalysis", "RecruiterEmail"], model.Requests.Select(request => request.JsonSchemaName));
+        var job = await client.GetFromJsonAsync<JsonElement>($"/api/jobs/{id}");
+        Assert.Equal(88, job.GetProperty("match").GetProperty("score").GetInt32());
+        Assert.Equal(["C#", "Kafka"], Strings(job.GetProperty("match").GetProperty("matchedSkills")));
+        var run = (await client.GetFromJsonAsync<JsonElement>("/api/agent-runs")).EnumerateArray().Single(entry => entry.GetProperty("workflow").GetString() == "DraftRecruiterEmail");
+        Assert.Equal(["MatchJobTool", "GenerateCoverLetterTool"], run.GetProperty("toolCalls").EnumerateArray().Select(call => call.GetProperty("toolName").GetString()!));
+    }
+
+    private static async Task<JsonElement> UpdateScoreAsync(HttpClient client, Guid id)
+    {
+        var response = await client.PostAsync($"/api/jobs/{id}/score", null);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+        return await response.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
     private static int Score(JsonElement analysed) => analysed.GetProperty("job").GetProperty("match").GetProperty("score").GetInt32();
 
     private static string Status(JsonElement analysed) => analysed.GetProperty("job").GetProperty("status").GetString()!;
@@ -247,6 +365,7 @@ public sealed class FitScoreApiTests
             {
                 "JobAnalysis" => analysis,
                 "JobMatch" => $$"""{"score":{{(Requests.Count * 37) % 101}},"matchedSkills":["C#","Kafka","Docker"],"missingSkills":[],"reason":"r"}""",
+                "RecruiterEmail" => """{"subject":"Backend Engineer","body":"Hello, I am writing about the Backend Engineer role at Contoso GmbH."}""",
                 _ => "{}"
             };
             return Task.FromResult(new LlmResponse(answer, "OpenAI", "test-model"));

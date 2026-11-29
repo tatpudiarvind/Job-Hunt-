@@ -65,6 +65,30 @@ describe('ApiService', () => {
     expect((await pending).length).toBe(1);
   });
 
+  it('updateJobScore asks for the score of one job to be worked out again, and sends nothing with it', async () => {
+    const pending = api.updateJobScore('job-1');
+    const req = http.expectOne(`${environment.apiBaseUrl}/api/jobs/job-1/score`);
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({});
+    req.flush({ job: { id: 'job-1' }, run: { id: 'run-1' } });
+    expect((await pending).job.id).toBe('job-1');
+  });
+
+  it('discoverJobs leaves it to the API which sources it asks again, and asks for all of them anew only when told to', async () => {
+    const usual = api.discoverJobs(20);
+    const first = http.expectOne(`${environment.apiBaseUrl}/api/jobs/discover`);
+    expect(first.request.method).toBe('POST');
+    expect(first.request.body).toEqual({ maxResults: 20 });
+    first.flush({ jobs: [], sourceStatuses: [] });
+    await usual;
+
+    const again = api.discoverJobs(20, true);
+    const second = http.expectOne(`${environment.apiBaseUrl}/api/jobs/discover`);
+    expect(second.request.body).toEqual({ maxResults: 20, askAgain: true });
+    second.flush({ jobs: [], sourceStatuses: [] });
+    await again;
+  });
+
   it('setJobSponsorship sends the user\'s status and note, and nulls to go back to what the posting says', async () => {
     const corrected = api.setJobSponsorship('job-1', 'EXPLICITLY_AVAILABLE', 'Confirmed by the recruiter.');
     const first = http.expectOne(`${environment.apiBaseUrl}/api/jobs/job-1/sponsorship`);

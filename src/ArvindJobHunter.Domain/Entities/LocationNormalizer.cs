@@ -217,7 +217,11 @@ public enum LocationMatchKind
 }
 
 /// <summary>Whether a posting is where the user looks, which target decided, and why, in words.</summary>
-public sealed record LocationMatch(bool InScope, LocationMatchKind Kind, string? Target, string Reason);
+public sealed record LocationMatch(bool InScope, LocationMatchKind Kind, string? Target, string Reason)
+{
+    /// <summary>The reason as a sentence, for where it stands on its own: "The role is in Berlin, Germany."</summary>
+    public string Sentence { get; init; } = Reason + ".";
+}
 
 /// <summary>Text handling shared by the catalogue and the normaliser.</summary>
 internal static class LocationText
@@ -527,20 +531,26 @@ public static partial class LocationNormalizer
             if (CountryCatalogue.Find(target) is { } country)
             {
                 if (where.Countries.FirstOrDefault(located => located.Code == country.Code) is { } located)
-                    return new LocationMatch(true, LocationMatchKind.Country, target, located.City is null ? $"In {country.Name}" : $"In {located.City}, {country.Name}");
+                {
+                    var place = located.City is null ? country.Name : $"{located.City}, {country.Name}";
+                    return new LocationMatch(true, LocationMatchKind.Country, target, $"In {place}") { Sentence = $"The role is in {place}." };
+                }
             }
             else if (CountryCatalogue.FindArea(target) is { } area)
             {
                 // A wider area as a target: any country in it, and any posting that names an area it shares a country with.
                 if (where.Countries.FirstOrDefault(located => CountryCatalogue.ByCode(located.Code)?.Areas.Contains(area, StringComparer.OrdinalIgnoreCase) == true) is { } inside)
-                    return new LocationMatch(true, LocationMatchKind.Country, target, $"In {inside.Name}, which is in {area}");
+                    return new LocationMatch(true, LocationMatchKind.Country, target, $"In {inside.Name}, which is in {area}") { Sentence = $"The role is in {inside.Name}, which is in {area}." };
                 if (where.Areas.FirstOrDefault(named => CountryCatalogue.Overlap(named, area)) is { } named)
-                    return new LocationMatch(true, LocationMatchKind.Area, target, where.Remote ? $"Remote, {named}" : $"In {named}");
+                    return new LocationMatch(true, LocationMatchKind.Area, target, where.Remote ? $"Remote, {named}" : $"In {named}")
+                    {
+                        Sentence = where.Remote ? $"The role is remote, within {named}." : $"The role is in {named}."
+                    };
             }
             else if (ContainsName(where.Text, target))
             {
                 // A country the catalogue does not know is found by its name only.
-                return new LocationMatch(true, LocationMatchKind.Country, target, $"Names {target.Trim()}");
+                return new LocationMatch(true, LocationMatchKind.Country, target, $"Names {target.Trim()}") { Sentence = $"The posting names {target.Trim()}." };
             }
         }
 
@@ -548,19 +558,27 @@ public static partial class LocationNormalizer
         foreach (var area in where.Areas)
         {
             var target = targets.FirstOrDefault(name => CountryCatalogue.Find(name)?.Areas.Contains(area, StringComparer.OrdinalIgnoreCase) == true);
-            if (target is not null) return new LocationMatch(true, LocationMatchKind.Area, target, where.Remote ? $"Remote, {area}" : $"In {area}, with no country named");
+            if (target is not null)
+                return new LocationMatch(true, LocationMatchKind.Area, target, where.Remote ? $"Remote, {area}" : $"In {area}, with no country named")
+                {
+                    Sentence = where.Remote ? $"The role is remote, within {area}, with no country named." : $"The role is in {area}, with no country named."
+                };
         }
 
-        if (where.Worldwide) return new LocationMatch(true, LocationMatchKind.Worldwide, null, "Can be done from anywhere");
+        if (where.Worldwide) return new LocationMatch(true, LocationMatchKind.Worldwide, null, "Can be done from anywhere") { Sentence = "The role can be done from anywhere." };
 
         var keyword = (keywords ?? []).FirstOrDefault(word => ContainsName(where.Text, word));
-        if (keyword is not null) return new LocationMatch(true, LocationMatchKind.Keyword, keyword.Trim(), $"Names a place you listed ({keyword.Trim()})");
+        if (keyword is not null)
+            return new LocationMatch(true, LocationMatchKind.Keyword, keyword.Trim(), $"Names a place you listed ({keyword.Trim()})") { Sentence = $"The posting names a place you listed ({keyword.Trim()})." };
 
         if (where.RemoteAreaNotStated)
-            return new LocationMatch(includeRemoteWithoutArea, LocationMatchKind.RemoteAreaNotStated, null, "Remote, area not stated");
+            return new LocationMatch(includeRemoteWithoutArea, LocationMatchKind.RemoteAreaNotStated, null, "Remote, area not stated")
+            {
+                Sentence = "The role is remote, and the posting does not say from where."
+            };
 
         return where.NamesAPlace
-            ? new LocationMatch(false, LocationMatchKind.Elsewhere, null, where.Describe())
+            ? new LocationMatch(false, LocationMatchKind.Elsewhere, null, where.Describe()) { Sentence = $"The role is somewhere else: {where.Describe()}." }
             : new LocationMatch(false, LocationMatchKind.NoPlace, null, "No place named");
     }
 

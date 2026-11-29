@@ -222,7 +222,7 @@ public sealed partial class HttpJobPostingFetcher(HttpClient http, ILogger<HttpJ
                     Str(p, "title"),
                     p.TryGetProperty("hiringOrganization", out var org) ? (org.ValueKind == JsonValueKind.Object ? Str(org, "name") : org.GetString()) : null,
                     ExtractLocation(p),
-                    Clean(Str(p, "description")));
+                    Lines(Str(p, "description")));
             }
             catch (JsonException) { /* malformed block; try the next one */ }
         }
@@ -262,8 +262,12 @@ public sealed partial class HttpJobPostingFetcher(HttpClient http, ILogger<HttpJ
     {
         var body = Match(html, BodyTag()) ?? html;
         body = ScriptsAndStyles().Replace(body, " ");
-        return Clean(body) ?? "";
+        return Lines(body) ?? "";
     }
+
+    /// <summary>The text of a posting with its paragraphs, headings and list items as lines, as the job sources give it.</summary>
+    private static string? Lines(string? markup) =>
+        ArvindJobHunter.Application.Features.PostingText.FromHtml(markup) is { Length: > 0 } text ? text : null;
 
     private static string? Clean(string? value)
     {
