@@ -124,23 +124,32 @@ public static class ReadModelEndpoints
                 errors["workMode"] = ["Work mode must be Remote, Hybrid, Onsite, or Flexible."];
             }
 
+            // Left out, the saved setting stays, so a client that does not know the setting cannot reset it.
+            SponsorshipFilterMode? sponsorshipMode = null;
+            if (!string.IsNullOrWhiteSpace(request.SponsorshipMode))
+            {
+                var name = request.SponsorshipMode.Trim();
+                if (Enum.GetNames<SponsorshipFilterMode>().Contains(name, StringComparer.OrdinalIgnoreCase) && Enum.TryParse<SponsorshipFilterMode>(name, true, out var parsed)) sponsorshipMode = parsed;
+                else errors["sponsorshipMode"] = ["Sponsorship setting must be STRICT, RELAXED or OFF."];
+            }
+
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
             var current = await preferences.GetAsync(ct);
-            var updated = new JobSearchPreferences
+            var updated = current with
             {
                 PreferredCountries = countries,
                 LinkedInProfileUrl = linkedInUrl,
-                ResumeLinkedInProfileUrl = current.ResumeLinkedInProfileUrl,
                 PreferredRoles = roles,
                 WorkMode = workMode,
                 SalaryExpectation = salaryExpectation,
-                WorkAuthorization = workAuthorization
+                WorkAuthorization = workAuthorization,
+                SponsorshipMode = sponsorshipMode ?? current.SponsorshipMode
             };
 
             await preferences.SaveAsync(updated, ct);
             await audit.RecordAsync(user.UserId(), "JOB_SEARCH_PREFERENCES_UPDATED", "JobSearchPreferences", "local", "SUCCESS",
-                $"Countries={updated.PreferredCountries.Count}; Roles={updated.PreferredRoles.Count}; WorkMode={updated.WorkMode ?? "(none)"}; LinkedIn={(updated.EffectiveLinkedInProfileUrl is null ? "missing" : "set")}", ct);
+                $"Countries={updated.PreferredCountries.Count}; Roles={updated.PreferredRoles.Count}; WorkMode={updated.WorkMode ?? "(none)"}; Sponsorship={updated.SponsorshipMode}; LinkedIn={(updated.EffectiveLinkedInProfileUrl is null ? "missing" : "set")}", ct);
             return Results.Ok(ToJobSearchPreferencesResponse(updated));
         }).WithTags("Settings");
 
@@ -340,7 +349,7 @@ public static class ReadModelEndpoints
     private static JobSearchPreferencesResponse ToJobSearchPreferencesResponse(JobSearchPreferences preferences) =>
         new(preferences.PreferredCountries, preferences.LinkedInProfileUrl, preferences.ResumeLinkedInProfileUrl,
             preferences.EffectiveLinkedInProfileUrl, preferences.PreferredRoles, preferences.WorkMode,
-            preferences.SalaryExpectation, preferences.WorkAuthorization);
+            preferences.SalaryExpectation, preferences.WorkAuthorization, preferences.SponsorshipMode.ToString());
 
     private static IReadOnlyList<string> CleanList(IReadOnlyList<string>? values) =>
         (values ?? [])

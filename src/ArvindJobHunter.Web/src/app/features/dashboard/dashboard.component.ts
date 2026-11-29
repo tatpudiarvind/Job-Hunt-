@@ -121,7 +121,7 @@ export class DashboardComponent {
   jobTitle(jobId: string): string { const j = this.jobs.find(x => x.id === jobId); return j ? `${j.title} · ${j.company}` : jobId; }
 
   constructor() {
-    Promise.all([this.api.dashboard(), this.api.approvals(), this.api.jobs(true), this.api.dueFollowUps()])
+    Promise.all([this.api.dashboard(), this.api.approvals(), this.api.jobs(), this.api.dueFollowUps()])
       .then(([d, approvals, jobs, due]) => {
         this.dashboard.set(d);
         this.jobs = jobs;

@@ -45,7 +45,7 @@ Open **Settings** from the menu and work through these cards:
 | Card | What to do |
 |---|---|
 | **Execution mode & AI** | Start in **DEMO**. See the table below. The same card selects the AI provider and says, under the modes, who analyses your jobs and what is sent there. With the built-in Demo provider nothing is sent. |
-| **Job search preferences** | Target countries and roles, work mode, salary expectation, work authorisation and your LinkedIn profile URL. Click **Save job preferences**. Job discovery always looks for postings that mention visa sponsorship; that cannot be switched off yet. |
+| **Job search preferences** | Target countries and roles, work mode, salary expectation, work authorisation, the **Visa sponsorship** setting and your LinkedIn profile URL. Click **Save job preferences**. The sponsorship setting decides which postings job discovery imports and which jobs the Jobs page shows first: **Relaxed** (the default) is everything except postings that say sponsorship is not available, **Strict** is only postings that say it is available, **Off** does not consider sponsorship. No job is hidden for good by it (section 6). |
 | **Master resume** | Click **Upload resume** and choose your `.docx` or `.pdf`. All tailored resumes are based on this file. The upload only stores the file: your profile and facts do not change. To add facts from it, follow the link shown after the upload, or use **Add facts from resume** on the Profile page (section 5). |
 | **Google** | *(Optional)* Click **Connect Google** to send emails through Gmail. See [GOOGLE_OAUTH_CONFIGURATION_GUIDE.md](GOOGLE_OAUTH_CONFIGURATION_GUIDE.md). |
 | **Browser auto-apply sites** | *(Optional)* Turn sites on or off and set a daily limit for each. Click **Save sites**. |
@@ -109,12 +109,26 @@ Open **Jobs**. There are five ways to add a job:
 1. **Paste** the job description into the **New job** form and save.
 2. **Import from a URL**: paste the job link and let the app fill in the form. Check it, then save.
 3. **From the visible browser**: click **Open in browser**, log in to the site yourself if needed, then click **Use page open in browser**. The form is filled from the page you are looking at. Check the company name, then save.
-4. **Discover sponsored jobs**: search connected job sources for roles in the UK, Europe, Singapore and the UAE that mention visa sponsorship and match your preferences.
+4. **Discover jobs**: search the connected job sources for roles in your target countries that match your preferences and pass your sponsorship setting. A note at the top of the page then says how many postings were left out, and why.
 5. **Saved searches**: under **Saved searches**, save a name and a search-results URL (for example a LinkedIn or Indeed search). Click **Run** to open it in the visible browser, sign in if asked, then click **List jobs on page**. The app reads the links on that one page only and never follows them. Click **Preview** on a job to fill the form from it.
 
 Nothing is saved until you click save.
 
-The Jobs page lists only jobs in your target countries whose text mentions visa sponsorship. A job you add by hand that does not mention it is saved but not listed there. Until this is fixed ([IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md), risk R5), open it another way: go to **Interview prep**, choose the job in the **Job** list and click **Job details**.
+### What a posting says about visa sponsorship
+
+Every job is listed, with a badge that says what its posting says about visa sponsorship:
+
+| Badge | Meaning |
+|---|---|
+| **Sponsorship available** | The posting says that visa sponsorship is available. |
+| **Sponsorship possible** | The posting says that sponsorship is possible or considered, or offers help with a visa. |
+| **No sponsorship** | The posting says that visa sponsorship is not available. |
+| **Sponsorship not mentioned** | The posting says nothing about visas or sponsorship. |
+| **Sponsorship unclear** | The posting mentions visas or sponsorship, but does not say whether sponsorship is offered: for example it asks for the right to work, or asks you a question. |
+
+The status is read from the stored posting text by fixed rules, in English only, and can be wrong. It says what the posting says. It never says whether you would be granted a visa, and it is not immigration advice. A sentence that refuses sponsorship counts for more than one that offers it, and help with relocation is not counted as sponsorship.
+
+The list first shows the jobs that your sponsorship setting lets through. When it keeps jobs out, a line above the list says how many, and **Show all** shows them. The filter beside the search box also lists one status at a time. A job you add by hand is always saved; when the filter keeps it out of the view, the message says so.
 
 ## 7. Review a job and prepare your documents
 
@@ -122,6 +136,7 @@ Click a job to open its detail page. You will see:
 
 - **Analysis** – the key requirements of the role.
 - **Match against verified facts** – how well you fit, with a score.
+- **Visa sponsorship** – the status, the sentence of the posting it rests on, and a link to the posting. When a posting both refuses and offers, both sentences are shown and it is read as a refusal. If you know better, for example because the recruiter told you, choose **Your status**, say how you know and click **Save my status**. Your status stays when the posting is read again, the page keeps showing what the posting was read as, and **Use what the posting says** takes your status back.
 - **Country conventions** – the resume style expected in that country (for example no photo in the UK, photo common in Germany).
 - **Proposed resume changes** – after you prepare the application, each edit with its before and after text and the facts given as evidence. The edits are approved or rejected together; you cannot pick individual ones yet. If you uploaded a resume for the job's country in **Settings**, you can switch between it and your own template.
 

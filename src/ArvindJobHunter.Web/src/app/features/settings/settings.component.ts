@@ -7,7 +7,8 @@ import { SelectModule } from 'primeng/select';
 import { MultiSelectModule } from 'primeng/multiselect';
 import { RadioButtonModule } from 'primeng/radiobutton';
 import { ApiService } from '../../core/api.service';
-import { GoogleOAuthSettings, GoogleStatus, JobSearchPreferences, Settings, SiteSetting } from '../../core/models';
+import { GoogleOAuthSettings, GoogleStatus, JobSearchPreferences, Settings, SiteSetting, SponsorshipMode } from '../../core/models';
+import { SPONSORSHIP_MODES, describeSponsorshipMode } from '../jobs/sponsorship';
 import { SettingsStateService } from '../../core/settings-state.service';
 import { describeError } from '../../core/auth.interceptor';
 import { PageHeaderComponent } from '../../shared/page-header.component';
@@ -182,6 +183,12 @@ import { LlmNoticeComponent } from '../../shared/llm-notice.component';
               <div class="field">
                 <label class="field-label" for="work-mode">Work mode</label>
                 <p-select inputId="work-mode" name="workMode" [(ngModel)]="jobSearchForm.workMode" [options]="workModeSelectOptions" optionLabel="label" optionValue="value" appendTo="body" />
+              </div>
+
+              <div class="field">
+                <label class="field-label" for="sponsorship-mode">Visa sponsorship</label>
+                <p-select inputId="sponsorship-mode" name="sponsorshipMode" [(ngModel)]="jobSearchForm.sponsorshipMode" [options]="sponsorshipModeOptions" optionLabel="label" optionValue="value" appendTo="body" />
+                <small class="field-hint" data-testid="sponsorship-mode-hint">{{ sponsorshipModeMeaning() }} The setting decides which postings discovery imports and which jobs the Jobs list shows first; no job is hidden for good. What a posting says about sponsorship never says whether you would be granted a visa.</small>
               </div>
 
               <div class="field">
@@ -386,7 +393,9 @@ export class SettingsComponent {
     { label: 'Google Gemini', value: 'Gemini' }
   ];
   form = { mode: 'DEMO', llmProvider: 'Demo', llmDisplayName: 'Demo', llmBaseUrl: 'https://api.openai.com/v1/', llmApiKey: '', llmModel: 'gpt-4o-mini', masterResumePath: '' };
-  jobSearchForm = { preferredCountries: [] as string[], linkedInProfileUrl: '', preferredRolesText: '', workMode: '', salaryExpectation: '', workAuthorization: '' };
+  jobSearchForm = { preferredCountries: [] as string[], linkedInProfileUrl: '', preferredRolesText: '', workMode: '', salaryExpectation: '', workAuthorization: '', sponsorshipMode: 'RELAXED' as SponsorshipMode };
+  readonly sponsorshipModeOptions = SPONSORSHIP_MODES.map(mode => ({ label: mode.label, value: mode.value }));
+  sponsorshipModeMeaning(): string { return describeSponsorshipMode(this.jobSearchForm.sponsorshipMode); }
   googleForm = { clientId: '', clientSecret: '', redirectUri: 'http://localhost:5228/api/integrations/google/callback', clientSecretConfigured: false, configured: false };
   importFile: File | null = null;
   resumeFile: File | null = null;
@@ -448,7 +457,8 @@ export class SettingsComponent {
         preferredRolesText: p.preferredRoles.join(', '),
         workMode: p.workMode ?? '',
         salaryExpectation: p.salaryExpectation ?? '',
-        workAuthorization: p.workAuthorization ?? ''
+        workAuthorization: p.workAuthorization ?? '',
+        sponsorshipMode: p.sponsorshipMode ?? 'RELAXED'
       };
     } catch (e) { this.error.set(describeError(e)); }
   }
@@ -484,7 +494,8 @@ export class SettingsComponent {
         preferredRoles,
         workMode: this.jobSearchForm.workMode || null,
         salaryExpectation: this.jobSearchForm.salaryExpectation.trim() || null,
-        workAuthorization: this.jobSearchForm.workAuthorization.trim() || null
+        workAuthorization: this.jobSearchForm.workAuthorization.trim() || null,
+        sponsorshipMode: this.jobSearchForm.sponsorshipMode
       });
       this.notify.success('Job search preferences saved.');
     });

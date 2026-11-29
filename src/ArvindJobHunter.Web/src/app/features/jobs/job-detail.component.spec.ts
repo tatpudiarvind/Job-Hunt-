@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { providePrimeNG } from 'primeng/config';
 import { ApiService } from '../../core/api.service';
-import { CountryProfile, Job, JobApplication, JobPipelineResult, ResumeVersion, Settings } from '../../core/models';
+import { CountryProfile, Job, JobApplication, JobPipelineResult, ResumeVersion, Settings, SponsorshipEvidence, SponsorshipStatus } from '../../core/models';
 import { NotifyService } from '../../shared/notify.service';
 import { JobDetailComponent } from './job-detail.component';
 
@@ -63,7 +63,7 @@ describe('JobDetailComponent', () => {
     api = {
       settings: vi.fn(), job: vi.fn().mockResolvedValue(job), applications: vi.fn().mockResolvedValue([application]), resumes: vi.fn().mockResolvedValue([]),
       emails: vi.fn().mockResolvedValue([]), countryProfile: vi.fn().mockResolvedValue(country), facts: vi.fn().mockResolvedValue([]),
-      analyzeJob: vi.fn(), prepareJob: vi.fn(), recruiterEmail: vi.fn()
+      analyzeJob: vi.fn(), prepareJob: vi.fn(), recruiterEmail: vi.fn(), setJobSponsorship: vi.fn()
     };
     notify = { success: vi.fn(), info: vi.fn(), error: vi.fn() };
     TestBed.configureTestingModule({
@@ -144,5 +144,105 @@ describe('JobDetailComponent', () => {
     fixture.detectChanges();
     expect(component.isVerifiedNow('CandidateFact:Kubernetes')).toBeNull();
     expect(page.querySelector('[data-testid="evidence-withdrawn"]')).toBeNull();
+  });
+
+  describe('visa sponsorship', () => {
+    function evidence(status: SponsorshipStatus, more: Partial<SponsorshipEvidence> = {}): SponsorshipEvidence {
+      return {
+        status, matchedPhrase: null, source: 'MANUAL', checkedAt: '2026-11-26T09:00:00Z', snippet: null, sourceUrl: null, classifierVersion: 1,
+        relocationSnippet: null, conflictingSnippet: null, correction: null, ...more
+      };
+    }
+
+    function card(): HTMLElement { return page.querySelector<HTMLElement>('[data-testid="sponsorship-card"]')!; }
+    function text(testId: string): string | null { return card().querySelector(`[data-testid="${testId}"]`)?.textContent?.replace(/\s+/g, ' ').trim() ?? null; }
+
+    it('shows the status with the sentence it rests on, where the sentence is from, and that it says nothing about a visa being granted', async () => {
+      api['job'].mockResolvedValue({ ...job, sponsorship: evidence('EXPLICITLY_AVAILABLE', {
+        snippet: 'Visa sponsorship is available for this role.', sourceUrl: 'https://careers.example.com/jobs/1', relocationSnippet: 'We pay for your relocation.'
+      }) });
+      await open(demo);
+
+      expect(text('sponsorship-status')).toContain('Sponsorship available');
+      expect(text('sponsorship-origin')).toContain('The posting says that visa sponsorship is available. Read from the stored posting text on Nov 26, 2026.');
+      expect(text('sponsorship-snippet')).toContain('“Visa sponsorship is available for this role.”');
+      expect(card().querySelector('[data-testid="sponsorship-snippet"] a')!.getAttribute('href')).toBe('https://careers.example.com/jobs/1');
+      expect(text('sponsorship-relocation')).toBe('About relocation, which is not sponsorship: “We pay for your relocation.”');
+      expect(text('sponsorship-caveat')).toContain('A status says what the posting says. It does not say whether you would be granted a visa.');
+      expect(text('sponsorship-caveat')).toContain('can be wrong');
+      expect(card().querySelector('[data-testid="sponsorship-conflict"]')).toBeNull();
+      expect(card().querySelector('[data-testid="clear-sponsorship"]')).toBeNull();
+    });
+
+    it('shows no sentence for a posting that says nothing, and does not present silence as an offer', async () => {
+      api['job'].mockResolvedValue({ ...job, sponsorship: evidence('NOT_MENTIONED') });
+      await open(demo);
+
+      expect(text('sponsorship-status')).toContain('Sponsorship not mentioned');
+      expect(card().querySelector('[data-testid="sponsorship-status"]')!.classList).not.toContain('success');
+      expect(card().querySelector('[data-testid="sponsorship-snippet"]')).toBeNull();
+    });
+
+    it('shows a job that came without evidence as unclear', async () => {
+      await open(demo);
+
+      expect(text('sponsorship-status')).toContain('Sponsorship unclear');
+      expect(card().querySelector('[data-testid="sponsorship-origin"]')).toBeNull();
+    });
+
+    it('shows both sentences when a posting refuses and offers, and reads it as a refusal', async () => {
+      api['job'].mockResolvedValue({ ...job, sponsorship: evidence('EXPLICITLY_NOT_AVAILABLE', {
+        snippet: 'We cannot sponsor visas for interns.', conflictingSnippet: 'We sponsor visas for engineers.'
+      }) });
+      await open(demo);
+
+      expect(text('sponsorship-status')).toContain('No sponsorship');
+      expect(text('sponsorship-snippet')).toContain('“We cannot sponsor visas for interns.”');
+      expect(text('sponsorship-conflict')).toContain('Another sentence of the posting reads as an offer: “We sponsor visas for engineers.”');
+    });
+
+    it('saves the status the user chooses with their note, and says that it stays', async () => {
+      api['job'].mockResolvedValue({ ...job, sponsorship: evidence('NOT_MENTIONED') });
+      api['setJobSponsorship'].mockResolvedValue(job);
+      await open(demo);
+      const component = fixture.componentInstance;
+      expect(card().querySelector<HTMLButtonElement>('[data-testid="save-sponsorship"]')!.disabled).toBe(true);
+
+      component.sponsorshipChoice = 'EXPLICITLY_AVAILABLE';
+      component.sponsorshipNote = '  The recruiter confirmed it by email.  ';
+      await component.saveSponsorship();
+
+      expect(api['setJobSponsorship']).toHaveBeenCalledWith('job-1', 'EXPLICITLY_AVAILABLE', 'The recruiter confirmed it by email.');
+      expect(notify.success).toHaveBeenCalledWith('Your status is saved. It stays when the posting is read again.');
+      expect(component.sponsorshipChoice).toBeNull();
+      expect(component.sponsorshipNote).toBe('');
+    });
+
+    it('does nothing when no status is chosen', async () => {
+      await open(demo);
+
+      await fixture.componentInstance.saveSponsorship();
+
+      expect(api['setJobSponsorship']).not.toHaveBeenCalled();
+    });
+
+    it('says whose status it is after a correction, keeps what the posting was read as beside it, and can go back to the posting', async () => {
+      api['job'].mockResolvedValue({ ...job, sponsorship: evidence('EXPLICITLY_AVAILABLE', {
+        snippet: 'We do not provide visa sponsorship.',
+        correction: { readFromPosting: 'EXPLICITLY_NOT_AVAILABLE', correctedBy: 'user-1', correctedAt: '2026-11-26T10:00:00Z', note: 'The recruiter confirmed it by email.' }
+      }) });
+      api['setJobSponsorship'].mockResolvedValue(job);
+      await open(demo);
+
+      expect(text('sponsorship-status')).toContain('Sponsorship available');
+      expect(text('sponsorship-origin')).toBe('You set this status on Nov 26, 2026: “The recruiter confirmed it by email.”. The posting was read as: no sponsorship.');
+      expect(text('sponsorship-snippet')).toContain('“We do not provide visa sponsorship.”');
+
+      card().querySelector<HTMLButtonElement>('[data-testid="clear-sponsorship"]')!.click();
+      await settle();
+
+      expect(api['setJobSponsorship']).toHaveBeenCalledWith('job-1', null, null);
+      expect(notify.info).toHaveBeenCalledWith('The status is read from the posting again.');
+    });
   });
 });

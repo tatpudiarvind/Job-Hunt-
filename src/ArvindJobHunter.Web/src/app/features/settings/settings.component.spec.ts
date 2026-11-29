@@ -14,7 +14,8 @@ const settings: Settings = {
 
 const preferences: JobSearchPreferences = {
   preferredCountries: [], linkedInProfileUrl: null, resumeLinkedInProfileUrl: 'https://www.linkedin.com/in/asha-verma',
-  effectiveLinkedInProfileUrl: 'https://www.linkedin.com/in/asha-verma', preferredRoles: [], workMode: null, salaryExpectation: null, workAuthorization: null
+  effectiveLinkedInProfileUrl: 'https://www.linkedin.com/in/asha-verma', preferredRoles: [], workMode: null, salaryExpectation: null, workAuthorization: null,
+  sponsorshipMode: 'STRICT'
 };
 
 describe('SettingsComponent', () => {
@@ -74,6 +75,20 @@ describe('SettingsComponent', () => {
     await fixture.componentInstance.saveJobSearchPreferences();
 
     expect(api['updateJobSearchPreferences']).toHaveBeenCalledWith(expect.objectContaining({ linkedInProfileUrl: null }));
+  });
+
+  it('shows the saved sponsorship setting with what it means, and saves the one the user chooses', async () => {
+    const hint = () => page.querySelector('[data-testid="sponsorship-mode-hint"]')!.textContent!;
+    expect(fixture.componentInstance.jobSearchForm.sponsorshipMode).toBe('STRICT');
+    expect(hint()).toContain('Only postings that say sponsorship is available.');
+    expect(hint()).toContain('no job is hidden for good');
+    expect(hint()).toContain('never says whether you would be granted a visa');
+
+    fixture.componentInstance.jobSearchForm.sponsorshipMode = 'OFF';
+    expect(fixture.componentInstance.sponsorshipModeMeaning()).toBe('Sponsorship is not considered.');
+    await fixture.componentInstance.saveJobSearchPreferences();
+
+    expect(api['updateJobSearchPreferences']).toHaveBeenCalledWith(expect.objectContaining({ sponsorshipMode: 'OFF' }));
   });
 
   it('says under the execution modes who analyses jobs, so that Demo mode is not taken for offline', async () => {

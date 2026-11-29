@@ -10,7 +10,7 @@ public sealed record JobDiscoveryRequest(
     IReadOnlyList<string> TargetRegions,
     string? WorkMode,
     string? LinkedInProfileUrl,
-    bool RequireVisaSponsorship,
+    SponsorshipFilterMode SponsorshipMode,
     int MaxResults);
 
 public sealed record DiscoveredJobPosting(
@@ -36,7 +36,8 @@ public sealed record JobDiscoveryResult(
     int Updated,
     int Skipped,
     IReadOnlyList<string> Sources,
-    IReadOnlyList<string> Notes);
+    IReadOnlyList<string> Notes,
+    SponsorshipFilterMode SponsorshipMode = SponsorshipFilterMode.RELAXED);
 
 public interface IJobDiscoverySource
 {
@@ -48,9 +49,14 @@ public sealed record SkillDemand(string Skill, int Postings, int PercentOfPostin
 
 public sealed record CountrySkillDemand(string Country, int Postings, IReadOnlyList<SkillDemand> TopSkills);
 
+/// <summary>
+/// The skills that the stored postings in scope ask for. A posting is in scope when it is in a target country and
+/// the user's sponsorship setting lets it through.
+/// </summary>
 public sealed record SkillDemandReport(
-    int SponsoredPostings,
+    int Postings,
     int PostingsMatchingResume,
     IReadOnlyList<string> ResumeSkills,
     IReadOnlyList<SkillDemand> Skills,
-    IReadOnlyList<CountrySkillDemand> Countries);
+    IReadOnlyList<CountrySkillDemand> Countries,
+    SponsorshipFilterMode SponsorshipMode = SponsorshipFilterMode.RELAXED);

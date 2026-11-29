@@ -7,8 +7,9 @@ import { SelectModule } from 'primeng/select';
 import { AccordionModule } from 'primeng/accordion';
 import { PaginatorModule, PaginatorState } from 'primeng/paginator';
 import { ApiService } from '../../core/api.service';
-import { Job, SkillDemandReport } from '../../core/models';
+import { Job, SkillDemandReport, SponsorshipMode, SponsorshipStatus } from '../../core/models';
 import { describePrepared } from './prepared-result';
+import { SPONSORSHIP_CAVEAT, SPONSORSHIP_MODES, SPONSORSHIP_STATUSES, SponsorshipDisplay, describeSponsorshipMode, passesSponsorshipSetting, sponsorshipDisplay, sponsorshipOf } from './sponsorship';
 import { describeError } from '../../core/auth.interceptor';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { StatusChipComponent } from '../../shared/status-chip.component';
@@ -22,6 +23,8 @@ import { TooltipModule } from 'primeng/tooltip';
 import { ProgressBarModule } from 'primeng/progressbar';
 
 type Filter = 'ALL' | 'QUALIFIED' | 'DISCOVERED' | 'DISMISSED';
+/** Which jobs to show by what they say about sponsorship: those the saved setting lets through, all of them, or one status. */
+type SponsorshipFilter = 'SETTING' | 'ALL' | SponsorshipStatus;
 
 @Component({
   selector: 'app-jobs',
@@ -29,9 +32,9 @@ type Filter = 'ALL' | 'QUALIFIED' | 'DISCOVERED' | 'DISMISSED';
   imports: [ButtonModule, InputTextModule, TextareaModule, TooltipModule, ProgressBarModule, FormsModule, RouterLink, DatePipe, SelectButtonModule, SelectModule, AccordionModule, PaginatorModule, PageHeaderComponent, StatusChipComponent, LoadingSkeletonComponent, LlmNoticeComponent],
   template: `
     <div class="page">
-      <app-page-header eyebrow="Pipeline" title="Jobs" icon="work" subtitle="Showing only roles in the UK, Europe, Singapore and the UAE that explicitly mention visa sponsorship (change countries in Settings). Discover roles from supported public career sites, then review or start the approval-gated apply workflow.">
+      <app-page-header eyebrow="Pipeline" title="Jobs" icon="work" subtitle="Every job you added or discovered, with what its posting says about visa sponsorship. Discover roles from supported public career sites, then review or start the approval-gated apply workflow.">
         <div class="row actions-header">
-          <button pButton outlined [disabled]="busy()" (click)="discover()"><span class="material-symbols-rounded">travel_explore</span>Discover sponsored jobs</button>
+          <button pButton outlined [disabled]="busy()" (click)="discover()"><span class="material-symbols-rounded">travel_explore</span>Discover jobs</button>
           <button pButton (click)="formOpen.set(!formOpen())"><span class="material-symbols-rounded">{{ formOpen() ? 'close' : 'add' }}</span>{{ formOpen() ? 'Close' : 'Add a job' }}</button>
         </div>
       </app-page-header>
@@ -99,13 +102,13 @@ type Filter = 'ALL' | 'QUALIFIED' | 'DISCOVERED' | 'DISMISSED';
         <section class="card">
           <p-accordion class="demand"><p-accordion-panel value="demand">
             <p-accordion-header>
-              <span class="panel-title"><span class="material-symbols-rounded">insights</span>&nbsp;Skills sponsored employers ask for</span>
-              <span class="panel-desc">{{ d.postingsMatchingResume }} of {{ d.sponsoredPostings }} sponsored posting(s) match at least 60% of your resume skills</span>
+              <span class="panel-title"><span class="material-symbols-rounded">insights</span>&nbsp;Skills employers ask for</span>
+              <span class="panel-desc" data-testid="demand-summary">{{ d.postingsMatchingResume }} of {{ d.postings }} posting(s) in scope match at least 60% of your verified skills</span>
             </p-accordion-header><p-accordion-content>
-            @if (!d.sponsoredPostings) {
-              <p class="muted">No sponsored postings in your target countries yet. Run <b>Discover sponsored jobs</b> to collect some.</p>
+            @if (!d.postings) {
+              <p class="muted">No stored posting is in your target countries and passes your sponsorship setting yet. Run <b>Discover jobs</b> to collect some.</p>
             } @else {
-              <p class="muted small">Counted from the {{ d.sponsoredPostings }} real posting(s) stored here, not market-wide data. Red skills are asked for but missing from your verified resume skills.</p>
+              <p class="muted small">Counted from the {{ d.postings }} posting(s) stored here that are in your target countries and pass your sponsorship setting ({{ modeLabel(d.sponsorshipMode) }}), not market-wide data. Red skills are asked for but missing from your verified skills.</p>
               <div class="chips">
                 @for (s of d.skills.slice(0, 25); track s.skill) {
                   <span class="chip" [class.have]="s.onResume" [class.gap]="!s.onResume" [pTooltip]="s.postings + ' posting(s)'">{{ s.skill }} · {{ s.percentOfPostings }}%</span>
@@ -133,9 +136,20 @@ type Filter = 'ALL' | 'QUALIFIED' | 'DISCOVERED' | 'DISMISSED';
           </div>
         </div>
         <div class="row between toolbar sub">
-          <p-selectbutton [options]="filterOptions()" [ngModel]="filter()" (ngModelChange)="filter.set($event); pageIndex.set(0)" optionLabel="label" optionValue="value" [allowEmpty]="false" aria-label="Filter jobs" />
+          <div class="toolbar-actions">
+            <p-selectbutton [options]="filterOptions()" [ngModel]="filter()" (ngModelChange)="filter.set($event); pageIndex.set(0)" optionLabel="label" optionValue="value" [allowEmpty]="false" aria-label="Filter jobs" />
+            <p-select class="sponsorship" inputId="sponsorship-filter" [options]="sponsorshipOptions()" [ngModel]="sponsorshipFilter()" (ngModelChange)="sponsorshipFilter.set($event); pageIndex.set(0)" optionLabel="label" optionValue="value" appendTo="body" ariaLabel="Filter by what the posting says about sponsorship" />
+          </div>
           <span class="muted small">{{ visible().length }} result{{ visible().length === 1 ? '' : 's' }}</span>
         </div>
+        <!-- A job is never missing without a word: what the sponsorship setting keeps out of this view is counted, with a way to see it. -->
+        @if (hiddenBySetting(); as hidden) {
+          <div class="alert info" data-testid="sponsorship-hidden" role="status"><span class="material-symbols-rounded">filter_alt</span>
+            <span>{{ hidden }} job{{ hidden === 1 ? ' is' : 's are' }} not shown because of your sponsorship setting ({{ modeLabel(sponsorshipMode()) }}: {{ modeMeaning(sponsorshipMode()) }}) You can change the setting in Settings.</span>
+            <button pButton text type="button" data-testid="show-all-sponsorship" (click)="sponsorshipFilter.set('ALL'); pageIndex.set(0)">Show all</button>
+          </div>
+        }
+        <p class="muted small caveat" data-testid="sponsorship-caveat">{{ caveat }}</p>
 
 		<div class="list">
 		  @for (j of paged(); track j.id) {
@@ -147,6 +161,7 @@ type Filter = 'ALL' | 'QUALIFIED' | 'DISCOVERED' | 'DISMISSED';
 				<div class="head">
 				  <a class="title ellipsis" [routerLink]="['/jobs', j.id]" [title]="j.title">{{ j.title }}</a>
 				  <app-status-chip [status]="j.status" />
+				  <span [class]="'chip ' + sponsorship(j).chip" data-testid="sponsorship-badge" [pTooltip]="sponsorshipTip(j)" tooltipPosition="bottom"><span class="material-symbols-rounded">{{ sponsorship(j).icon }}</span>{{ sponsorship(j).label }}@if (j.sponsorship?.correction) { <span> · set by you</span> }</span>
 				</div>
 				<div class="meta">
 				  <span><span class="material-symbols-rounded">apartment</span>{{ j.company }}</span>
@@ -177,7 +192,7 @@ type Filter = 'ALL' | 'QUALIFIED' | 'DISCOVERED' | 'DISMISSED';
 			@if (!loaded()) {
 			  <app-loading-skeleton variant="table" [rows]="6" [columns]="6" label="Loading jobs" />
 			} @else {
-			  <div class="empty"><span class="material-symbols-rounded">work_off</span>{{ jobs().length ? 'No jobs match this filter.' : 'No jobs yet — discover sponsored roles or add one manually.' }}</div>
+			  <div class="empty"><span class="material-symbols-rounded">work_off</span>{{ jobs().length ? 'No jobs match this filter.' : 'No jobs yet — discover roles or add one manually.' }}</div>
 			}
 		  }
 		</div>
@@ -194,7 +209,9 @@ type Filter = 'ALL' | 'QUALIFIED' | 'DISCOVERED' | 'DISMISSED';
     .toolbar.sub { margin-bottom: 1.25rem; padding-bottom: 1rem; border-bottom: 1px solid #e5e7eb; }
     .toolbar-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
     .toolbar .sort { width: 13rem; }
-    @media (max-width: 640px) { .toolbar .search-box { max-width: none; flex-basis: 100%; } .toolbar .sort { flex: 1; } }
+    .toolbar .sponsorship { width: 17rem; }
+    .caveat { margin: -.5rem 0 1rem; }
+    @media (max-width: 640px) { .toolbar .search-box { max-width: none; flex-basis: 100%; } .toolbar .sort, .toolbar .sponsorship { flex: 1; width: auto; } }
     .job { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 1rem 1.25rem; align-items: center; }
     .job.dismissed { opacity: .65; }
     .job .body { display: grid; gap: .45rem; min-width: 0; }
@@ -236,16 +253,31 @@ export class JobsComponent {
   readonly pageSize = signal(25);
   readonly sort = signal<'NEWEST' | 'SCORE'>('NEWEST');
   readonly sortOptions = [{ label: 'Newest first', value: 'NEWEST' }, { label: 'Highest match score', value: 'SCORE' }];
-  readonly visible = computed(() => {
+  /** The saved sponsorship setting. Until it is known, relaxed: the setting of a new install. */
+  readonly sponsorshipMode = signal<SponsorshipMode>('RELAXED');
+  readonly sponsorshipFilter = signal<SponsorshipFilter>('SETTING');
+  readonly sponsorshipOptions = computed(() => [
+    { label: `My sponsorship setting (${this.modeLabel(this.sponsorshipMode()).toLowerCase()})`, value: 'SETTING' },
+    { label: 'Any sponsorship status', value: 'ALL' },
+    ...SPONSORSHIP_STATUSES.map(status => ({ label: sponsorshipDisplay(status).label, value: status }))
+  ]);
+  readonly caveat = SPONSORSHIP_CAVEAT;
+  /** The jobs that match the search and the status filter, before the sponsorship filter. */
+  private readonly matching = computed(() => {
     const q = this.query().trim().toLowerCase();
     const f = this.filter();
-    const s = this.sort();
-    const newest = (a: Job, b: Job) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
     return this.jobs().filter(j =>
       (f === 'ALL' ? j.status !== 'DISMISSED' : f === 'QUALIFIED' ? j.status === 'QUALIFIED' : j.status === f) &&
-      (!q || j.title.toLowerCase().includes(q) || j.company.toLowerCase().includes(q)))
+      (!q || j.title.toLowerCase().includes(q) || j.company.toLowerCase().includes(q)));
+  });
+  readonly visible = computed(() => {
+    const s = this.sort();
+    const newest = (a: Job, b: Job) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    return this.matching().filter(j => this.passesSponsorshipFilter(j))
       .sort((a, b) => s === 'SCORE' ? ((b.match?.score ?? -1) - (a.match?.score ?? -1)) || newest(a, b) : newest(a, b));
   });
+  /** How many jobs the saved setting keeps out of the view. Shown, so that no job is missing without a word. */
+  readonly hiddenBySetting = computed(() => this.sponsorshipFilter() === 'SETTING' ? this.matching().length - this.visible().length : 0);
   readonly paged = computed(() => {
     const start = this.pageIndex() * this.pageSize();
     return this.visible().slice(start, start + this.pageSize());
@@ -257,7 +289,29 @@ export class JobsComponent {
 
   async load(): Promise<void> {
     try { this.jobs.set(await this.api.jobs()); } catch (e) { this.error.set(describeError(e)); } finally { this.loaded.set(true); }
+    // The list is filtered by the saved sponsorship setting. When it cannot be read, the setting of a new install applies.
+    try { this.sponsorshipMode.set((await this.api.jobSearchPreferences()).sponsorshipMode ?? 'RELAXED'); } catch { this.sponsorshipMode.set('RELAXED'); }
     try { this.demand.set(await this.api.skillDemand()); } catch { this.demand.set(null); }
+  }
+
+  sponsorship(job: Job): SponsorshipDisplay { return sponsorshipDisplay(sponsorshipOf(job)); }
+
+  /** The sentence the status rests on, or, for a status the user set, what the posting was read as. */
+  sponsorshipTip(job: Job): string {
+    const evidence = job.sponsorship;
+    if (!evidence) return sponsorshipDisplay('UNKNOWN').meaning;
+    if (evidence.correction) return `You set this status. The posting was read as: ${sponsorshipDisplay(evidence.correction.readFromPosting).label.toLowerCase()}.`;
+    return evidence.snippet ? `“${evidence.snippet}”` : sponsorshipDisplay(evidence.status).meaning;
+  }
+
+  modeLabel(mode: SponsorshipMode): string { return SPONSORSHIP_MODES.find(m => m.value === mode)?.label ?? mode; }
+  modeMeaning(mode: SponsorshipMode): string { return describeSponsorshipMode(mode); }
+
+  private passesSponsorshipFilter(job: Job): boolean {
+    const filter = this.sponsorshipFilter();
+    if (filter === 'ALL') return true;
+    const status = sponsorshipOf(job);
+    return filter === 'SETTING' ? passesSponsorshipSetting(this.sponsorshipMode(), status) : status === filter;
   }
 
   onPage(event: PaginatorState): void { this.pageIndex.set(event.page ?? 0); this.pageSize.set(event.rows ?? this.pageSize()); }
@@ -279,8 +333,8 @@ export class JobsComponent {
     return this.run(async () => {
       const result = await this.api.discoverJobs(20);
       this.discoveryNotes.set(result.notes);
-      this.discoverySummary.set(`Discovered ${result.jobs.length} visa-sponsorship role(s) in your target countries with at least 60% skill match from ${result.sources.join(', ')}. Imported ${result.imported}, updated ${result.updated}, skipped ${result.skipped}.`);
-      this.notify.success(result.imported > 0 ? `Imported ${result.imported} sponsored role(s).` : 'Discovery finished.');
+      this.discoverySummary.set(`Found ${result.jobs.length} role(s) in your target countries with at least 60% skill match from ${result.sources.join(', ')}. Sponsorship setting: ${this.modeLabel(result.sponsorshipMode ?? this.sponsorshipMode()).toLowerCase()}. Imported ${result.imported}, updated ${result.updated}, skipped ${result.skipped}.`);
+      this.notify.success(result.imported > 0 ? `Imported ${result.imported} role(s).` : 'Discovery finished.');
     });
   }
 
@@ -345,9 +399,12 @@ export class JobsComponent {
 
   create(): Promise<void> {
     return this.run(async () => {
-      await this.api.createJob({ title: this.form.title, company: this.form.company, location: this.form.location || null, source: this.form.source || null, url: this.form.url || null, description: this.form.description });
+      const job = await this.api.createJob({ title: this.form.title, company: this.form.company, location: this.form.location || null, source: this.form.source || null, url: this.form.url || null, description: this.form.description });
       this.reset(); this.formOpen.set(false);
-      this.notify.success('Job saved.');
+      // A job that was just added must not seem to have vanished: when the sponsorship filter keeps it out of the view, say so.
+      this.notify.success(this.passesSponsorshipFilter(job)
+        ? 'Job saved.'
+        : `Job saved. It is not in this view: its posting reads “${sponsorshipDisplay(sponsorshipOf(job)).label.toLowerCase()}”, which the sponsorship filter keeps out. Choose “Any sponsorship status” to see it.`);
     });
   }
 

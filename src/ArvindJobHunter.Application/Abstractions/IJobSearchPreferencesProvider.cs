@@ -1,3 +1,5 @@
+using ArvindJobHunter.Domain.Entities;
+
 namespace ArvindJobHunter.Application.Abstractions;
 
 public sealed record JobSearchPreferences
@@ -9,6 +11,9 @@ public sealed record JobSearchPreferences
     public string? WorkMode { get; init; }
     public string? SalaryExpectation { get; init; }
     public string? WorkAuthorization { get; init; }
+
+    /// <summary>How what a posting says about visa sponsorship counts in discovery and in the Jobs list. A file without it means relaxed.</summary>
+    public SponsorshipFilterMode SponsorshipMode { get; init; } = SponsorshipFilterMode.RELAXED;
 
     public string? EffectiveLinkedInProfileUrl =>
         !string.IsNullOrWhiteSpace(LinkedInProfileUrl)

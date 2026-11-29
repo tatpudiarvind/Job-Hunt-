@@ -5,16 +5,20 @@ using Microsoft.Extensions.Logging;
 
 namespace ArvindJobHunter.Application.Features;
 
-public sealed class JobService(IRepository<Job> jobs, IRepository<JobApplication> applications, AuditService audit, ILogger<JobService> logger)
+public sealed class JobService(IRepository<Job> jobs, IRepository<JobApplication> applications, AuditService audit, ILogger<JobService> logger, TimeProvider? clock = null)
 {
-    public async Task<IReadOnlyList<Job>> ListAsync(CancellationToken cancellationToken) =>
-        (await jobs.ListAsync(cancellationToken)).OrderByDescending(j => j.CreatedAt).ToList();
+    private readonly TimeProvider time = clock ?? TimeProvider.System;
 
-    public Task<Job?> GetAsync(Guid id, CancellationToken cancellationToken) => jobs.GetAsync(id, cancellationToken);
+    public async Task<IReadOnlyList<Job>> ListAsync(CancellationToken cancellationToken) =>
+        (await jobs.ListAsync(cancellationToken)).OrderByDescending(j => j.CreatedAt).Select(WithCurrentSponsorship).ToList();
+
+    public async Task<Job?> GetAsync(Guid id, CancellationToken cancellationToken) =>
+        await jobs.GetAsync(id, cancellationToken) is { } job ? WithCurrentSponsorship(job) : null;
 
     public async Task<Job> CreateAsync(string title, string company, string? location, string? source, string? url, string description, Guid userId, CancellationToken cancellationToken)
     {
         var job = Job.Create(title, company, location ?? "", source ?? "MANUAL", url, description);
+        job = job with { Sponsorship = SponsorshipClassifier.Classify(job.Title, job.Description, job.Location, job.Source, job.Url, time.GetUtcNow()) };
         await jobs.UpsertAsync(job, cancellationToken);
         await applications.UpsertAsync(JobApplication.Create(job.Id), cancellationToken);
         logger.LogInformation("Job {JobId} created for {Company}: {Title} (source={Source})", job.Id, job.Company, job.Title, job.Source);
@@ -26,6 +30,40 @@ public sealed class JobService(IRepository<Job> jobs, IRepository<JobApplication
     {
         await jobs.UpsertAsync(job, cancellationToken);
         logger.LogInformation("Job {JobId} saved with status {Status}", job.Id, job.Status);
+    }
+
+    /// <summary>
+    /// What the stored job says about sponsorship, read by the current rules. A job saved by an earlier version is
+    /// read again here, in memory; the file changes only when the job is next saved.
+    /// </summary>
+    private Job WithCurrentSponsorship(Job job)
+    {
+        var evidence = SponsorshipClassifier.For(job, time.GetUtcNow());
+        return ReferenceEquals(evidence, job.Sponsorship) ? job : job with { Sponsorship = evidence };
+    }
+
+    /// <summary>
+    /// Replaces what was read from the posting with the user's own status, or, without a status, goes back to what
+    /// the posting says. The user's status is kept when the posting is read again.
+    /// </summary>
+    public async Task<Job?> SetSponsorshipAsync(Guid id, SponsorshipStatus? status, string? note, Guid userId, CancellationToken cancellationToken)
+    {
+        var job = await GetAsync(id, cancellationToken);
+        if (job is null) return null;
+        var now = time.GetUtcNow();
+        var before = job.Sponsorship!;
+        var after = status is { } chosen
+            ? before.CorrectedTo(chosen, userId, note, now)
+            : SponsorshipClassifier.Classify(job.Title, job.Description, job.Location, job.Source, job.Url, now);
+        var updated = job with { Sponsorship = after, UpdatedAt = now };
+        await jobs.UpsertAsync(updated, cancellationToken);
+        logger.LogInformation("Job {JobId} sponsorship status set to {Status} ({Origin})", id, after.Status, status is null ? "read from the posting" : "chosen by the user");
+        await audit.RecordAsync(userId, status is null ? "SPONSORSHIP_CORRECTION_REMOVED" : "SPONSORSHIP_CORRECTED", "Job", id.ToString(), "SUCCESS",
+            status is null
+                ? $"{before.Status} -> {after.Status}, as the posting reads"
+                : $"{before.Status} -> {after.Status}; the posting reads {after.Correction!.ReadFromPosting}{(after.Correction.Note is null ? "" : "; note recorded")}",
+            cancellationToken);
+        return updated;
     }
 
     /// <summary>Records a recruiter contact the user found themselves. Contacts are never guessed or scraped.</summary>

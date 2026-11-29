@@ -12,10 +12,13 @@ public sealed class JobDiscoveryService(
     IJobSearchPreferencesProvider preferences,
     JobService jobs,
     AuditService audit,
-    ILogger<JobDiscoveryService> logger)
+    ILogger<JobDiscoveryService> logger,
+    TimeProvider? clock = null)
 {
     public const int MinimumSkillMatchPercent = 60;
     private const int MinimumRequiredSkillsDetected = 3;
+
+    private readonly TimeProvider time = clock ?? TimeProvider.System;
 
     private static readonly string[] DefaultCountries =
     [
@@ -80,29 +83,19 @@ public sealed class JobDiscoveryService(
         "CI/CD", "Machine Learning", "LLM", "RAG", "OpenAI", "Spark", "Hadoop", "Airflow", "dbt", "Linux"
     ];
 
-    private static readonly string[] SponsorshipKeywords =
-    [
-        "visa sponsorship", "visa-sponsored", "sponsorship available", "sponsorship provided", "will sponsor", "can sponsor",
-        "skilled worker visa", "work permit sponsorship", "blue card", "eu blue card", "visa support", "visa assistance", "relocation support", "relocation package", "relocation assistance", "immigration support"
-    ];
-
-    private static readonly string[] SponsorshipExclusionKeywords =
-    [
-        "no visa sponsorship", "cannot sponsor", "unable to sponsor", "not offer sponsorship", "without sponsorship"
-    ];
-
     public async Task<JobDiscoveryResult> DiscoverAsync(Guid userId, int maxResults, CancellationToken cancellationToken)
     {
         var profile = await profiles.GetCurrentAsync(cancellationToken);
         var verifiedFacts = await facts.ListVerifiedAsync(cancellationToken);
         var jobSearchPreferences = await preferences.GetAsync(cancellationToken);
         var request = BuildRequest(profile, verifiedFacts, jobSearchPreferences, maxResults);
+        var mode = request.SponsorshipMode;
         var notes = new List<string>();
 
         if (!sources.Any())
         {
             notes.Add("No public career sources are configured in this build.");
-            return new JobDiscoveryResult([], 0, 0, 0, [], notes);
+            return new JobDiscoveryResult([], 0, 0, 0, [], notes, mode);
         }
 
         var fetched = new List<DiscoveredJobPosting>();
@@ -119,11 +112,23 @@ public sealed class JobDiscoveryService(
             }
         }
 
-        var rankedAll = fetched
+        var now = time.GetUtcNow();
+        var inTargetCountries = fetched
             .Where(posting => IsInTargetCountries(posting.Location, posting.Description, request.TargetRegions))
-            .Where(posting => !request.RequireVisaSponsorship || HasVisaSponsorship(posting))
-            .Select(posting => Rank(posting, request))
+            .Select(posting => new ReadPosting(posting, SponsorshipClassifier.Classify(posting.Title, posting.Description, posting.Location, posting.Source, posting.Url, now)))
             .ToList();
+        var rankedAll = inTargetCountries
+            .Where(read => mode.Accepts(read.Sponsorship.Status))
+            .Select(read => Rank(read, request))
+            .ToList();
+        if (inTargetCountries.Count > rankedAll.Count)
+        {
+            // Nothing is left out without saying so, and why.
+            notes.Add(mode == SponsorshipFilterMode.STRICT
+                ? $"{inTargetCountries.Count - rankedAll.Count} posting(s) in your target countries were left out because they do not say that visa sponsorship is available. Your sponsorship setting is strict; change it in Settings to see them."
+                : $"{inTargetCountries.Count - rankedAll.Count} posting(s) in your target countries were left out because they say that visa sponsorship is not available.");
+        }
+
         var ranked = rankedAll
             .Where(r => r.Score > 0 && SkillCoveragePercent(r.Posting, request.Skills) >= MinimumSkillMatchPercent)
             .OrderByDescending(r => SkillCoveragePercent(r.Posting, request.Skills))
@@ -133,7 +138,7 @@ public sealed class JobDiscoveryService(
             .ToList();
         if (rankedAll.Count > ranked.Count)
         {
-            notes.Add($"{rankedAll.Count - ranked.Count} sponsored European posting(s) were skipped because less than {MinimumSkillMatchPercent}% of their required skills match your resume.");
+            notes.Add($"{rankedAll.Count - ranked.Count} posting(s) in your target countries were skipped because less than {MinimumSkillMatchPercent}% of the skills they ask for are among your verified skills.");
         }
 
         var existing = await jobs.ListAsync(cancellationToken);
@@ -148,9 +153,8 @@ public sealed class JobDiscoveryService(
             var duplicate = existing.FirstOrDefault(j => SamePosting(j, posting));
             if (duplicate is null)
             {
+                // The new job's sponsorship evidence is read from the same text when it is created.
                 var created = await jobs.CreateAsync(posting.Title, posting.Company, posting.Location, posting.Source, posting.Url, posting.Description, userId, cancellationToken);
-                created = created with { Sponsorship = EvaluateSponsorship(posting.Title, posting.Description, posting.Location, posting.Source) };
-                await jobs.SaveAsync(created, cancellationToken);
                 persisted.Add(created);
                 imported++;
                 existing = [.. existing, created];
@@ -167,8 +171,9 @@ public sealed class JobDiscoveryService(
                     Source = posting.Source,
                     Url = posting.Url,
                     Description = posting.Description,
-                    Sponsorship = EvaluateSponsorship(posting.Title, posting.Description, posting.Location, posting.Source),
-                    UpdatedAt = DateTimeOffset.UtcNow
+                    // The changed text is read again. A status the user chose stays.
+                    Sponsorship = SponsorshipClassifier.Reread(duplicate.Sponsorship, posting.Title, posting.Description, posting.Location, posting.Source, posting.Url, now),
+                    UpdatedAt = now
                 };
                 await jobs.SaveAsync(refreshed, cancellationToken);
                 persisted.Add(refreshed);
@@ -182,9 +187,9 @@ public sealed class JobDiscoveryService(
         }
 
         await audit.RecordAsync(userId, "JOB_DISCOVERY_COMPLETED", "Job", "search", "SUCCESS",
-            $"Fetched={fetched.Count}; Ranked={ranked.Count}; Imported={imported}; Updated={updated}; Skipped={skipped}", cancellationToken);
-        logger.LogInformation("Job discovery completed: fetched={Fetched}, ranked={Ranked}, imported={Imported}, updated={Updated}, skipped={Skipped}",
-            fetched.Count, ranked.Count, imported, updated, skipped);
+            $"Fetched={fetched.Count}; Ranked={ranked.Count}; Imported={imported}; Updated={updated}; Skipped={skipped}; Sponsorship={mode}", cancellationToken);
+        logger.LogInformation("Job discovery completed: fetched={Fetched}, ranked={Ranked}, imported={Imported}, updated={Updated}, skipped={Skipped}, sponsorship={SponsorshipMode}",
+            fetched.Count, ranked.Count, imported, updated, skipped, mode);
 
         if (ranked.Count == 0)
         {
@@ -197,8 +202,12 @@ public sealed class JobDiscoveryService(
             updated,
             skipped,
             sources.Select(s => s.Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList(),
-            notes);
+            notes,
+            mode);
     }
+
+    /// <summary>A fetched posting together with what it says about sponsorship.</summary>
+    private sealed record ReadPosting(DiscoveredJobPosting Posting, SponsorshipEvidence Sponsorship);
 
     private static JobDiscoveryRequest BuildRequest(CandidateProfile? profile, IReadOnlyList<CandidateFact> facts, JobSearchPreferences preferences, int maxResults)
     {
@@ -221,25 +230,29 @@ public sealed class JobDiscoveryService(
             countries,
             preferences.WorkMode,
             preferences.EffectiveLinkedInProfileUrl,
-            RequireVisaSponsorship: true,
+            preferences.SponsorshipMode,
             Math.Clamp(maxResults, 1, 50));
     }
 
-    private static RankedDiscoveredJob Rank(DiscoveredJobPosting posting, JobDiscoveryRequest request)
+    private static RankedDiscoveredJob Rank(ReadPosting read, JobDiscoveryRequest request)
     {
+        var posting = read.Posting;
         var haystack = $"{posting.Title}\n{posting.Description}\n{posting.Tags.Count switch { > 0 => string.Join(' ', posting.Tags), _ => string.Empty }}";
         var matchedSkills = request.Skills.Where(skill => ContainsPhrase(haystack, skill)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var roleScore = Math.Max(RoleScore(posting.Title, request.CurrentRole), PreferredRoleScore(posting.Title, request.PreferredRoles));
         var locationScore = CountryScore(posting, request.TargetRegions);
         var workModeScore = WorkModeScore(posting, request.WorkMode);
-        var score = Math.Min(100, matchedSkills.Count * 12 + roleScore + PreferenceScore(posting, request.Preferences) + SponsorshipScore(posting) + locationScore + workModeScore);
+        var sponsorshipScore = SponsorshipScore(read.Sponsorship.Status, request.SponsorshipMode);
+        var score = Math.Min(100, matchedSkills.Count * 12 + roleScore + PreferenceScore(posting, request.Preferences) + sponsorshipScore + locationScore + workModeScore);
         var reasons = new List<string>();
         reasons.Add($"Skill match: {SkillCoveragePercent(posting, request.Skills)}% of the posting's required skills are on your resume");
         if (matchedSkills.Count > 0) reasons.Add($"Matched skills: {string.Join(", ", matchedSkills.Take(6))}");
         if (roleScore > 0) reasons.Add($"Role alignment with {string.Join(" / ", request.PreferredRoles.DefaultIfEmpty(request.CurrentRole ?? "current role"))}");
         if (locationScore > 0) reasons.Add($"Country matches {string.Join(", ", request.TargetRegions.Take(3))}{(request.TargetRegions.Count > 3 ? "..." : string.Empty)}");
         if (workModeScore > 0 && !string.IsNullOrWhiteSpace(request.WorkMode)) reasons.Add($"Matches preferred work mode ({request.WorkMode})");
-        if (request.RequireVisaSponsorship) reasons.Add("Posting mentions visa sponsorship or relocation support.");
+        if (sponsorshipScore > 0) reasons.Add(read.Sponsorship.Status == SponsorshipStatus.EXPLICITLY_AVAILABLE
+            ? "The posting says that visa sponsorship is available."
+            : "The posting says that visa sponsorship is possible or considered.");
         return new RankedDiscoveredJob(posting, score, matchedSkills, reasons);
     }
 
@@ -281,11 +294,14 @@ public sealed class JobDiscoveryService(
         return ContainsPhrase(haystack, workMode) ? 8 : 0;
     }
 
-    private static int SponsorshipScore(DiscoveredJobPosting posting)
-    {
-        var haystack = $"{posting.Title}\n{posting.Description}\n{posting.Location}";
-        return SponsorshipKeywords.Count(keyword => ContainsPhrase(haystack, keyword)) > 1 ? 10 : 5;
-    }
+    /// <summary>What a posting says about sponsorship adds to its rank only while the user's setting considers it.</summary>
+    private static int SponsorshipScore(SponsorshipStatus status, SponsorshipFilterMode mode) =>
+        mode == SponsorshipFilterMode.OFF ? 0 : status switch
+        {
+            SponsorshipStatus.EXPLICITLY_AVAILABLE => 10,
+            SponsorshipStatus.POSSIBLE_OR_CONSIDERED => 5,
+            _ => 0
+        };
 
     /// <summary>
     /// The posting's location decides the country. The description is only consulted when the location names no place
@@ -302,26 +318,22 @@ public sealed class JobDiscoveryService(
     private static IEnumerable<string> CountryKeywordsFor(string country) =>
         CountryKeywords.TryGetValue(country, out var values) ? values : [country];
 
-    private static bool HasVisaSponsorship(DiscoveredJobPosting posting) =>
-        EvaluateSponsorship(posting.Title, posting.Description, posting.Location, posting.Source).Status == SponsorshipStatus.MENTIONED;
-
-    /// <summary>Countries the user targets: saved preferences, otherwise Europe, UK, Singapore and UAE.</summary>
-    public async Task<IReadOnlyList<string>> TargetCountriesAsync(CancellationToken cancellationToken)
-    {
-        var saved = (await preferences.GetAsync(cancellationToken)).PreferredCountries;
-        return saved.Count > 0 ? saved : DefaultCountries;
-    }
-
     /// <summary>
-    /// Which technical skills real sponsored postings in the target countries ask for, how often, and whether each is on the resume.
-    /// Built from stored jobs only, so it reflects the postings discovered so far rather than general market data.
+    /// Which technical skills the stored postings in scope ask for, how often, and whether each is on the resume. A
+    /// posting is in scope when it is in a target country and the user's sponsorship setting lets it through.
+    /// Built from stored jobs only, so it reflects the postings collected so far rather than general market data.
     /// </summary>
     public async Task<SkillDemandReport> SkillDemandAsync(CancellationToken cancellationToken)
     {
-        var countries = await TargetCountriesAsync(cancellationToken);
+        var saved = await preferences.GetAsync(cancellationToken);
+        var countries = saved.PreferredCountries.Count > 0 ? saved.PreferredCountries : DefaultCountries;
+        var mode = saved.SponsorshipMode;
         var resumeSkills = (await facts.ListVerifiedAsync(cancellationToken))
             .Where(f => f.FactType == "SKILL").Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var eligible = (await jobs.ListAsync(cancellationToken)).Where(job => IsEligible(job, countries)).ToList();
+        // JobService returns each job with its sponsorship read by the current rules.
+        var eligible = (await jobs.ListAsync(cancellationToken))
+            .Where(job => IsInTargetCountries(job.Location, job.Description, countries) && mode.Accepts(job.Sponsorship!.Status))
+            .ToList();
 
         var perJob = eligible.Select(job =>
         {
@@ -347,22 +359,8 @@ public sealed class JobDiscoveryService(
             resumeSkills,
             Rank(perJob),
             perJob.GroupBy(r => r.Country).OrderByDescending(g => g.Count())
-                .Select(g => new CountrySkillDemand(g.Key, g.Count(), Rank(g.ToList()).Take(10).ToList())).ToList());
-    }
-
-    /// <summary>A job belongs in the active list when it is located in a target country and explicitly mentions visa sponsorship.</summary>
-    public static bool IsEligible(Job job, IReadOnlyList<string> countries) =>
-        IsInTargetCountries(job.Location, job.Description, countries)
-        && (job.Sponsorship ?? EvaluateSponsorship(job.Title, job.Description, job.Location, job.Source)).Status == SponsorshipStatus.MENTIONED;
-
-    public static SponsorshipEvidence EvaluateSponsorship(string title, string description, string location, string source)
-    {
-        var haystack = $"{title}\n{description}\n{location}";
-        var now = DateTimeOffset.UtcNow;
-        var exclusion = SponsorshipExclusionKeywords.FirstOrDefault(keyword => ContainsPhrase(haystack, keyword));
-        if (exclusion is not null) return new SponsorshipEvidence(SponsorshipStatus.EXCLUDED, exclusion, source, now);
-        var mention = SponsorshipKeywords.FirstOrDefault(keyword => ContainsPhrase(haystack, keyword));
-        return new SponsorshipEvidence(mention is null ? SponsorshipStatus.UNKNOWN : SponsorshipStatus.MENTIONED, mention, source, now);
+                .Select(g => new CountrySkillDemand(g.Key, g.Count(), Rank(g.ToList()).Take(10).ToList())).ToList(),
+            mode);
     }
 
     private static bool SamePosting(Job job, DiscoveredJobPosting posting)

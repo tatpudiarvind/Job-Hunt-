@@ -61,6 +61,9 @@ public sealed record SettingsResponse(string Mode, string LlmProvider, string Ll
 
 public sealed record SetJobCountryRequest(string? CountryCode);
 
+/// <summary>The user's status for what a posting says about sponsorship. Without a status, what the posting says is used again.</summary>
+public sealed record SetSponsorshipRequest(string? Status, string? Note);
+
 public sealed record SetResumeTemplateRequest(string Template);
 
 public sealed record GoogleOAuthSettingsResponse(string ClientId, string RedirectUri, bool ClientSecretConfigured, bool Configured);
@@ -73,7 +76,8 @@ public sealed record JobSearchPreferencesResponse(
     IReadOnlyList<string> PreferredRoles,
     string? WorkMode,
     string? SalaryExpectation,
-    string? WorkAuthorization);
+    string? WorkAuthorization,
+    string SponsorshipMode = "RELAXED");
 
 public sealed record UpdateSettingsRequest(string? Mode, string? LlmProvider, string? LlmDisplayName, string? LlmBaseUrl, string? LlmApiKey, string? LlmModel, string? MasterResumePath);
 
@@ -83,7 +87,8 @@ public sealed record UpdateJobSearchPreferencesRequest(
     IReadOnlyList<string>? PreferredRoles,
     string? WorkMode,
     string? SalaryExpectation,
-    string? WorkAuthorization);
+    string? WorkAuthorization,
+    string? SponsorshipMode = null);
 
 public sealed record UpdateGoogleOAuthSettingsRequest(
     [property: Required] string ClientId,

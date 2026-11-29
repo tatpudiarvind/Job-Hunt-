@@ -56,4 +56,27 @@ describe('ApiService', () => {
     req.flush({ created: [{ id: 'fact-1', isVerified: false }], sourceAdded: [], valueReplaced: [], updatedProfileFields: ['NAME', 'CURRENT_ROLE'], linkedInUrlAccepted: false, skipped: [] });
     expect((await pending).created[0].isVerified).toBe(false);
   });
+
+  it('jobs asks for every job: which ones to show is the page\'s filter, not the request\'s', async () => {
+    const pending = api.jobs();
+    const req = http.expectOne(`${environment.apiBaseUrl}/api/jobs`);
+    expect(req.request.method).toBe('GET');
+    req.flush([{ id: 'job-1' }]);
+    expect((await pending).length).toBe(1);
+  });
+
+  it('setJobSponsorship sends the user\'s status and note, and nulls to go back to what the posting says', async () => {
+    const corrected = api.setJobSponsorship('job-1', 'EXPLICITLY_AVAILABLE', 'Confirmed by the recruiter.');
+    const first = http.expectOne(`${environment.apiBaseUrl}/api/jobs/job-1/sponsorship`);
+    expect(first.request.method).toBe('PUT');
+    expect(first.request.body).toEqual({ status: 'EXPLICITLY_AVAILABLE', note: 'Confirmed by the recruiter.' });
+    first.flush({ id: 'job-1' });
+    await corrected;
+
+    const takenBack = api.setJobSponsorship('job-1', null, null);
+    const second = http.expectOne(`${environment.apiBaseUrl}/api/jobs/job-1/sponsorship`);
+    expect(second.request.body).toEqual({ status: null, note: null });
+    second.flush({ id: 'job-1' });
+    await takenBack;
+  });
 });

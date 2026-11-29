@@ -5,7 +5,7 @@ import { environment } from '../../environments/environment';
 import {
   AgentRun, ApplicationPackage, ApplicationReview, ApprovalRequest, AuditEvent, CandidateFact, CandidateProfile, ConfirmResumeImportRequest, Dashboard, DataImportResult, EmailDraft, ExecutionReceipt,
   GoogleOAuthSettings, GoogleStatus, InterviewPrepPlan, Job, JobApplication, JobDiscoveryResult, JobPipelineResult, JobPostingDraft, JobSearchPreferences, MasterResumeUploadResult,
-  ResumeImportPreview, ResumeImportResult, ResumePreview, ResumeVersion, Settings, SkillDemandReport, CountryProfile, SubmissionPackage, SiteSetting
+  ResumeImportPreview, ResumeImportResult, ResumePreview, ResumeVersion, Settings, SkillDemandReport, CountryProfile, SubmissionPackage, SiteSetting, SponsorshipMode, SponsorshipStatus
 } from './models';
 
 @Injectable({ providedIn: 'root' })
@@ -38,7 +38,7 @@ export class ApiService {
   /** Saves only what the request lists; every fact it stores is unverified. */
   confirmResumeImport(body: ConfirmResumeImportRequest) { return this.post<ResumeImportResult>('/candidate-profile/import/confirm', body); }
 
-  jobs(all = false) { return this.get<Job[]>(all ? '/jobs?all=true' : '/jobs'); }
+  jobs() { return this.get<Job[]>('/jobs'); }
   job(id: string) { return this.get<Job>(`/jobs/${id}`); }
   createJob(body: { title: string; company: string; location: string | null; source: string | null; url: string | null; description: string }) { return this.post<Job>('/jobs', body); }
   previewJobImport(url: string) { return this.post<JobPostingDraft>('/jobs/import-preview', { url }); }
@@ -55,6 +55,8 @@ export class ApiService {
   }
   dismissJob(id: string) { return this.post<Job>(`/jobs/${id}/dismiss`); }
   setJobCountry(id: string, countryCode: string | null) { return firstValueFrom(this.http.put<Job>(`${this.base}/jobs/${id}/country`, { countryCode })); }
+  /** The user's own status for what the posting says about sponsorship. With `status` null the posting's own words count again. */
+  setJobSponsorship(id: string, status: SponsorshipStatus | null, note: string | null) { return this.put<Job>(`/jobs/${id}/sponsorship`, { status, note }); }
   countryProfile(id: string) { return this.get<CountryProfile>(`/jobs/${id}/country-profile`); }
   deleteJob(id: string) { return this.delete(`/jobs/${id}`); }
 
@@ -108,7 +110,7 @@ export class ApiService {
   settings() { return this.get<Settings>('/settings'); }
   updateSettings(body: { mode: string | null; llmProvider: string | null; llmDisplayName: string | null; llmBaseUrl: string | null; llmApiKey: string | null; llmModel: string | null; masterResumePath: string | null }) { return this.put<unknown>('/settings', body); }
   jobSearchPreferences() { return this.get<JobSearchPreferences>('/settings/job-search-preferences'); }
-  updateJobSearchPreferences(body: { preferredCountries: string[]; linkedInProfileUrl: string | null; preferredRoles: string[]; workMode: string | null; salaryExpectation: string | null; workAuthorization: string | null }) { return this.put<JobSearchPreferences>('/settings/job-search-preferences', body); }
+  updateJobSearchPreferences(body: { preferredCountries: string[]; linkedInProfileUrl: string | null; preferredRoles: string[]; workMode: string | null; salaryExpectation: string | null; workAuthorization: string | null; sponsorshipMode: SponsorshipMode }) { return this.put<JobSearchPreferences>('/settings/job-search-preferences', body); }
   googleOAuthSettings() { return this.get<GoogleOAuthSettings>('/settings/google-oauth'); }
   updateGoogleOAuthSettings(body: { clientId: string; clientSecret: string | null; redirectUri: string }) { return this.put<GoogleOAuthSettings>('/settings/google-oauth', body); }
   uploadMasterResume(file: File, country?: string) { const form = new FormData(); form.append('file', file, file.name); const query = country ? `?country=${encodeURIComponent(country)}` : ''; return firstValueFrom(this.http.post<MasterResumeUploadResult>(`${environment.apiBaseUrl}/api/settings/master-resume${query}`, form)); }

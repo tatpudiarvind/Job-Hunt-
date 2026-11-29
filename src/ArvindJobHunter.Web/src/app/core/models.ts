@@ -85,9 +85,25 @@ export interface CountryProfile {
 
 export interface SkillDemand { skill: string; postings: number; percentOfPostings: number; onResume: boolean; }
 export interface CountrySkillDemand { country: string; postings: number; topSkills: SkillDemand[]; }
-export interface SkillDemandReport { sponsoredPostings: number; postingsMatchingResume: number; resumeSkills: string[]; skills: SkillDemand[]; countries: CountrySkillDemand[]; }
+/** `postings` counts the stored postings in a target country that the sponsorship setting lets through. */
+export interface SkillDemandReport { postings: number; postingsMatchingResume: number; resumeSkills: string[]; skills: SkillDemand[]; countries: CountrySkillDemand[]; sponsorshipMode: SponsorshipMode; }
 
-export interface SponsorshipEvidence { status: 'UNKNOWN' | 'MENTIONED' | 'EXCLUDED'; matchedPhrase: string | null; source: string; checkedAt: string; }
+/** What a posting says about visa sponsorship. It describes the posting, never the reader's eligibility for a visa. */
+export type SponsorshipStatus = 'EXPLICITLY_AVAILABLE' | 'POSSIBLE_OR_CONSIDERED' | 'EXPLICITLY_NOT_AVAILABLE' | 'NOT_MENTIONED' | 'UNKNOWN';
+/** How sponsorship counts in discovery and in the Jobs list: only explicit offers, everything but a refusal, or not at all. */
+export type SponsorshipMode = 'STRICT' | 'RELAXED' | 'OFF';
+/** The user's own status for a job. `readFromPosting` is what the posting's text was read as. */
+export interface SponsorshipCorrection { readFromPosting: SponsorshipStatus; correctedBy: string; correctedAt: string; note: string | null; }
+export interface SponsorshipEvidence {
+  status: SponsorshipStatus; matchedPhrase: string | null; source: string; checkedAt: string;
+  /** The sentence the status rests on, at most 300 characters. */
+  snippet: string | null; sourceUrl: string | null; classifierVersion: number;
+  /** What the posting says about relocation. Help with relocation is not sponsorship. */
+  relocationSnippet: string | null;
+  /** A sentence that reads as an offer in a posting that was read as a refusal. */
+  conflictingSnippet: string | null;
+  correction: SponsorshipCorrection | null;
+}
 export interface RecruiterContact { status: 'NOT_FOUND' | 'USER_PROVIDED' | 'VERIFIED'; name: string | null; email: string | null; source: string | null; recordedAt: string; }
 
 export interface ApplicationPackage {
@@ -145,6 +161,8 @@ export interface AuditEvent { id: string; action: string; targetType: string; ta
 
 export interface JobDiscoveryResult {
   jobs: Job[]; imported: number; updated: number; skipped: number; sources: string[]; notes: string[];
+  /** The sponsorship setting the run used. */
+  sponsorshipMode: SponsorshipMode;
 }
 
 /** `notes` says what was not produced or was left out, and why. */
@@ -160,6 +178,7 @@ export interface JobSearchPreferences {
   workMode: string | null;
   salaryExpectation: string | null;
   workAuthorization: string | null;
+  sponsorshipMode: SponsorshipMode;
 }
 export interface GoogleOAuthSettings { clientId: string; redirectUri: string; clientSecretConfigured: boolean; configured: boolean; }
 export interface GoogleStatus { configured: boolean; connected: boolean; accountEmail?: string | null; }

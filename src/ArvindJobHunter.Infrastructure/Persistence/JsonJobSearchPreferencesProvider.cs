@@ -1,4 +1,5 @@
 using ArvindJobHunter.Application.Abstractions;
+using ArvindJobHunter.Domain.Entities;
 
 namespace ArvindJobHunter.Infrastructure.Persistence;
 
@@ -33,7 +34,8 @@ public sealed class JsonJobSearchPreferencesProvider(IJsonStore<JobSearchPrefere
         finally { gate.Release(); }
     }
 
-    private static JobSearchPreferences Normalize(JobSearchPreferences preferences) => new()
+    // `with` keeps every property that is not cleaned here, so a property added later is not lost on the way to the file.
+    private static JobSearchPreferences Normalize(JobSearchPreferences preferences) => preferences with
     {
         PreferredCountries = CleanList(preferences.PreferredCountries),
         LinkedInProfileUrl = CleanOptional(preferences.LinkedInProfileUrl),
@@ -41,7 +43,8 @@ public sealed class JsonJobSearchPreferencesProvider(IJsonStore<JobSearchPrefere
         PreferredRoles = CleanList(preferences.PreferredRoles),
         WorkMode = CleanOptional(preferences.WorkMode),
         SalaryExpectation = CleanOptional(preferences.SalaryExpectation),
-        WorkAuthorization = CleanOptional(preferences.WorkAuthorization)
+        WorkAuthorization = CleanOptional(preferences.WorkAuthorization),
+        SponsorshipMode = Enum.IsDefined(preferences.SponsorshipMode) ? preferences.SponsorshipMode : SponsorshipFilterMode.RELAXED
     };
 
     private static IReadOnlyList<string> CleanList(IReadOnlyList<string>? values) =>

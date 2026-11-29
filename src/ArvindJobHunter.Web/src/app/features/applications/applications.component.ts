@@ -5,7 +5,8 @@ import { RouterLink } from '@angular/router';
 import { SelectModule } from 'primeng/select';
 import { AccordionModule } from 'primeng/accordion';
 import { ApiService } from '../../core/api.service';
-import { ApplicationReview, Job, JobApplication, SubmissionPackage } from '../../core/models';
+import { ApplicationReview, Job, JobApplication, SponsorshipStatus, SubmissionPackage } from '../../core/models';
+import { sponsorshipDisplay } from '../jobs/sponsorship';
 import { describeError } from '../../core/auth.interceptor';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { StatusChipComponent } from '../../shared/status-chip.component';
@@ -90,8 +91,8 @@ import { ProgressBarModule } from 'primeng/progressbar';
               <div class="stack">
                 @if (reviews[app.id]; as r) {
                   @if (r.job.sponsorship; as s) {
-                    <span class="small">Sponsorship: <strong>{{ s.status }}</strong>@if (s.matchedPhrase) { ("{{ s.matchedPhrase }}") } · source {{ s.source }} · checked {{ s.checkedAt | date:'mediumDate' }}</span>
-                  } @else { <span class="small muted">Sponsorship: UNKNOWN (not checked)</span> }
+                    <span class="small" data-testid="review-sponsorship">Sponsorship: <strong>{{ sponsorshipLabel(s.status) }}</strong>@if (s.correction) { · set by you on {{ s.correction.correctedAt | date:'mediumDate' }} } @else { @if (s.snippet) { · “{{ s.snippet }}” } · read from the posting ({{ s.source }}) on {{ s.checkedAt | date:'mediumDate' }} }</span>
+                  } @else { <span class="small muted">Sponsorship: not read yet</span> }
                   @if (r.job.recruiter; as c) {
                     <span class="small">Recruiter: <strong>{{ c.status }}</strong>@if (c.email) { · {{ c.email }} } @if (c.source) { · from {{ c.source }} }</span>
                   } @else { <span class="small muted">Recruiter contact: not recorded</span> }
@@ -185,6 +186,8 @@ export class ApplicationsComponent {
   followUpAt: Record<string, string> = {};
   followUpNote: Record<string, string> = {};
   reviews: Record<string, ApplicationReview> = {};
+
+  sponsorshipLabel(status: SponsorshipStatus): string { return sponsorshipDisplay(status).label; }
   private jobs: Job[] = [];
   readonly submissions = signal<SubmissionPackage[]>([]);
   private answers: Record<string, Record<string, string>> = {};
@@ -208,7 +211,7 @@ export class ApplicationsComponent {
 
   async load(): Promise<void> {
     try {
-      const [apps, statuses, jobs] = await Promise.all([this.api.applications(), this.api.applicationStatuses(), this.api.jobs(true)]);
+      const [apps, statuses, jobs] = await Promise.all([this.api.applications(), this.api.applicationStatuses(), this.api.jobs()]);
       this.applications.set(apps); this.statuses.set(statuses); this.jobs = jobs;
       this.submissions.set(await this.api.submissions().catch(() => []));
       for (const a of apps) {

@@ -1,22 +1,92 @@
 namespace ArvindJobHunter.Domain.Entities;
 
+/// <summary>
+/// What a posting says about visa sponsorship. It describes the posting and never the reader: no status says that
+/// the candidate is eligible for a visa.
+/// </summary>
 public enum SponsorshipStatus
 {
+    /// <summary>The posting touches on visas or sponsorship, but does not say whether sponsorship is offered.</summary>
     UNKNOWN,
+
+    /// <summary>Written by versions before the sentence classifier, for a matched keyword. Never written now.</summary>
     MENTIONED,
-    EXCLUDED
+
+    /// <summary>Written by versions before the sentence classifier, for a matched refusal. Never written now.</summary>
+    EXCLUDED,
+
+    EXPLICITLY_AVAILABLE,
+    POSSIBLE_OR_CONSIDERED,
+    EXPLICITLY_NOT_AVAILABLE,
+
+    /// <summary>The posting says nothing about visas or sponsorship.</summary>
+    NOT_MENTIONED
 }
 
-/// <summary>Where a sponsorship signal came from. Keyword evidence is a hint, never a guarantee.</summary>
+/// <summary>How the user wants sponsorship to count when jobs are discovered and listed.</summary>
+public enum SponsorshipFilterMode
+{
+    /// <summary>Everything except a posting that says sponsorship is not available. The default.</summary>
+    RELAXED,
+
+    /// <summary>Only postings that say sponsorship is available.</summary>
+    STRICT,
+
+    /// <summary>Sponsorship is not considered.</summary>
+    OFF
+}
+
+public static class SponsorshipRules
+{
+    /// <summary>The statuses the classifier writes and the user can choose. The two earlier names are not among them.</summary>
+    public static bool IsCurrent(this SponsorshipStatus status) =>
+        status is not (SponsorshipStatus.MENTIONED or SponsorshipStatus.EXCLUDED);
+
+    public static bool Accepts(this SponsorshipFilterMode mode, SponsorshipStatus status) => mode switch
+    {
+        SponsorshipFilterMode.STRICT => status == SponsorshipStatus.EXPLICITLY_AVAILABLE,
+        SponsorshipFilterMode.RELAXED => status is not (SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE or SponsorshipStatus.EXCLUDED),
+        _ => true
+    };
+}
+
+/// <summary>The user's own reading of a posting. It replaces the status and is kept when the posting is read again.</summary>
+public sealed record SponsorshipCorrection(
+    SponsorshipStatus ReadFromPosting,
+    Guid CorrectedBy,
+    DateTimeOffset CorrectedAt,
+    string? Note);
+
+/// <summary>
+/// The sentence a sponsorship status rests on, and where and when it was read. A status read from text is a reading
+/// of that text, never a guarantee; the user can replace it.
+/// </summary>
 public sealed record SponsorshipEvidence(
     SponsorshipStatus Status,
     string? MatchedPhrase,
     string Source,
-    DateTimeOffset CheckedAt)
+    DateTimeOffset CheckedAt,
+    string? Snippet = null,
+    string? SourceUrl = null,
+    int ClassifierVersion = 0,
+    string? RelocationSnippet = null,
+    string? ConflictingSnippet = null,
+    SponsorshipCorrection? Correction = null)
 {
-    public static readonly TimeSpan FreshFor = TimeSpan.FromDays(30);
+    public const int MaxSnippetLength = 300;
+    public const int MaxNoteLength = 300;
 
-    public bool IsStale(DateTimeOffset now) => now - CheckedAt > FreshFor;
+    /// <summary>True when the posting, or the user, says that sponsorship is not available.</summary>
+    public bool SaysNotAvailable => Status is SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE or SponsorshipStatus.EXCLUDED;
+
+    /// <summary>The user's status in place of the one that was read. What was read is kept beside it.</summary>
+    public SponsorshipEvidence CorrectedTo(SponsorshipStatus status, Guid userId, string? note, DateTimeOffset now)
+    {
+        if (!status.IsCurrent()) throw new ArgumentException($"'{status}' is not a status that can be chosen.", nameof(status));
+        var trimmed = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        if (trimmed is { Length: > MaxNoteLength }) throw new ArgumentException($"A note has at most {MaxNoteLength} characters.", nameof(note));
+        return this with { Status = status, Correction = new SponsorshipCorrection(Correction?.ReadFromPosting ?? Status, userId, now, trimmed) };
+    }
 }
 
 public enum RecruiterContactStatus

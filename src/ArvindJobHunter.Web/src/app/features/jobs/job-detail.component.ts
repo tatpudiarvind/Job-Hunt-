@@ -6,8 +6,9 @@ import { TabsModule } from 'primeng/tabs';
 import { AccordionModule } from 'primeng/accordion';
 import { SelectModule } from 'primeng/select';
 import { ApiService } from '../../core/api.service';
-import { CountryProfile, EmailDraft, Job, JobApplication, ResumeVersion } from '../../core/models';
+import { CountryProfile, EmailDraft, Job, JobApplication, ResumeVersion, SponsorshipStatus } from '../../core/models';
 import { describePrepared } from './prepared-result';
+import { SPONSORSHIP_CAVEAT, SPONSORSHIP_STATUSES, SponsorshipDisplay, sponsorshipDisplay, sponsorshipOf } from './sponsorship';
 import { describeError } from '../../core/auth.interceptor';
 import { StatusChipComponent } from '../../shared/status-chip.component';
 import { LoadingSkeletonComponent } from '../../shared/loading-skeleton.component';
@@ -69,6 +70,43 @@ const FACT_REFERENCE = 'CandidateFact:';
             </div>
             <button pButton outlined [disabled]="busy() || !recipient || !contactSource" (click)="saveContact('USER_PROVIDED')"><span class="material-symbols-rounded">contact_mail</span>Save contact</button>
             <button pButton text [disabled]="busy()" (click)="saveContact('NOT_FOUND')">Not found</button>
+          </div>
+        </section>
+
+        <!-- What the posting says about visa sponsorship, with the sentence it rests on, and the user's own status in its place. -->
+        <section class="card" data-testid="sponsorship-card">
+          <div class="row actions">
+            <div class="card-title"><span class="material-symbols-rounded">badge</span>Visa sponsorship</div>
+            <span [class]="'chip ' + sponsorship(j).chip" data-testid="sponsorship-status"><span class="material-symbols-rounded">{{ sponsorship(j).icon }}</span>{{ sponsorship(j).label }}</span>
+          </div>
+          @if (j.sponsorship; as s) {
+            @if (s.correction; as c) {
+              <p class="small" data-testid="sponsorship-origin">You set this status on {{ c.correctedAt | date:'mediumDate' }}@if (c.note) {: “{{ c.note }}”}. The posting was read as: <strong>{{ display(c.readFromPosting).label.toLowerCase() }}</strong>.</p>
+            } @else {
+              <p class="small" data-testid="sponsorship-origin">{{ sponsorship(j).meaning }} Read from the stored posting text on {{ s.checkedAt | date:'mediumDate' }}.</p>
+            }
+            @if (s.snippet) {
+              <blockquote class="quote" data-testid="sponsorship-snippet">“{{ s.snippet }}”@if (s.sourceUrl) { <a [href]="s.sourceUrl" target="_blank" rel="noopener noreferrer external" class="small">posting <span class="material-symbols-rounded">open_in_new</span></a> }</blockquote>
+            }
+            @if (s.conflictingSnippet) {
+              <div class="alert warn" data-testid="sponsorship-conflict"><span class="material-symbols-rounded">warning</span><span>Another sentence of the posting reads as an offer: “{{ s.conflictingSnippet }}” A refusal counts for more than an offer, so check the posting.</span></div>
+            }
+            @if (s.relocationSnippet) {
+              <p class="small muted" data-testid="sponsorship-relocation">About relocation, which is not sponsorship: “{{ s.relocationSnippet }}”</p>
+            }
+          }
+          <p class="small muted" data-testid="sponsorship-caveat">{{ caveat }} The status is read by fixed rules from English text and can be wrong. Set your own when you know better; it stays when the posting is read again.</p>
+          <div class="row actions">
+            <div class="field status-field">
+              <label class="field-label" for="sponsorship-choice">Your status</label>
+              <p-select inputId="sponsorship-choice" name="sponsorshipChoice" [(ngModel)]="sponsorshipChoice" [options]="sponsorshipStatusOptions" optionLabel="label" optionValue="value" appendTo="body" placeholder="Choose a status" />
+            </div>
+            <div class="field grow">
+              <label class="field-label" for="f-sponsorshipNote">How you know (optional)</label>
+              <input id="f-sponsorshipNote" pInputText name="sponsorshipNote" [(ngModel)]="sponsorshipNote" maxlength="300" placeholder="e.g. the recruiter confirmed it by email" />
+            </div>
+            <button pButton outlined type="button" data-testid="save-sponsorship" [disabled]="busy() || !sponsorshipChoice" (click)="saveSponsorship()"><span class="material-symbols-rounded">edit</span>Save my status</button>
+            @if (j.sponsorship?.correction) { <button pButton text type="button" data-testid="clear-sponsorship" [disabled]="busy()" (click)="clearSponsorship()">Use what the posting says</button> }
           </div>
         </section>
 
@@ -214,6 +252,9 @@ const FACT_REFERENCE = 'CandidateFact:';
     .actions { align-items: center; }
     .recipient { width: min(100%, 280px); }
     .country { width: 220px; }
+    .status-field { width: 240px; }
+    .quote { margin: .5rem 0; padding: .6rem .85rem; background: var(--ajh-primary-soft); border-radius: 8px; line-height: 1.5; }
+    .quote a { margin-left: .5rem; white-space: nowrap; }
     h4 { font-size: .85rem; text-transform: uppercase; letter-spacing: .05em; color: var(--ajh-muted); margin-bottom: .4rem; }
     .list { margin: 0; padding-left: 1.2rem; display: grid; gap: .35rem; line-height: 1.5; }
     .diff { display: grid; gap: 1rem; grid-template-columns: 1fr 1fr; }
@@ -245,6 +286,10 @@ export class JobDetailComponent {
   readonly busy = signal(false);
   recipient = '';
   contactSource = '';
+  readonly caveat = SPONSORSHIP_CAVEAT;
+  readonly sponsorshipStatusOptions = SPONSORSHIP_STATUSES.map(value => ({ value, label: sponsorshipDisplay(value).label }));
+  sponsorshipChoice: SponsorshipStatus | null = null;
+  sponsorshipNote = '';
   private jobId = '';
 
   @Input() set id(value: string) { this.jobId = value; void this.load(); }
@@ -287,6 +332,28 @@ export class JobDetailComponent {
   }
   setCountry(code: string): Promise<void> {
     return this.run(async () => { await this.api.setJobCountry(this.jobId, code || null); });
+  }
+
+  sponsorship(job: Job): SponsorshipDisplay { return sponsorshipDisplay(sponsorshipOf(job)); }
+  display(status: SponsorshipStatus): SponsorshipDisplay { return sponsorshipDisplay(status); }
+
+  /** Puts the user's own status in place of what was read from the posting. */
+  saveSponsorship(): Promise<void> {
+    const status = this.sponsorshipChoice;
+    if (!status) return Promise.resolve();
+    return this.run(async () => {
+      await this.api.setJobSponsorship(this.jobId, status, this.sponsorshipNote.trim() || null);
+      this.sponsorshipChoice = null;
+      this.sponsorshipNote = '';
+      this.notify.success('Your status is saved. It stays when the posting is read again.');
+    });
+  }
+
+  clearSponsorship(): Promise<void> {
+    return this.run(async () => {
+      await this.api.setJobSponsorship(this.jobId, null, null);
+      this.notify.info('The status is read from the posting again.');
+    });
   }
   setTemplate(resume: ResumeVersion, template: string): Promise<void> {
     return this.run(async () => {

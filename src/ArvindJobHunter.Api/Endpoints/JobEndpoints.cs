@@ -14,13 +14,9 @@ public static class JobEndpoints
     {
         var group = endpoints.MapGroup("/api/jobs").WithTags("Jobs").RequireAuthorization();
 
-        group.MapGet("", async (bool? all, JobService service, JobDiscoveryService discovery, CancellationToken ct) =>
-        {
-            var list = await service.ListAsync(ct);
-            if (all == true) return list;
-            var countries = await discovery.TargetCountriesAsync(ct);
-            return list.Where(job => JobDiscoveryService.IsEligible(job, countries)).ToList();
-        });
+        // Every job is returned, with what it says about sponsorship. Which ones to show is the page's filter, so that
+        // a job the user added is never missing from the list. "all" was needed before that and is still accepted.
+        group.MapGet("", async (bool? all, JobService service, CancellationToken ct) => await service.ListAsync(ct));
 
         group.MapGet("/skill-demand", (JobDiscoveryService discovery, CancellationToken ct) => discovery.SkillDemandAsync(ct));
 
@@ -131,6 +127,26 @@ public static class JobEndpoints
 
         group.MapPut("/{id:guid}/country", async Task<IResult> (Guid id, SetJobCountryRequest request, ClaimsPrincipal user, JobService service, CancellationToken ct) =>
             await service.SetCountryAsync(id, request.CountryCode, user.UserId(), ct) is { } job ? Results.Ok(job) : Results.NotFound());
+
+        // The user's own reading of what the posting says about sponsorship. Without a status, the posting's own words count again.
+        group.MapPut("/{id:guid}/sponsorship", async Task<IResult> (Guid id, SetSponsorshipRequest request, ClaimsPrincipal user, JobService service, CancellationToken ct) =>
+        {
+            SponsorshipStatus? status = null;
+            if (!string.IsNullOrWhiteSpace(request.Status))
+            {
+                // A name only: a number would also parse, and the two names of earlier versions cannot be chosen.
+                var name = request.Status.Trim();
+                if (!Enum.GetNames<SponsorshipStatus>().Contains(name, StringComparer.OrdinalIgnoreCase)
+                    || !Enum.TryParse<SponsorshipStatus>(name, true, out var chosen) || !chosen.IsCurrent())
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["status"] = [$"Unknown status '{request.Status}'. Use EXPLICITLY_AVAILABLE, POSSIBLE_OR_CONSIDERED, EXPLICITLY_NOT_AVAILABLE, NOT_MENTIONED or UNKNOWN, or leave it out to go back to what the posting says."] });
+                status = chosen;
+            }
+
+            if (request.Note is { Length: > SponsorshipEvidence.MaxNoteLength })
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["note"] = [$"A note has at most {SponsorshipEvidence.MaxNoteLength} characters."] });
+
+            return await service.SetSponsorshipAsync(id, status, request.Note, user.UserId(), ct) is { } job ? Results.Ok(job) : Results.NotFound();
+        });
 
         group.MapGet("/{id:guid}/country-profile", async Task<IResult> (Guid id, JobService service, CancellationToken ct) =>
             await service.GetAsync(id, ct) is { } job ? Results.Ok(CountryProfiles.Get(job.ResolveCountryCode())) : Results.NotFound());
