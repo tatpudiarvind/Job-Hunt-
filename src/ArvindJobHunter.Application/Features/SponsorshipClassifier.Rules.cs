@@ -25,7 +25,7 @@ public static partial class SponsorshipClassifier
     // to sponsor", "cannot, unfortunately, offer", "are unable, at this time, to offer". "Don't worry, we offer" and
     // "don't have to handle" have other words there, and are not refusals.
     private const string Aux = @"(?:currently|presently|generally|typically|usually|normally|yet|now|able|to|be|being|in|a|position|actively|ever|going|planning|willing|prepared|at|present|this|the|time|moment|stage|point|any|right|unfortunately|sadly|regrettably|however|though)";
-    private const string AuxRun = @"(?:,?\s+" + Aux + @"){0,6},?\s+";
+    private const string AuxRun = @"(?:,?\s+" + Aux + @"){0,8},?\s+";
     private const string Giving = @"(?:offers?|offering|provides?|providing|gives?|giving|supports?|supporting|considers?|considering|accepts?|accepting|assists?|assisting|helps?|helping|handles?|covers?|facilitates?|arranges?|process|entertain|includes?|including|grants?|funds?|extends?|do|comes?\s+with)";
 
     // What may stand between "no" and "sponsorship": "no relocation or visa sponsorship", but not "no fee and visa sponsorship".
@@ -34,7 +34,7 @@ public static partial class SponsorshipClassifier
     // One of several things that a negated verb refuses: "cannot offer relocation, remote work and visa sponsorship".
     // A word that starts another clause, or puts another relation in between ("jobs for people who need ..."), is not one.
     private const string ListWord = @"(?!(?:but|however|although|though|while|whereas|if|unless|until|when|whether|who|whom|whose|which|that|because|so|we|you|they|it|i|is|are|was|were|will|would|can|could|should|must|may|might|do|does|did|has|have|had|not|no|never|for|to|with|about|on|regarding|need\w*|requir\w*|seek\w*)\b)[\w'/&+.#-]+";
-    private const string RefusedList = @"(?:(?:any\s+of\s+)?the\s+following\s*:\s*)?(?:" + ListWord + @"(?:\s*,\s*|\s+)){0,12}?";
+    private const string RefusedList = @"(?:(?:any\s+of\s+)?the\s+following\s*:\s*)?(?:" + ListWord + @"(?:\s*,\s*|\s+)){0,20}?";
 
     // Between "sponsorship" and the word that negates it, anything may stand except a word that already says it is
     // offered, one that starts another statement, or one that makes the sentence about something else ("sponsorship
@@ -47,11 +47,23 @@ public static partial class SponsorshipClassifier
     private const string Tick = @"(?:✅|✓|✔|☑)";
     private const string ThisRole = @"(?:this|the)\s+(?:role|position|job|vacancy|post|opportunity|opening|contract)";
 
-    // "This role does not qualify", "this is not one of them", "not for this role": said after sponsorship was spoken of.
+    // "This role does not qualify", "this is not one of them", "not for this role", "every role but this one": said
+    // after sponsorship was spoken of.
+    // The words end their clause: "this role does not have any." refers back, and "this role does not have any direct
+    // reports" and "this role is not one of those you can do half-asleep" say something else.
+    private const string Ends = @"(?=\s*(?:[.,;!)]|$))";
+    private const string OneOfThem = @"one\s+of\s+(?:them|(?:those|these)(?:\s+(?:roles?|positions?|jobs?|vacancies|posts?|openings?|opportunities|contracts?))?)" + Ends;
     private const string NotThisRole =
         "(?:" + ThisRole + @"\s+(?:does\s+not|doesn't|is\s+not|isn't|will\s+not|won't|cannot|can't|would\s+not|wouldn't)\s+(?:currently\s+)?"
-        + @"(?:(?:qualify|be\s+eligible|eligible)(?=\s*(?:[.,;!)]|$)|\s+for\s+(?:it|this|that|one|sponsorship|a\s+visa|visa)\b)|one\s+of\s+(?:them|those|these)\b|among\s+(?:them|those)\b|(?:come\s+with|have|offer|provide|include|attract)\s+(?:it|one|any)\b)"
-        + @"|this\s+(?:one\s+)?is\s+not\s+one\s+of\s+(?:them|those|these)\b|not\s+for\s+" + ThisRole + @"\b)";
+        + @"(?:(?:qualify|be\s+eligible|eligible)(?=\s*(?:[.,;!)]|$)|\s+for\s+(?:(?:it|this|that|one)\s*(?:[.,;!)]|$)|sponsorship\b|(?:a\s+)?visa\b))|" + OneOfThem + @"|among\s+(?:them|those)" + Ends
+        + @"|(?:come\s+with|have|offer|provide|include|attract)\s+(?:it|one|any)" + Ends + ")"
+        + @"|this\s+(?:one\s+)?is\s+not\s+" + OneOfThem + @"|not\s+for\s+(?:" + ThisRole + @"|this\s+one)\b"
+        // "For every role but this one", "for all roles except this one": the words end the clause. "..., but this role
+        // is remote" begins another.
+        + @"|(?:but|except|excluding|apart\s+from|other\s+than|save)\s+(?:for\s+)?(?:" + ThisRole + @"|this\s+one)" + Ends + ")";
+
+    // "Conditions apply", "T&Cs apply", "some restrictions may apply": offered, and not to everyone.
+    private const string ConditionsApply = @"(?:(?:some|certain)\s+)?(?:conditions|restrictions|limits|limitations|exceptions|exclusions|criteria|terms(?:\s+and\s+conditions)?|t\s*&\s*cs?|eligibility\s+(?:criteria|rules|requirements))\s+(?:may\s+|will\s+|do\s+)?apply\b";
 
     // Words a sentence begins with when it turns against the one before it.
     private const string Turn = @"(?:unfortunately|sadly|regrettably|however|but|though|although|just|only|alas|that\s+said|(?:please\s+)?note(?:\s+that)?)";
@@ -95,7 +107,7 @@ public static partial class SponsorshipClassifier
         + @"|\b(?:will|can|cannot|can't|can not|unable to|able to|happy to|glad to|willing to|ready to|prepared to|position to|do not|don't|does not|doesn't|won't|will not|not)\s+(?:[\w'-]+\s+){0,2}?sponsor\b"
         // "We are not sponsoring at this time", "this role cannot be sponsored": nothing follows that could be an event or a course.
         + @"|\b(?:not|no longer|never|unable to|cannot|can't|won't|don't|doesn't|stopped|ceased)\s+(?:be\s+|currently\s+|presently\s+)?sponsor(?:ing|ed)\b(?=\s*(?:[.!,;)]|$|at\s+(?:this|the)\s+(?:time|moment)|right\s+now|currently|for\s+this|this\s+(?:role|position|year)))"
-        + @"|\b(?:licen[cs]ed|registered|recogni[sz]ed|approved)\s+sponsor\b|\bsponsor(?:ship)?\s+licen[cs]e\b|\bsponsorship\s*[:–—-]", Options, TimeoutMs)]
+        + @"|\b(?:licen[cs]ed|registered|recogni[sz]ed|approved)\s+sponsor\b|\bsponsor(?:ship)?[- ]licen[cs]ed?\b|\bsponsorship\s*[:–—-]", Options, TimeoutMs)]
     private static partial Regex EmploymentSponsorship();
 
     // Sponsoring of events, brands, projects, training and the like, and sponsorship as a line of business.
@@ -139,8 +151,12 @@ public static partial class SponsorshipClassifier
     // "We do not offer visa sponsorship", "we cannot offer relocation, remote work and visa sponsorship", "we do not
     // provide the following: ...". When the sponsorship goes on as the subject of its own statement ("we do not offer
     // relocation, visa sponsorship is available"), it is not what the verb refuses.
-    [GeneratedRegex(@"\b" + Neg + AuxRun + Giving + @"\s+(?:" + Gap4 + "|" + RefusedList + ")" + Sp + @"\b(?!\s+(?:is|are|will|can|available|offered|provided|included)\b)", Options, TimeoutMs)]
+    [GeneratedRegex(@"\b(?:" + Neg + @"|stopped|ceased|discontinued|paused|suspended)" + AuxRun + Giving + @"\s+(?:" + Gap4 + "|" + RefusedList + ")" + Sp + @"\b(?!\s+(?:is|are|will|can|available|offered|provided|included)\b)", Options, TimeoutMs)]
     private static partial Regex RefusalDoNotOffer();
+
+    // "We sponsor no visas", "we sponsor zero work permits", "we will sponsor neither visas nor relocation".
+    [GeneratedRegex(@"\bsponsor(?:s|ing)?\s+(?:(?:no|zero)\s+(?:(?:new|more|further|additional|work|employment)\s+){0,2}(?:visas?|work[- ]permits?|permits?|candidates|applicants|employees|one)\b|neither\b|nobody\b|no-one\b)", Options, TimeoutMs)]
+    private static partial Regex RefusalSponsorNone();
 
     // "We do not have visa sponsorship available."
     [GeneratedRegex(@"\b" + Neg + AuxRun + @"have\s+(?:any\s+)?" + Gap3 + Sp + @"\s+(?:available|on\s+offer|to\s+offer)\b", Options, TimeoutMs)]
@@ -179,7 +195,7 @@ public static partial class SponsorshipClassifier
     private static partial Regex RefusalOutOfTheQuestion();
 
     // In the sentence that speaks of sponsoring, after it: "Sponsorship is available, but not for this role."
-    [GeneratedRegex(@"\b" + Sp + @"\b.*?\b(?<no>" + NotThisRole + ")", Options, TimeoutMs)]
+    [GeneratedRegex(@"\b" + Sp + @"\b.{0,200}?\b(?<no>" + NotThisRole + ")", Options, TimeoutMs)]
     private static partial Regex RefusalNotThisRole();
 
     // In the sentence after it: "Unfortunately, this position does not qualify."
@@ -187,8 +203,18 @@ public static partial class SponsorshipClassifier
     private static partial Regex NotThisRoleNext();
 
     // The sentence after it refers back and takes something away: "However, this does not apply to contract roles.",
-    // "This excludes interns." What was offered is then offered to some.
-    [GeneratedRegex(@"^\W*(?:" + Turn + @"[,\s]+)*(?:this|that|it|these|they|which)\s+(?:(?:does\s+not|doesn't|do\s+not|don't|is\s+not|isn't|are\s+not|aren't|will\s+not|won't|cannot|can't|would\s+not|wouldn't)\b|excludes?\b)", Options, TimeoutMs)]
+    // "This excludes interns.", "This is only available to senior engineers.", "Not all roles qualify.", "Conditions
+    // apply." What was offered is then offered to some. "This is not a remote role" and "It does not matter where you
+    // are from" refer to nothing that was offered, and leave it as it is.
+    [GeneratedRegex(
+        @"^\W*(?:" + Turn + @"[,\s]+)*(?:(?:this|that|it|these|they|which)\s+(?:"
+        + @"(?:does\s+not|doesn't|do\s+not|don't|will\s+not|won't|cannot|can't|would\s+not|wouldn't|may\s+not|might\s+not)\s+(?:currently\s+|always\s+|necessarily\s+)?(?:apply|extend)\b"
+        + @"|(?:is\s+not|isn't|are\s+not|aren't)\s+(?:currently\s+|always\s+|necessarily\s+|yet\s+)?(?:available|offered|applicable|provided|guaranteed|possible\s+(?:for|in|at|everywhere))\b"
+        + @"|excludes?\b|(?:is|are)\s+(?:only|solely|exclusively)\s+(?:available|offered|applicable|possible|provided|for|in|to)\b|(?:is|are)\s+(?:limited|restricted|subject)\s+to\b"
+        // "This applies to permanent roles" names some; "it applies to all of our roles" takes nothing away.
+        + @"|only\s+appl(?:y|ies)\b|appl(?:y|ies)\s+only\b|appl(?:y|ies)\s+(?:to|for|in|if|when|where)\b(?!\s+(?:all|every|any|each|both|everyone|everybody)\b)|depends?\s+on\b|(?:may|might|can|could|will)\s+(?:vary|differ)\b)"
+        + @"|not\s+(?:all|every)\s+(?:of\s+(?:our|the)\s+)?(?:roles?|positions?|jobs?|vacancies|candidates?|applicants?|locations?|offices?|teams?|countr(?:y|ies))\b"
+        + "|" + ConditionsApply + ")", Options, TimeoutMs)]
     private static partial Regex RefersBack();
 
     // Without a word of sponsoring: no help with a visa.
@@ -202,8 +228,9 @@ public static partial class SponsorshipClassifier
     [GeneratedRegex(@"\b" + Neg + AuxRun + Giving + @"\s+" + People + @"\s+(?:(?:who|that)\s+)?(?:requir\w+|need\w*)\s+" + Gap2 + VisaTerm + @"\b", Options, TimeoutMs)]
     private static partial Regex RefusalNoOneWhoNeeds();
 
-    // "Candidates who do not require sponsorship", "must not need visa sponsorship".
-    [GeneratedRegex(@"\b(?:who|that|must|should|can|could|will|would|do|does|to)\s*(?:not|n't)\s+(?:(?:currently|now|ever|already)\s+)?(?:require|need)\s+" + Gap3 + Sp + @"\b", Options, TimeoutMs)]
+    // "Candidates who do not require sponsorship", "must not need visa sponsorship". "You do not need sponsorship to
+    // apply" says something else.
+    [GeneratedRegex(@"\b(?:who|that|must|should|can|could|will|would|(?<!\byou\s+)do|does|to)\s*(?:not|n't)\s+(?:(?:currently|now|ever|already)\s+)?(?:require|need)\s+" + Gap3 + Sp + @"\b", Options, TimeoutMs)]
     private static partial Regex NoNeed();
 
     // A condition or a preference, which makes a sentence about people who need no sponsorship something less than a refusal.
@@ -211,11 +238,11 @@ public static partial class SponsorshipClassifier
     private static partial Regex Softened();
 
     [GeneratedRegex(
-        @"\b(?:may\s+(?:be|also|offer|provide|sponsor|consider)|might(?!\s+(?:need|require)\b)|could\s+(?:be|offer|provide|sponsor|consider)|possibly|(?<!\bas\s+\w+\s+as\s+)possible|potentially|consider|considers|considered|considering|consideration|case[- ]by[- ]case|subject to|depending on|depends on|in (?:some|certain) cases|exceptional (?:candidates?|cases?|circumstances)|for the right candidate|open to|(?:can|to) be discussed|negotiable|limited\s+(?:visa\s+)?sponsorship"
+        @"\b(?:may\s+(?:be|also|offer|provide|sponsor|consider)|might(?!\s+(?:need|require)\b)|could\s+(?:be|offer|provide|sponsor|consider)|possibly|(?<!\bas\s+\w+\s+as\s+)possible|potentially|consider|considers|considered|considering|consideration|case[- ]by[- ]case|subject to|depending on|depends on|in (?:some|certain) cases|exceptional (?:candidates?|cases?|circumstances)|for the right candidate|open to|(?:can|to) be discussed|(?:happy|open|willing|glad|pleased)\s+to\s+discuss|negotiable|limited\s+(?:visa\s+)?sponsorship"
         + @"|(?:welcomes?|encourages?)\s+(?:applications|applicants|candidates|people|talent|those)|no guarantee|(?:cannot|can't|can not|unable to|not)\s+(?:be\s+)?(?:guarantee|guaranteed|promise|promised|assured))\b", Options, TimeoutMs)]
     private static partial Regex Hedge();
 
-    [GeneratedRegex(@"\b(?:licen[cs]ed|registered|recogni[sz]ed|approved|certified)\s+(?:(?:visa|skilled worker|uk|home office)\s+){0,2}sponsor\b|\bsponsor(?:ship)?\s+licen[cs]e\b|\b(?:skilled worker|tier 2)\s+(?:visa\s+)?sponsor\b", Options, TimeoutMs)]
+    [GeneratedRegex(@"\b(?:licen[cs]ed|registered|recogni[sz]ed|approved|certified)\s+(?:(?:visa|skilled worker|uk|home office)\s+){0,2}sponsor\b|\bsponsor(?:ship)?[- ]licen[cs]ed?\b|\b(?:skilled worker|tier 2)\s+(?:visa\s+)?sponsor\b", Options, TimeoutMs)]
     private static partial Regex LicensedSponsor();
 
     // What the applicant must have, hold or arrange.
@@ -244,13 +271,15 @@ public static partial class SponsorshipClassifier
     [GeneratedRegex(
         @"\b(?:but|however|though|although|except|unless|yet),?\s+(?:[\w'-]+\s+){0,1}?(?:not|never|no|none|nobody)\b(?!\s+(?:only|just|merely)\b)"
         + @"|\b(?:but|however|though|although|yet)\b[^,;.]{0,40}?(?:\b(?:not|cannot|never)\b|n't\b)[^,;.]{0,25}?\b(?:it|this|that|sponsor\w*|licen[cs]\w*)\b"
-        + @"|(?:[,;:(]\s*|\s[–—-]\s+)(?:not|never)\b(?!\s+(?:only|just|merely)\b)"
+        + @"|(?:[,;:(]\s*|\s[–—-]\s+)(?:(?:just|sadly|unfortunately|alas|simply|certainly|definitely|obviously|clearly|though|although|but|however)\s+){0,2}(?:not|never)\b(?!\s+(?:only|just|merely)\b)"
+        // "... as rarely as possible."
+        + @"|\bas\s+(?:rarely|seldom|little|infrequently)\s+as\b"
         // "..., although most roles do not."
         + @"|\b(?:but|however|though|although|yet)\b[^,;.]{0,60}?\b(?:do|does|did|is|are|was|will|would|can|could)\s*(?:not|n't)\s*(?:[.,;!)]|$)", Options, TimeoutMs)]
     private static partial Regex TakenBack();
 
-    // Words that take back what a sentence seems to offer, or put it in doubt. "Stopped", "unlikely", "rarely" and
-    // "used to" are not negations in grammar, and count here.
-    [GeneratedRegex(@"\b(?:not|never|no|cannot|unable|without|neither|nor|nothing|none|nobody|stopped|ceased|discontinued|paused|suspended|unlikely|rarely|seldom|hardly|unfortunately|sadly|regrettably|used\s+to|formerly)\b(?!\s+(?:only|just|merely)\b)|n't\b(?!\s+(?:only|just|merely)\b)|\bn/a(?![\w/])|" + Cross, Options, TimeoutMs)]
+    // Words that take back what a sentence seems to offer, or put it in doubt. "Stopped", "unlikely", "rarely",
+    // "used to" and "we wish we could" are not negations in grammar, and count here.
+    [GeneratedRegex(@"\b(?:not|never|no|cannot|unable|without|neither|nor|nothing|none|nobody|stopped|ceased|discontinued|paused|suspended|unlikely|rarely|seldom|hardly|unfortunately|sadly|regrettably|used\s+to|formerly|wish\s+(?:we|i|that|it)|if\s+only)\b(?!\s+(?:only|just|merely)\b)|n't\b(?!\s+(?:only|just|merely)\b)|\bn/a(?![\w/])|" + Cross, Options, TimeoutMs)]
     private static partial Regex Negation();
 }

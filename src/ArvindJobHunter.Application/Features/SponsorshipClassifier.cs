@@ -31,8 +31,11 @@ public static partial class SponsorshipClassifier
     private const int MaxHeadingWords = 25;
     private const int MaxShortHeadingWords = 6;
     private const int MaxItemWords = 8;
-    private const int MaxLabelWords = 14;
+
     private const int MaxValueLength = 60;
+    // A posting speaks of the matter in a few sentences. A text that does so in hundreds was not written as one, and
+    // is not read to its end.
+    private const int MaxSentencesRead = 300;
 
     private enum Reading { Mention, Possible, Offer, Refusal }
 
@@ -47,13 +50,27 @@ public static partial class SponsorshipClassifier
     /// One piece of the text to read: a sentence, a list item or a line. <c>Heading</c> is the line that introduces
     /// the list it stands in, and <c>Next</c> what follows it when that is a bare value ("No").
     /// </summary>
-    private sealed record Segment(string Text, bool IsTitle = false, Heading? Heading = null, string? Next = null, bool CutBefore = false, bool CutAfter = false)
+    private sealed record Segment(string Text, bool IsTitle = false, Heading? Heading = null, string? Next = null, bool CutBefore = false, bool CutAfter = false, int CoreStart = 0, int CoreEnd = int.MaxValue)
     {
         public bool Cut => CutBefore || CutAfter;
 
-        /// <summary>Whether words at this place can be used: not when they stand close to where a long run was cut.</summary>
-        public bool Trusts(int index, int length) =>
-            (!CutBefore || index >= CutMargin) && (!CutAfter || index + length <= Text.Length - CutMargin);
+        /// <summary>
+        /// The first words a rule finds that this piece is read for. In a part of a long run those are the words
+        /// around the word it was cut out for; what the rule would find elsewhere in the part belongs to another part.
+        /// The rule still sees what stands before them.
+        /// </summary>
+        public Match Find(Regex rule)
+        {
+            if (!Cut) return rule.Match(Text);
+            var found = rule.Match(Text, Math.Min(CoreStart, Text.Length));
+            return found.Success && found.Index <= CoreEnd ? found : Match.Empty;
+        }
+
+        /// <summary>
+        /// The words by which it is judged what the piece is about: in a part of a long run, those around the word it
+        /// was cut out for, and not what the run says a few hundred characters away.
+        /// </summary>
+        public string Scope => Cut ? Text[Math.Min(CoreStart, Text.Length)..(int)Math.Min(Text.Length, (long)CoreEnd + StatementTail)] : Text;
     }
 
     /// <summary>Words that look like an offer: where they stand, and what kind of statement they are.</summary>
@@ -78,31 +95,48 @@ public static partial class SponsorshipClassifier
             // In a job whose work is sponsorship ("HR Advisor", "Immigration Paralegal"), the word in a list names a duty.
             var isTheJob = title is not null && HrTitle().IsMatch(title);
 
+            var sentencesRead = 0;
+            var readToTheEnd = true;
             foreach (var segment in Segments(heading, body, place))
             {
-                if (relocation is null && Relocation().Match(segment.Text) is { Success: true } moved) relocation = Excerpt(segment.Text, moved.Index);
-                var read = Read(segment, company, isTheJob);
-                if (read is null && previous is { Reading: not Reading.Refusal } && !segment.Cut && NotThisRoleNext().Match(segment.Text) is { Success: true } back)
+                Finding? read = null;
+                if (Topical(segment.Text))
+                {
+                    if (++sentencesRead > MaxSentencesRead)
+                    {
+                        readToTheEnd = false;
+                        break;
+                    }
+
+                    if (relocation is null && segment.Find(Relocation()) is { Success: true } moved) relocation = Excerpt(segment.Text, moved.Index);
+                    read = Read(segment, company, isTheJob);
+                }
+
+                // A sentence that says nothing of the matter itself may say something of the one before it. A long run
+                // is such a sentence where it begins.
+                var followsOn = read is null && previous is not null && !segment.CutBefore;
+                if (followsOn && NotThisRoleNext().Match(segment.Text) is { Success: true } back)
                 {
                     // "Sponsorship is available for some roles. Unfortunately, this role does not qualify." The second
                     // sentence takes the first one back for this posting, and the two are shown together.
-                    read = new Finding(Reading.Refusal, $"{previous.Sentence} {segment.Text}", previous.Sentence.Length + 1 + back.Groups["no"].Index, Phrase(back.Groups["no"].Value));
+                    var both = Both(previous!.Sentence, segment);
+                    read = new Finding(Reading.Refusal, both.Text, both.SecondAt + back.Groups["no"].Index, Phrase(back.Groups["no"].Value));
                     previous = null;
                 }
-                else if (read is null && previous is { Reading: Reading.Offer } && !segment.Cut && RefersBack().IsMatch(segment.Text))
+                else if (followsOn && previous!.Reading == Reading.Offer && RefersBack().IsMatch(segment.Text))
                 {
                     // "We offer visa sponsorship. However, this does not apply to contract roles." What was offered is
                     // offered to some, and the two sentences are shown together.
                     if (ReferenceEquals(offer, previous)) offer = null;
-                    read = previous with { Reading = Reading.Possible, Sentence = $"{previous.Sentence} {segment.Text}" };
+                    read = previous with { Reading = Reading.Possible, Sentence = Both(previous.Sentence, segment).Text };
                     previous = null;
                 }
                 else
                 {
-                    previous = segment.IsTitle || segment.Cut ? null : read;
+                    // Of a long run, the part that reaches its end is what the next sentence follows.
+                    previous = segment.CutAfter ? null : read;
                 }
 
-                if (read is not null && !segment.Trusts(read.Index, read.Phrase.Length)) continue;
                 switch (read)
                 {
                     case { Reading: Reading.Refusal } found: refusal ??= found; break;
@@ -116,6 +150,9 @@ public static partial class SponsorshipClassifier
             var status = decisive?.Reading switch
             {
                 Reading.Refusal => SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE,
+                // What was not read may refuse. A refusal that was read stands whatever follows; anything else is
+                // unclear, and the sentence that was read is still shown.
+                _ when !readToTheEnd => SponsorshipStatus.UNKNOWN,
                 Reading.Offer => SponsorshipStatus.EXPLICITLY_AVAILABLE,
                 Reading.Possible => SponsorshipStatus.POSSIBLE_OR_CONSIDERED,
                 Reading.Mention => SponsorshipStatus.UNKNOWN,
@@ -173,11 +210,21 @@ public static partial class SponsorshipClassifier
     }
 
 
-    private static Match? First(string sentence, params Regex[] rules)
+    /// <summary>
+    /// A sentence and the one after it, shown together. Where the first was cut off at a semicolon or a line break,
+    /// a semicolon stands between them, so that the two are not read as one; a long run is shown as far as it was read.
+    /// </summary>
+    private static (string Text, int SecondAt) Both(string first, Segment second)
+    {
+        var lead = first.Length > 0 && char.IsLetterOrDigit(first[^1]) ? $"{first}; " : $"{first} ";
+        return (lead + (second.CutAfter ? $"{second.Text}…" : second.Text), lead.Length);
+    }
+
+    private static Match? First(Segment segment, params Regex[] rules)
     {
         foreach (var rule in rules)
         {
-            var match = rule.Match(sentence);
+            var match = segment.Find(rule);
             if (match.Success) return match;
         }
 

@@ -144,6 +144,58 @@ public sealed class SponsorshipClassifierTests
     [InlineData("The successful candidate will be offered visa sponsorship.")]
     [InlineData("Visa sponsorship is available for this position, and we will support your relocation to Berlin.")]
     [InlineData("No visa sponsorship is required for EU citizens; for everyone else, we sponsor Blue Cards.")]
+    // A second round of wordings that try every way to an offer
+    [InlineData("Perks & Benefits\nVisa sponsorship")]
+    [InlineData("Should you need it, visa sponsorship is available.")]
+    [InlineData("We offer sponsorship of visas.")]
+    [InlineData("No worries, visa sponsorship is available.")]
+    [InlineData("Yes we sponsor visas, no we do not sponsor every visa type.")]
+    [InlineData("Visa sponsorship is available to eligible candidates.")]
+    [InlineData("We have a sponsor licence and regularly sponsor Skilled Worker visas.")]
+    [InlineData("Visa sponsorship can be arranged.")]
+    [InlineData("Visa sponsorship can be provided.")]
+    [InlineData("We are able to offer sponsorship for the Skilled Worker visa.")]
+    [InlineData("Contrary to what you may have read, visa sponsorship is available.")]
+    // Sponsorship "for" something, where no visa is named
+    [InlineData("Sponsorship is available for candidates who join us from abroad.")]
+    [InlineData("Sponsorship for this role is available.")]
+    [InlineData("We offer sponsorship for work visas.")]
+    [InlineData("Sponsorship is available to employees relocating to our Dublin office.")]
+    // Items of a list
+    [InlineData("What we offer:\n- Visa sponsorship for those who need it")]
+    [InlineData("Benefits:\n- Visa sponsorship if needed")]
+    [InlineData("Benefits:\n- Visa sponsorship (where required)")]
+    // Headings: a question that names what is offered, a line that has the reader choose, a sentence before a list
+    [InlineData("What's in it for you?\n- Visa sponsorship\n- Pension")]
+    [InlineData("<h3>What's in it for you?</h3><ul><li>Visa sponsorship</li><li>Pension</li></ul>")]
+    [InlineData("Why join us?\n- Visa sponsorship")]
+    [InlineData("<p>Here is what we offer to everyone who joins our engineering team</p><ul><li>Visa sponsorship</li><li>Pension</li></ul>")]
+    [InlineData("<p>Here is what we offer to everyone who joins our engineering team</p><ul><li><p>Visa sponsorship</p></li><li><p>Pension</p></li></ul>")]
+    [InlineData("Here is what we offer to everyone who joins our engineering team:\nVisa sponsorship\nPension")]
+    [InlineData("We offer a great package.\n- Visa sponsorship\n- Pension")]
+    // A statement beside another
+    [InlineData("We are growing fast and we sponsor visas.")]
+    // The sentence after a statement: what takes it back, what takes some of it back, and what says something else
+    [InlineData("We offer visa sponsorship. This role does not have any direct reports.")]
+    [InlineData("We offer visa sponsorship. This role is not one of those you can do half-asleep.")]
+    [InlineData("We offer visa sponsorship. This role does not include any travel.")]
+    [InlineData("We offer visa sponsorship. This position does not provide any company car.")]
+    [InlineData("We offer visa sponsorship. This role does not have one fixed location.")]
+    [InlineData("We offer visa sponsorship. This role does not qualify for this bonus scheme.")]
+    [InlineData("We offer visa sponsorship and this role does not have any direct reports.")]
+    [InlineData("We offer visa sponsorship. This is not a remote role.")]
+    [InlineData("We offer visa sponsorship. It does not matter where you are from.")]
+    [InlineData("We offer visa sponsorship. That is not all: we also pay for your flight.")]
+    [InlineData("We offer visa sponsorship. This does not mean you have to move at once.")]
+    [InlineData("We offer visa sponsorship. These are not the only benefits.")]
+    [InlineData("Sponsorship may be considered for contractors. For this role, we offer visa sponsorship.")]
+    [InlineData("We offer visa sponsorship. Apply today!")]
+    [InlineData("We offer visa sponsorship. The same conditions apply to relocation.")]
+    [InlineData("We offer visa sponsorship. It applies to all of our roles.")]
+    [InlineData("We offer visa sponsorship. It is available from day one.")]
+    [InlineData("We offer visa sponsorship. This is available to all new joiners.")]
+    // A long list of things
+    [InlineData("We offer relocation, remote work, a company car, private medical insurance, gym membership, stock options and visa sponsorship.")]
     public void AnOffer_IsReadAsExplicitlyAvailable(string description)
     {
         var evidence = Read(description);
@@ -336,6 +388,49 @@ public sealed class SponsorshipClassifierTests
     [InlineData("Must be legally authorized to work in the United States without the need for employer sponsorship, now or at any time in the future.")]
     [InlineData("We do not offer sponsorship for this role, unfortunately.")]
     [InlineData("Candidates must already have the right to work in the UK; unfortunately we can't offer sponsorship.")]
+    // A second round of wordings that try every way to an offer
+    [InlineData("We are not, at this stage, in a position to offer visa sponsorship.")]
+    [InlineData("Sponsorship of visas is not something we do.")]
+    [InlineData("We do not, and cannot, sponsor visas.")]
+    [InlineData("No, we do not sponsor visas.")]
+    [InlineData("Not on offer\nVisa sponsorship")]
+    [InlineData("What you won't get\n- Visa sponsorship")]
+    [InlineData("We offer:\n- Visa sponsorship (unfortunately not for this role)")]
+    [InlineData("Visa sponsorship offered? No")]
+    [InlineData("Sponsorship: none")]
+    [InlineData("Sponsorship - not provided")]
+    [InlineData("Unfortunately, we are unable to consider applicants who require sponsorship.")]
+    [InlineData("We are not currently offering visa sponsorship.")]
+    [InlineData("Visa sponsorship isn't available.")]
+    [InlineData("At this time, we're not sponsoring.")]
+    [InlineData("Sponsorship is, unfortunately, not something we can offer.")]
+    [InlineData("Visa sponsorship is, sadly, unavailable.")]
+    [InlineData("Visa sponsorship, sadly, is not on the table.")]
+    [InlineData("We stopped offering visa sponsorship in 2024.")]
+    [InlineData("We do sponsor visas, just not for this role.")]
+    [InlineData("We sponsor visas - just not for this one.")]
+    [InlineData("We offer visa sponsorship for roles other than this one.")]
+    [InlineData("Visa sponsorship is available for all roles except this one.")]
+    [InlineData("We sponsor visas for every role but this one.")]
+    [InlineData("Contrary to rumours, we do not offer visa sponsorship.")]
+    [InlineData("We almost never sponsor visas.")]
+    [InlineData("We no longer sponsor visas.")]
+    [InlineData("We sponsor zero visas.")]
+    [InlineData("We sponsor no visas.")]
+    [InlineData("We will sponsor neither visas nor relocation.")]
+    [InlineData("Benefits: we don't do visa sponsorship, but we do pay well.")]
+    // A statement beside another
+    [InlineData("You do not get relocation and visa sponsorship for this role is not available.")]
+    // The sentence after a statement: what takes it back, what takes some of it back, and what says something else
+    [InlineData("We offer visa sponsorship. This role cannot offer it, though.")]
+    [InlineData("We offer visa sponsorship for some roles. This role is not one of those roles.")]
+    [InlineData("We offer visa sponsorship for some roles. This role does not come with one.")]
+    [InlineData("We offer visa sponsorship for some roles. Sadly, this role does not have any.")]
+    [InlineData("Visa sponsorship is available for some roles. This is not one of them.")]
+    [InlineData("We offer visa sponsorship. Not for this role, sadly.")]
+    [InlineData("We offer visa sponsorship for some roles. This role is not eligible for it.")]
+    // A long list of things
+    [InlineData("We cannot offer relocation, remote work, a company car, private medical insurance, gym membership, stock options and visa sponsorship.")]
     public void ARefusal_IsReadAsExplicitlyNotAvailable_AndNeverAsAnOffer(string description)
     {
         var evidence = Read(description);
@@ -406,6 +501,37 @@ public sealed class SponsorshipClassifierTests
     // Wordings of refusals and offers that postings in the US and the UK use
     [InlineData("My client is able to provide sponsorship for the right candidate.")]
     [InlineData("Sponsorship available for exceptional candidates")]
+    // A second round of wordings that try every way to an offer
+    [InlineData("We sponsor visas where the role qualifies.")]
+    [InlineData("We sponsor visas in countries where we have an entity.")]
+    [InlineData("We sponsor visas in some cases.")]
+    [InlineData("We sponsor visas. Terms apply.")]
+    [InlineData("We are happy to discuss visa sponsorship.")]
+    [InlineData("We could sponsor visas if the law changed.")]
+    [InlineData("Visa sponsorship is available (subject to status).")]
+    [InlineData("We offer visa sponsorship in exceptional circumstances only.")]
+    [InlineData("We are a sponsor-licensed employer.")]
+    // A statement beside another
+    [InlineData("Visa sponsorship for certain roles is available.")]
+    // The sentence after a statement: what takes it back, what takes some of it back, and what says something else
+    [InlineData("We offer visa sponsorship. This is only available to senior engineers.")]
+    [InlineData("We offer visa sponsorship. This depends on the role.")]
+    [InlineData("We offer visa sponsorship. This is not guaranteed.")]
+    [InlineData("We offer visa sponsorship. This is subject to approval.")]
+    [InlineData("We offer visa sponsorship. This applies to permanent roles only.")]
+    [InlineData("We offer visa sponsorship. However, not all roles qualify.")]
+    [InlineData("We offer visa sponsorship. Conditions apply.")]
+    [InlineData("We offer visa sponsorship. It is not available in every office.")]
+    [InlineData("We offer visa sponsorship. This may vary by location.")]
+    [InlineData("We sponsor visas (terms apply).")]
+    [InlineData("Visa sponsorship is available - conditions apply.")]
+    [InlineData("Visa sponsorship available (T&Cs apply).")]
+    [InlineData("We offer visa sponsorship; restrictions apply.")]
+    [InlineData("We offer visa sponsorship. Eligibility criteria apply.")]
+    [InlineData("We offer visa sponsorship. Some restrictions may apply.")]
+    [InlineData("We offer visa sponsorship. This only applies to full-time roles.")]
+    [InlineData("Visa sponsorship: Yes (conditions apply)")]
+    [InlineData("Please ask about visa sponsorship. Sponsorship may be available for this role.")]
     public void AHedgedOrRestrictedStatement_OrHelpWithAVisa_IsReadAsPossibleOrConsidered(string description)
     {
         Assert.Equal(SponsorshipStatus.POSSIBLE_OR_CONSIDERED, Read(description).Status);
@@ -588,6 +714,83 @@ public sealed class SponsorshipClassifierTests
     [InlineData("We do not hire contractors and sponsor visas.")]
     [InlineData("We may relocate you and sponsor your visa.")]
     [InlineData("We do not discriminate on the basis of race, religion or immigration status.")]
+    // A second round of wordings that try every way to an offer
+    [InlineData("We can't currently, or in the near future, sponsor visas.")]
+    [InlineData("Neither we nor our clients sponsor visas.")]
+    [InlineData("Sorry, no:\n- Visa sponsorship")]
+    [InlineData("Can you sponsor my visa? Unfortunately we can't.")]
+    [InlineData("Will you sponsor my visa? Yes, we will.")]
+    [InlineData("Wondering if we sponsor visas? We do.")]
+    [InlineData("Whether or not visa sponsorship is available depends on the role.")]
+    [InlineData("Our visa sponsorship policy is available on the intranet.")]
+    [InlineData("We offer visa sponsorship workshops for HR teams.")]
+    [InlineData("We provide support with visa sponsorship applications.")]
+    [InlineData("Sponsorship is available for our annual hackathon.")]
+    [InlineData("Sponsorship is available to help you study.")]
+    [InlineData("Candidates who currently hold visa sponsorship from another employer are welcome to apply.")]
+    [InlineData("Our client, a sponsor of the Skilled Worker route, is hiring.")]
+    [InlineData("No sponsorship needed for EU citizens.")]
+    [InlineData("We do not charge for visa sponsorship.")]
+    [InlineData("Don't let visa sponsorship worries stop you from applying.")]
+    [InlineData("We never say no to visa sponsorship.")]
+    [InlineData("There is no limit on visa sponsorship.")]
+    [InlineData("You do not need sponsorship to apply.")]
+    [InlineData("Unfortunately visa sponsorship is available only to nobody.")]
+    [InlineData("We sponsor visas?")]
+    [InlineData("We wish we could offer visa sponsorship.")]
+    [InlineData("We would love to offer visa sponsorship but cannot.")]
+    [InlineData("If only we could sponsor visas.")]
+    [InlineData("We offer visa sponsorship? Not anymore.")]
+    [InlineData("Sponsorship is something we offer.")]
+    [InlineData("Sponsorship is something we used to offer.")]
+    [InlineData("The company that acquires us offers visa sponsorship.")]
+    [InlineData("Our parent company offers visa sponsorship.")]
+    [InlineData("Our competitors offer visa sponsorship; we focus on local talent.")]
+    [InlineData("They say we offer visa sponsorship.")]
+    [InlineData("It is a myth that we sponsor visas.")]
+    [InlineData("We sponsor visas as rarely as possible.")]
+    [InlineData("We hardly ever offer visa sponsorship.")]
+    [InlineData("Visa sponsorship: we'll talk about it at interview.")]
+    [InlineData("Visa sponsorship: ask us")]
+    [InlineData("Visa sponsorship - TBD")]
+    [InlineData("Benefits: none of the following: visa sponsorship, relocation.")]
+    // Sponsorship "for" something, where no visa is named
+    [InlineData("Sponsorship is available for staff training.")]
+    [InlineData("We offer sponsorship for employee development.")]
+    [InlineData("Sponsorship is available for candidate assessment days.")]
+    // A question without its mark
+    [InlineData("Is visa sponsorship possible")]
+    [InlineData("Do you need visa support to work in Germany")]
+    // Conditions and preferences beside "without sponsorship"
+    [InlineData("Ideally you can work in the UK without sponsorship.")]
+    [InlineData("Candidates who can work without sponsorship are preferred.")]
+    // Items of a list
+    [InlineData("What we offer:\n- Visa sponsorship for roles that cannot be filled locally")]
+    [InlineData("What we offer:\n- Visa sponsorship and relocation (TBC)")]
+    [InlineData("Engineering role in Berlin, visa sponsorship")]
+    // Headings: a question that names what is offered, a line that has the reader choose, a sentence before a list
+    [InlineData("Which of these benefits matter to you?\n- Visa sponsorship\n- Relocation")]
+    [InlineData("What benefits are you looking for?\n- Visa sponsorship")]
+    [InlineData("Tell us which benefits you need:\n- Visa sponsorship\n- Relocation")]
+    [InlineData("Preferred benefits:\n- Visa sponsorship")]
+    [InlineData("You will work on our benefits platform.\n- Visa sponsorship\n- Payroll")]
+    [InlineData("What we don't offer:\n- Company car\nOur office is in Berlin and we work in a hybrid way.\n- Visa sponsorship\n- Pension")]
+    // Help with a visa
+    [InlineData("Please ask your recruiter whether visa support is offered.")]
+    [InlineData("We provide visa support, but not for contractors.")]
+    // A label whose value goes on
+    [InlineData("Visa sponsorship: Available, but not for contractors")]
+    // A statement beside another
+    [InlineData("It is not true that we are growing and we sponsor visas.")]
+    [InlineData("We are growing and people say we sponsor visas.")]
+    [InlineData("We do not offer relocation and visa sponsorship is available.")]
+    [InlineData("Great team and visa sponsorship available.")]
+    [InlineData("Roles where relocation and visa sponsorship are available are marked below.")]
+    [InlineData("Roles where relocation assistance and visa sponsorship are available are marked below.")]
+    [InlineData("Visa sponsorship for nobody is available.")]
+    [InlineData("We sponsor visas but not for interns.")]
+    // The sentence after a statement: what takes it back, what takes some of it back, and what says something else
+    [InlineData("Ask us about visa sponsorship. This does not apply to contract roles.")]
     public void AMentionThatSaysNeitherYesNorNo_IsUnknown_AndKeepsTheSentence(string description)
     {
         var evidence = Read(description);
@@ -617,6 +820,12 @@ public sealed class SponsorshipClassifierTests
     [InlineData("You will join a Visa-sponsored accelerator programme for fintech startups.")]
     // Words that look like an offer and are none
     [InlineData("A Visa-sponsored hackathon takes place each year.")]
+    // A second round of wordings that try every way to an offer
+    [InlineData("Join our sponsorship team and work with visa partners.")]
+    // What a sentence is about
+    [InlineData("The Visa settlement sponsor is our partner bank.")]
+    [InlineData("Your sponsor will be the CTO.")]
+    [InlineData("Each new joiner gets a sponsor from the leadership team.")]
     public void APostingThatSaysNothingAboutSponsorship_IsNotMentioned_AndHasNoSentence(string description)
     {
         var evidence = Read(description);
@@ -654,6 +863,15 @@ public sealed class SponsorshipClassifierTests
     [InlineData("Head of Visa Sponsorship", SponsorshipStatus.UNKNOWN)]
     [InlineData("Visa Sponsorship - Compliance Officer", SponsorshipStatus.UNKNOWN)]
     [InlineData("Visa Sponsorship | Data Engineer", SponsorshipStatus.EXPLICITLY_AVAILABLE)]
+    // A second round of wordings that try every way to an offer
+    [InlineData("Senior Engineer (Sponsorship Available)", SponsorshipStatus.EXPLICITLY_AVAILABLE)]
+    [InlineData("Senior Engineer - UK Visa Sponsorship Provided", SponsorshipStatus.EXPLICITLY_AVAILABLE)]
+    [InlineData("Engineer (no sponsorship)", SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE)]
+    [InlineData("Graduate Engineer - Sponsorship Not Available", SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE)]
+    [InlineData("Engineer (Visa Sponsorship Considered)", SponsorshipStatus.POSSIBLE_OR_CONSIDERED)]
+    [InlineData("Visa Sponsorship Engineer", SponsorshipStatus.UNKNOWN)]
+    // Items of a list
+    [InlineData("No longer hiring - Backend Engineer (Visa Sponsorship)", SponsorshipStatus.UNKNOWN)]
     public void TheTitleIsRead_AsALineOfItsOwn(string title, SponsorshipStatus expected)
     {
         var evidence = Read("C# and Azure.", title);
@@ -678,6 +896,10 @@ public sealed class SponsorshipClassifierTests
     [InlineData("Contoso", "Contoso does not sponsor visas.", SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE)]
     // Wordings of refusals and offers that postings in the US and the UK use
     [InlineData("Contoso", "Contoso is an E-Verify employer. Contoso will not sponsor applicants for work visas.", SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE)]
+    // A statement beside another
+    [InlineData("Contoso", "Contoso offers sponsorship for local football clubs.", SponsorshipStatus.UNKNOWN)]
+    [InlineData("Contoso", "Contoso offers sponsorship for this role.", SponsorshipStatus.EXPLICITLY_AVAILABLE)]
+    [InlineData("Corp", "Megacorp offers visa sponsorship.", SponsorshipStatus.UNKNOWN)]
     public void AStatementWithANameAsItsSubject_IsTheEmployersOwn_OnlyWhenTheNameIsTheEmployers(string company, string description, SponsorshipStatus expected)
     {
         Assert.Equal(expected, Read(description, company: company).Status);
@@ -742,6 +964,94 @@ public sealed class SponsorshipClassifierTests
     }
 
     [Fact]
+    public void TwoPartsOfALineThatWereSetApartByASemicolon_AreShownWithOneBetweenThem()
+    {
+        var evidence = Read("We offer visa sponsorship; restrictions apply.");
+
+        Assert.Equal(SponsorshipStatus.POSSIBLE_OR_CONSIDERED, evidence.Status);
+        Assert.Equal("We offer visa sponsorship; restrictions apply.", evidence.Snippet);
+    }
+
+    [Fact]
+    public void WhatTakesAStatementBackOnTheNextLine_IsShownAfterASemicolon_AndTheWordsThatDecidedAreFoundInIt()
+    {
+        var evidence = Read("Visa sponsorship is available\nNot for this role, sadly.");
+
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, evidence.Status);
+        Assert.Equal("Visa sponsorship is available; Not for this role, sadly.", evidence.Snippet);
+        Assert.Equal("Not for this role", evidence.MatchedPhrase);
+    }
+
+    [Fact]
+    public void TheBeginningOfALongRun_IsReadAsTheSentenceAfterTheOneBeforeIt()
+    {
+        // A run longer than a sentence may be is read around the words that could matter, and this one has none.
+        // Where it begins, it still follows the sentence before it.
+        var run = string.Concat(Enumerable.Repeat("platform, ", 150));
+
+        var evidence = Read($"Visa sponsorship is available for this role. Unfortunately, this position does not qualify, {run}");
+        var restricted = Read($"We offer visa sponsorship. However, this does not apply to contract roles, {run}");
+        // The run speaks of something that could matter only far from where it begins.
+        var withALaterWord = Read($"Visa sponsorship is available for this role. Unfortunately, this position does not qualify, {run}relocation is paid, {run}");
+
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, evidence.Status);
+        Assert.StartsWith("Visa sponsorship is available for this role. Unfortunately, this position does not qualify, platform,", evidence.Snippet);
+        Assert.EndsWith("…", evidence.Snippet);
+        Assert.Equal("this position does not qualify", evidence.MatchedPhrase);
+        Assert.Equal(SponsorshipStatus.POSSIBLE_OR_CONSIDERED, restricted.Status);
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, withALaterWord.Status);
+    }
+
+    [Fact]
+    public void ALongRunThatSaysNothingOfTheMatter_StandsBetweenAStatementAndWhatFollowsTheRun()
+    {
+        // "This position does not qualify" refers to what was said right before it. Here that is a run about something
+        // else, as it would be with a short sentence in its place.
+        var run = string.Concat(Enumerable.Repeat("platform, ", 150));
+
+        var afterARun = Read($"Visa sponsorship is available for this role. Our stack: {run}and more. Unfortunately, this position does not qualify.");
+        var afterASentence = Read("Visa sponsorship is available for this role. Our stack is C# and Azure. Unfortunately, this position does not qualify.");
+
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_AVAILABLE, afterARun.Status);
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_AVAILABLE, afterASentence.Status);
+    }
+
+    [Fact]
+    public void AStatementAtTheEndOfALongRun_IsTakenBackByTheSentenceAfterTheRun()
+    {
+        var run = string.Concat(Enumerable.Repeat("platform, ", 150));
+
+        var refused = Read($"{run}visa sponsorship is available for this role. Unfortunately, this position does not qualify.");
+        var restricted = Read($"{run}visa sponsorship is available for this role. However, this does not apply to contract roles.");
+        var kept = Read($"{run}visa sponsorship is available for this role. Our stack is C# and Azure.");
+
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, refused.Status);
+        Assert.Contains("visa sponsorship is available for this role", refused.ConflictingSnippet);
+        Assert.Equal(SponsorshipStatus.POSSIBLE_OR_CONSIDERED, restricted.Status);
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_AVAILABLE, kept.Status);
+    }
+
+    [Fact]
+    public void AStatementInTheMiddleOfALongRun_IsNotWhatTheSentenceAfterTheRunFollows()
+    {
+        // The run goes on for longer than a sentence after the statement, so the next sentence does not stand after it.
+        var run = string.Concat(Enumerable.Repeat("platform, ", 150));
+
+        var evidence = Read($"{run}visa sponsorship is available for this role, {run}and more. Unfortunately, this position does not qualify.");
+
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_AVAILABLE, evidence.Status);
+    }
+
+    [Fact]
+    public void TheTitle_IsFollowedByTheFirstSentenceOfTheDescription()
+    {
+        var evidence = Read("Unfortunately, this position does not qualify. C# and Azure.", "Backend Engineer (Visa Sponsorship)");
+
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, evidence.Status);
+        Assert.Equal("Backend Engineer (Visa Sponsorship) Unfortunately, this position does not qualify.", evidence.Snippet);
+    }
+
+    [Fact]
     public void AnItemUnderAHeadingThatSaysWhatIsNotOffered_IsARefusal_AndTheSentenceShowsBoth()
     {
         var evidence = Read("What we offer:\n- 30 days of holiday\n- A pension\nWhat we don't offer:\n- Visa sponsorship\n- A company car");
@@ -800,6 +1110,8 @@ public sealed class SponsorshipClassifierTests
     // After words that nothing is known of, they are shown and not claimed: "... ask the team whether visa sponsorship
     // is available" would read the same.
     [InlineData(" ", "Visa sponsorship is available for this role", SponsorshipStatus.UNKNOWN)]
+    // "And" joins the words to whatever stands before it, and what stands before it here is a run that nothing is known of.
+    [InlineData(" and ", "we sponsor visas for this role", SponsorshipStatus.UNKNOWN)]
     public void AStatementAtTheEndOfALongRunWithoutFullStops_IsStillRead(string separator, string statement, SponsorshipStatus expected)
     {
         // Sources that strip the tags of a list leave one run of words. Step 2.1 cut such a run after 1,000 characters
@@ -816,14 +1128,14 @@ public sealed class SponsorshipClassifierTests
     [Fact]
     public void AStatementAnywhereInALongRunWithoutFullStops_IsReadWhole_WhereverTheRunIsCut()
     {
-        // A run that is longer than a sentence may be is read in parts that overlap. A part that begins or ends in the
-        // middle of a statement must not be read for it: "... we do not offer | visa sponsorship for this role ..." is
-        // not an offer, and the half of a refusal is not shown beside the refusal as a sentence that offers.
+        // A run that is longer than a sentence may be is read in parts, one around each word that could matter. A
+        // statement is read the same wherever in the run it stands: "... we do not offer | visa sponsorship for this
+        // role ..." is not an offer, and the half of a refusal is not shown beside the refusal as a sentence that offers.
         const string refusal = "please note that we do not offer visa sponsorship for this role";
         const string offer = "visa sponsorship is available for this role";
         const string word = "platform, ";
         var tail = string.Concat(Enumerable.Repeat(word, 220));
-        for (var words = 45; words <= 160; words++)
+        for (var words = 0; words <= 160; words++)
         {
             var lead = string.Concat(Enumerable.Repeat(word, words));
             var refused = Read($"{lead}{refusal}, {tail}");
@@ -838,8 +1150,8 @@ public sealed class SponsorshipClassifierTests
     [Fact]
     public void ARefusalWhoseNegationStandsFarFromItsVerb_IsNeverReadAsAnOffer_WhereverTheRunIsCut()
     {
-        // Second review, issue 6: the margin protected the words that were matched, and not the clause they stand in.
-        // A part that began after "we do not ..." kept "... offer visa sponsorship for this role" as an offer.
+        // Second review, issue 6: a part of the run that began after "we do not ..." kept "... offer visa sponsorship
+        // for this role" as an offer. A part is now read with what stands around the word it was cut out for.
         const string statement = "we do not at this moment in time or at any point in the foreseeable future have the means to offer visa sponsorship for this role";
         Assert.Equal(SponsorshipStatus.UNKNOWN, Read(statement).Status);
         var tail = string.Concat(Enumerable.Repeat("platform ", 150));
@@ -850,6 +1162,111 @@ public sealed class SponsorshipClassifierTests
 
             Assert.True(evidence.Status == SponsorshipStatus.UNKNOWN, $"With {before * 2} characters before it, the statement was read as {evidence.Status}: {evidence.Snippet}");
         }
+    }
+
+    [Fact]
+    public void WhatTakesAnOfferBack_IsNotLost_WhereverALongRunBegins()
+    {
+        // The words that restrict the offer stand further from it than a part of the run used to keep beyond its
+        // edge: a part that ended between the two kept the offer, and an offer counts for more than "possible".
+        const string statement = "we offer visa sponsorship for engineers who join our platform team in Berlin or Munich, but only after probation";
+        Assert.Equal(SponsorshipStatus.POSSIBLE_OR_CONSIDERED, Read(statement).Status);
+        var tail = string.Concat(Enumerable.Repeat("platform, ", 150));
+
+        for (var before = 0; before <= 300; before++)
+        {
+            var evidence = Read($"{string.Concat(Enumerable.Repeat("x, ", before))}{statement}, {tail}");
+
+            Assert.True(evidence.Status == SponsorshipStatus.POSSIBLE_OR_CONSIDERED, $"With {before * 3} characters before it, the statement was read as {evidence.Status}: {evidence.Snippet}");
+        }
+    }
+
+    [Fact]
+    public void ARefusalWhoseLastWordsStandFarFromTheFirst_IsNotLost_WhereverALongRunBegins()
+    {
+        // "Not for this role" stands further from "sponsorship" than the part of the run that is read as the
+        // statement itself reaches. The refusal was found and then set aside for where its last words stood.
+        const string statement = "sponsorship is available for engineers who join our platform team in Berlin or Munich or in one of our other European development centres, but not for this role";
+        Assert.InRange(statement.IndexOf("not for this role", StringComparison.Ordinal), 125, 195);
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, Read(statement).Status);
+        var tail = string.Concat(Enumerable.Repeat("platform, ", 150));
+
+        for (var before = 0; before <= 300; before++)
+        {
+            var evidence = Read($"{string.Concat(Enumerable.Repeat("x, ", before))}{statement}, {tail}");
+
+            Assert.True(evidence.Status == SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, $"With {before * 3} characters before it, the statement was read as {evidence.Status}: {evidence.Snippet}");
+            Assert.Equal("not for this role", evidence.MatchedPhrase);
+        }
+    }
+
+    [Fact]
+    public void AWordThatAsksBeforeAStatement_Counts_WhereverALongRunBegins()
+    {
+        // The word that asks stands further from the statement than the part of the run that is read as the statement
+        // itself reaches, and within what is looked at around it.
+        const string statement = "please ask your recruiter whether, for the role you are applying to and for the country that you would be working in once you have joined our growing platform engineering organisation here in Berlin or in Munich, visa sponsorship is available";
+        Assert.InRange(statement.IndexOf("visa", StringComparison.Ordinal) - statement.IndexOf("whether", StringComparison.Ordinal), 165, 195);
+        Assert.Equal(SponsorshipStatus.UNKNOWN, Read(statement).Status);
+        var tail = string.Concat(Enumerable.Repeat("platform, ", 150));
+
+        for (var before = 0; before <= 300; before++)
+        {
+            var evidence = Read($"{string.Concat(Enumerable.Repeat("x, ", before))}{statement}, {tail}");
+
+            Assert.True(evidence.Status == SponsorshipStatus.UNKNOWN, $"With {before * 3} characters before it, the statement was read as {evidence.Status}: {evidence.Snippet}");
+        }
+    }
+
+    [Fact]
+    public void AnOfferInALongRun_IsNotClaimed_WhenThePartItStandsInEndsBeforeAllThatCouldTakeItBack()
+    {
+        // The words of this statement are so long that it ends further from "visa" than a statement usually does, and
+        // the part of the run that is read for it ends before everything within reach of it has been seen. What takes
+        // the statement back stands just there.
+        const string statement = "visa sponsorship for exceptionally-talented-and-experienced international-software-engineering-professionals joining-our-growing-platform-engineering-organisation across-all-of-our-european-development-centres starting-in-the-coming-financial-year is available";
+        const string takenBack = "(not-for-interns-or-contractors-or-agency-staff-or-anyone-on-a-fixed-term-contract)";
+        var around = string.Concat(Enumerable.Repeat("platform, ", 120));
+
+        for (var gap = 150; gap <= 196; gap++)
+        {
+            var whole = $"{statement} {new string('x', gap - 2)} {takenBack}";
+            var alone = Read(whole);
+            var inARun = Read($"{around}{whole}, {around}");
+
+            Assert.True(alone.Status == SponsorshipStatus.UNKNOWN, $"With {gap} characters between them, the statement alone was read as {alone.Status}.");
+            Assert.True(inARun.Status == SponsorshipStatus.UNKNOWN, $"With {gap} characters between them, the statement in a long run was read as {inARun.Status}: {inARun.Snippet}");
+        }
+    }
+
+    [Fact]
+    public void TwoStatementsInOneLongRun_AreEachReadForThemselves()
+    {
+        // A part of a long run is read for the words it was cut out for. The refusal stands in the part that was cut
+        // out for the offer as well; read there first, it would be set aside as not belonging to that part, and the
+        // offer after it would never be read.
+        var far = string.Concat(Enumerable.Repeat("platform, ", 70));
+        var near = string.Concat(Enumerable.Repeat("platform, ", 25));
+
+        var evidence = Read($"{far}we cannot sponsor visas for interns, {near}we offer visa sponsorship for engineers, {far}");
+
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, evidence.Status);
+        Assert.Contains("we cannot sponsor visas for interns", evidence.Snippet);
+        Assert.Contains("we offer visa sponsorship for engineers", evidence.ConflictingSnippet);
+    }
+
+    [Fact]
+    public void WhatALongRunSaysElsewhere_DoesNotDecideWhatAStatementIsAbout()
+    {
+        // "We sponsor the local meetup" is not about a visa. Three hundred characters on, "sponsorship is not
+        // available for this role" is, and is not passed over because of it.
+        var far = string.Concat(Enumerable.Repeat("platform, ", 70));
+        var near = string.Concat(Enumerable.Repeat("platform, ", 30));
+
+        var evidence = Read($"{far}we sponsor the local meetup, {near}sponsorship is not available for this role, {far}");
+
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, evidence.Status);
+        Assert.Contains("sponsorship is not available for this role", evidence.Snippet);
     }
 
     [Theory]
@@ -876,6 +1293,34 @@ public sealed class SponsorshipClassifierTests
 
         Assert.Equal(SponsorshipStatus.UNKNOWN, evidence.Status);
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(5), $"Reading took {watch.Elapsed.TotalSeconds:0.0} s.");
+    }
+
+    [Fact]
+    public void ATextThatSpeaksOfTheMatterInHundredsOfSentences_IsNotReadToItsEnd_AndWhatWasNotReadIsNotTakenForSilence()
+    {
+        // A page of links ("Visa sponsorship jobs in ...") is no posting. A refusal that was read stands; an offer
+        // does not, because what was not read may refuse.
+        var links = string.Join('\n', Enumerable.Range(0, 1_000).Select(number => $"Visa questions for office {number} are answered by HR."));
+
+        var refused = Read($"We do not provide visa sponsorship.\n{links}");
+        var offered = Read($"Visa sponsorship is available.\n{links}\nWe do not provide visa sponsorship for this role.");
+        var nothingElse = Read($"C# and Azure.\n{links}");
+
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, refused.Status);
+        Assert.Equal(SponsorshipStatus.UNKNOWN, offered.Status);
+        Assert.Equal("Visa sponsorship is available.", offered.Snippet);
+        Assert.Equal(SponsorshipStatus.UNKNOWN, nothingElse.Status);
+    }
+
+    [Fact]
+    public void ALongPostingThatSpeaksOfTheMatterOnce_IsReadToItsEnd()
+    {
+        // Only sentences that speak of the matter count towards what is read of it.
+        var text = string.Join('\n', Enumerable.Range(0, 1_000).Select(number => $"Line {number} is about C# and Azure."));
+
+        var evidence = Read($"{text}\nVisa sponsorship is available.");
+
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_AVAILABLE, evidence.Status);
     }
 
     [Theory]
@@ -909,6 +1354,42 @@ public sealed class SponsorshipClassifierTests
         Assert.Equal(Now, evidence.CheckedAt);
         Assert.Equal(SponsorshipClassifier.Version, evidence.ClassifierVersion);
         Assert.Null(evidence.Correction);
+        // An address is kept without the blanks around it, and blanks alone are no address.
+        Assert.Equal("https://careers.example.com/jobs/1", SponsorshipClassifier.Classify("Engineer", "C# and Azure.", "Berlin", "Fake", "  https://careers.example.com/jobs/1 ", Now).SourceUrl);
+        Assert.Null(SponsorshipClassifier.Classify("Engineer", "Visa sponsorship is available.", "Berlin", "Fake", "  ", Now).SourceUrl);
+    }
+
+    [Fact]
+    public void TheLocationIsRead_AsALineOfItsOwn()
+    {
+        var evidence = SponsorshipClassifier.Classify("Backend Engineer", "C# and Azure.", "London, UK (no visa sponsorship)", "Fake", null, Now);
+
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, evidence.Status);
+        Assert.Equal("London, UK (no visa sponsorship)", evidence.Snippet);
+    }
+
+    [Fact]
+    public void TheWordsThatDecided_AreKeptToALength()
+    {
+        var evidence = Read("We cannot offer relocation, remote work, a company car, private medical insurance, gym membership, stock options and visa sponsorship.");
+
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, evidence.Status);
+        Assert.StartsWith("cannot offer relocation, remote work", evidence.MatchedPhrase);
+        Assert.Equal(100, evidence.MatchedPhrase!.Length);
+    }
+
+    [Fact]
+    public void OfTwoSentencesShownTogether_ThePartAroundTheWordsThatDecidedIsShown()
+    {
+        var first = $"Visa sponsorship is available for {string.Join(", ", Enumerable.Repeat("platform engineers", 13))} and others.";
+        Assert.InRange(first.Length, 280, 320);
+
+        var evidence = Read($"{first} Unfortunately, this position does not qualify.");
+
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, evidence.Status);
+        Assert.True(evidence.Snippet!.Length <= SponsorshipEvidence.MaxSnippetLength);
+        Assert.StartsWith("…", evidence.Snippet);
+        Assert.EndsWith("Unfortunately, this position does not qualify.", evidence.Snippet);
     }
 
     [Fact]

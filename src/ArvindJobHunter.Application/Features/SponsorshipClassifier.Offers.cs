@@ -9,12 +9,14 @@ public static partial class SponsorshipClassifier
     /// The best reading of the words in a sentence that have the shape of an offer: an offer when any of them stands
     /// unqualified, otherwise possible when one is restricted, otherwise unclear. Null when nothing has such a shape.
     /// </summary>
-    private static (Reading Reading, Shape Shape)? Offered(string body, bool fromStart, string? company)
+    private static (Reading Reading, Shape Shape)? Offered(Segment segment, string body, bool fromStart, string? company)
     {
         (Reading Reading, Shape Shape)? best = null;
         foreach (var shape in Shapes(body, company))
         {
-            var reading = Judge(body, fromStart, shape);
+            // In a part of a long run, only what lies around the word the part was cut out for is read here.
+            if (segment.Cut && !(shape.Index >= segment.CoreStart && shape.Index <= segment.CoreEnd)) continue;
+            var reading = Judge(body, fromStart, !segment.CutAfter, shape);
             if (reading == Reading.Offer) return (reading, shape);
             if (best is null || reading == Reading.Possible && best.Value.Reading == Reading.Mention) best = (reading, shape);
         }
@@ -39,23 +41,27 @@ public static partial class SponsorshipClassifier
         {
             for (var at = body.IndexOf(name, StringComparison.OrdinalIgnoreCase); at >= 0; at = body.IndexOf(name, at + name.Length, StringComparison.OrdinalIgnoreCase))
             {
-                if (at > 0 && char.IsLetterOrDigit(body[at - 1])) continue;
+                // A name inside a longer word ("Megacorp" for "Corp") has the rest of that word before it, and no
+                // statement begins there.
                 var rest = OfferByName().Match(body, at + name.Length);
-                if (rest.Success) yield return new Shape(at, name.Length + rest.Length, true, true, false);
+                if (rest.Success && !ForSomethingElse(body, rest)) yield return new Shape(at, name.Length + rest.Length, true, true, false);
             }
         }
     }
 
     /// <summary>
-    /// "We offer sponsorship for your ACCA", "sponsorship is available for professional qualifications": where no visa
-    /// is named, sponsorship "for" something that is neither the role nor the people hired is of another kind.
+    /// "We offer sponsorship for your ACCA", "sponsorship is available for our annual hackathon": where no visa is
+    /// named, sponsorship "for" something is the kind that is read here only when that is the role, the people hired
+    /// or a visa. Anything else it is given for makes it another kind.
     /// </summary>
     private static bool ForSomethingElse(string body, Match match)
     {
         var words = match.Groups["np"];
         if (!words.Success || VisaContext().IsMatch(words.Value)) return false;
-        return OtherPurpose().IsMatch(body[(words.Index + words.Length)..]) || OtherPurpose().IsMatch(body[(match.Index + match.Length)..]);
+        return Elsewhere(body[(words.Index + words.Length)..]) || Elsewhere(body[(match.Index + match.Length)..]);
     }
+
+    private static bool Elsewhere(string rest) => Purpose().IsMatch(rest) && !PeopleOrRole().IsMatch(rest);
 
     /// <summary>The employer's name as a posting may write it: in full, and without its last words ("Contoso" for "Contoso Ltd").</summary>
     private static IEnumerable<string> EmployerNames(string? company)
@@ -76,7 +82,7 @@ public static partial class SponsorshipClassifier
     /// before them, or when what follows negates them or takes them back. A condition or a restriction makes them
     /// possible.
     /// </summary>
-    private static Reading Judge(string body, bool fromStart, Shape shape)
+    private static Reading Judge(string body, bool fromStart, bool toEnd, Shape shape)
     {
         var words = body.Substring(shape.Index, shape.Length);
         if (Negation().IsMatch(words) || Doubt().IsMatch(words)) return Reading.Mention;
@@ -87,17 +93,22 @@ public static partial class SponsorshipClassifier
         var lead = body[start..shape.Index];
         if (!AllowedLead().IsMatch(lead) && !(shape.OwnSubject ? AfterAnotherClause(lead) : AfterAnotherItem(lead, shape.OwnVerb))) return Reading.Mention;
 
-        var before = body[..shape.Index];
+        // A word that asks or doubts counts within reach of the statement, and so does what follows it.
+        var reachedFrom = Math.Max(0, shape.Index - Reach);
+        var before = body[reachedFrom..shape.Index];
         var conditional = false;
         if (Doubt().IsMatch(before))
         {
-            // "If you join us from abroad, we sponsor your visa" says when. "Ask us whether we sponsor visas" says nothing.
-            var condition = ConditionFirst().Match(before);
-            if (!condition.Success || Doubt().IsMatch(before[condition.Length..])) return Reading.Mention;
+            // "If the business case is approved, we sponsor your visa" says when, where the sentence begins with it.
+            // "Ask us whether we sponsor visas" says nothing.
+            if (!(reachedFrom == 0 && fromStart && ConditionFirst().IsMatch(before))) return Reading.Mention;
             conditional = true;
         }
 
-        var rest = body[(shape.Index + shape.Length)..];
+        // What follows may take the statement back. Where a long run was cut before all of that could be seen, the
+        // statement is not claimed: an offer is read only with everything that could qualify it in view.
+        if (!toEnd && shape.Index + shape.Length + Reach > body.Length) return Reading.Mention;
+        var rest = After(body, shape.Index + shape.Length);
         // "Visa sponsorship available: TBC". The words are a label, and its value is not one that says yes.
         if (NegatedAfter(rest) || ValueFollows().IsMatch(rest)) return Reading.Mention;
         return conditional || shape.Soft || Restricted().IsMatch(words) || RestrictedAfter(rest) || ConditionAfter().IsMatch(rest) ? Reading.Possible : Reading.Offer;
@@ -137,9 +148,19 @@ public static partial class SponsorshipClassifier
         var join = ItemJoin().Match(lead);
         if (!join.Success) return false;
         var before = join.Groups["before"].Value;
-        if (Benefit().IsMatch(before) && !GoverningTail().IsMatch(before)) return true;
-        return ownVerb && !Doubt().IsMatch(before) && !Reporting().IsMatch(before) && !GoverningTail().IsMatch(before) && !OpenWord().IsMatch(LastWord(before));
+        // "Roles where relocation and ...", "information about relocation and ...": what stands before "and" is not a
+        // thing that is offered beside the sponsorship, but the beginning of a statement about both.
+        if (Subordinate().IsMatch(before) || GoverningTail().IsMatch(before)) return false;
+        // Without a verb of their own ("... and visa sponsorship available"), the words are an offer only beside a benefit.
+        return ownVerb || Benefit().IsMatch(before);
     }
+
+    /// <summary>What follows the words that end at <paramref name="end"/>, as far as a rule looks.</summary>
+    private static string After(string s, int end) => s[end..Math.Min(s.Length, end + Reach)];
+
+    /// <summary>The words that were found, with what stands within reach before and after them.</summary>
+    private static string Near(string s, Match match) =>
+        s[Math.Max(0, match.Index - Reach)..Math.Min(s.Length, match.Index + match.Length + Reach)];
 
     /// <summary>Whether a negation stands between the start of the clause and the words at <paramref name="index"/>.</summary>
     private static bool NegatedBefore(string sentence, int index) => Negation().IsMatch(sentence[ClauseStart(sentence, index)..index]);
@@ -194,10 +215,7 @@ public static partial class SponsorshipClassifier
         {
             switch (s[i])
             {
-                case ';' or ':' or '(' or ')' or '!' or '?' or '|' or '–' or '—' or '•':
-                    return i;
-                // "60,000" is a number.
-                case ',' when !(i > 0 && i + 1 < s.Length && char.IsDigit(s[i - 1]) && char.IsDigit(s[i + 1])):
+                case ',' or ';' or ':' or '(' or ')' or '!' or '?' or '|' or '–' or '—' or '•':
                     return i;
                 case '-' when i > 0 && i + 1 < s.Length && s[i - 1] == ' ' && s[i + 1] == ' ':
                     return i;

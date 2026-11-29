@@ -10,18 +10,28 @@ public static partial class SponsorshipClassifier
     private const int MaxRawLength = 400_000;
     private const int MaxTextLength = 200_000;
     private const int MaxSentenceLength = 1_000;
-    // A run longer than a sentence may be is read in parts that overlap, so that a statement cut at the end of one
-    // part is whole in the next. Words near a cut may be half a statement ("... we do not offer" | "sponsorship for
-    // this role ..."), so what is found within CutMargin characters of a cut is not used: with this overlap, a
-    // statement of up to 160 characters stands whole, and further than that from both cuts, in one of the parts.
-    private const int WindowOverlap = 400;
-    private const int WindowEdge = 60;
-    private const int CutMargin = 60;
+    // How far a rule looks from the words it found: for a word that asks or doubts before them, and for what takes
+    // them back after them. The same in a sentence and in a part of a long run, so that both are read alike.
+    private const int Reach = 200;
+    // A run longer than a sentence may be is not cut at fixed places. Each word that could matter is read with what
+    // stands around it: the same stretch before and after, wherever the run begins. What is found in such a part
+    // counts when it lies around that word, where a statement has its Reach on both sides: a statement may begin up
+    // to CoreBefore characters before the word, and its last word stand up to StatementTail characters after the
+    // word of its own that could matter. A part begins and ends between words, which may take WindowEdge from it.
+    private const int CoreBefore = 160;
+    private const int CoreAfter = 120;
+    private const int StatementTail = 100;
+    private const int WindowEdge = 40;
+    private const int WindowBefore = CoreBefore + Reach + WindowEdge;
+    private const int WindowAfter = CoreAfter + StatementTail + Reach + WindowEdge;
     // No rule needs more than a fraction of this. It is a bound for a text that no rule was written for.
     private const int TimeoutMs = 2_000;
 
-    /// <summary>A part of a long run, and whether the run goes on before and after it.</summary>
-    private readonly record struct Part(string Text, bool CutBefore, bool CutAfter);
+    /// <summary>
+    /// A part of a long run: whether the run goes on before and after it, and where in it the word stands that it was
+    /// cut out for.
+    /// </summary>
+    private readonly record struct Part(string Text, bool CutBefore = false, bool CutAfter = false, int CoreStart = 0, int CoreEnd = int.MaxValue);
 
     /// <summary>A line of the text: whether it began with a list mark, holds list marks inside, and is short and without a full stop.</summary>
     private sealed record Line(string Text, bool Bullet, bool Inline, bool Short);
@@ -37,7 +47,7 @@ public static partial class SponsorshipClassifier
     private static IEnumerable<Segment> Segments(string title, string description, string location)
     {
         foreach (var heading in title.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-            foreach (var part in Windows(heading)) yield return new Segment(part.Text, IsTitle: true, CutBefore: part.CutBefore, CutAfter: part.CutAfter);
+            foreach (var part in Windows(heading)) yield return new Segment(part.Text, IsTitle: true, CutBefore: part.CutBefore, CutAfter: part.CutAfter, CoreStart: part.CoreStart, CoreEnd: part.CoreEnd);
 
         var units = Units(Lines(description));
         for (var i = 0; i < units.Count; i++)
@@ -47,11 +57,11 @@ public static partial class SponsorshipClassifier
             // Only a line that speaks of the matter is read at all, so only for such a line is the next one looked at.
             var next = i + 1 < units.Count && Topical(units[i].Text) && IsValue(units[i + 1].Text) && !(i + 2 < units.Count && IsValue(units[i + 2].Text)) ? units[i + 1].Text : null;
             foreach (var window in Windows(units[i].Text))
-                yield return new Segment(window.Text, Heading: units[i].Heading, Next: next, CutBefore: window.CutBefore, CutAfter: window.CutAfter);
+                yield return new Segment(window.Text, Heading: units[i].Heading, Next: next, CutBefore: window.CutBefore, CutAfter: window.CutAfter, CoreStart: window.CoreStart, CoreEnd: window.CoreEnd);
         }
 
         foreach (var place in location.Split('\n', StringSplitOptions.RemoveEmptyEntries))
-            foreach (var part in Windows(place)) yield return new Segment(part.Text, CutBefore: part.CutBefore, CutAfter: part.CutAfter);
+            foreach (var part in Windows(place)) yield return new Segment(part.Text, CutBefore: part.CutBefore, CutAfter: part.CutAfter, CoreStart: part.CoreStart, CoreEnd: part.CoreEnd);
     }
 
     private static bool IsValue(string text) =>
@@ -101,7 +111,9 @@ public static partial class SponsorshipClassifier
     /// <summary>
     /// Whether a line introduces what follows it: it ends in a colon, it says by its form that something is to follow
     /// ("What we don't offer", "We cannot offer the following."), it stands without a full stop right before a list,
-    /// or it is a short line of its own that names what is offered ("Benefits").
+    /// or it is a short line of its own that names what is offered ("Benefits", "What's in it for you?"). A sentence
+    /// introduces the list right after it when it says that something follows, or when what it states is that things
+    /// are offered ("We offer a great package."); a sentence that merely has such a word in it does not.
     /// </summary>
     private static bool Introduces(Line line, string last, Line next)
     {
@@ -110,7 +122,9 @@ public static partial class SponsorshipClassifier
         if (last.EndsWith(':')) return true;
         var kind = KindOf(last);
         if (kind == HeadingKind.Refusing) return true;
-        if (last[^1] is '.' or '!' or '?') return next.Bullet && Follows().IsMatch(last);
+        // Of the questions, only the few that name what is offered are that kind of heading.
+        if (last[^1] == '?') return kind == HeadingKind.Offering && !line.Bullet;
+        if (last[^1] is '.' or '!') return next.Bullet && (Follows().IsMatch(last) || kind == HeadingKind.Offering && OfferingStatement().IsMatch(last));
         if (line.Bullet) return false;
         return next.Bullet || kind == HeadingKind.Offering && line.Short && words <= MaxShortHeadingWords;
     }
@@ -138,27 +152,45 @@ public static partial class SponsorshipClassifier
     }
 
     /// <summary>
-    /// The text as it is when it is short enough; otherwise parts of it that overlap, each cut at a blank where one is
-    /// near. The parts start at fixed steps, so their number is bounded by the length of the text.
+    /// The text as it is when it is short enough. Of a longer run, the parts around the words that could matter: one
+    /// part for each such word, unless it stands close behind the one before it and is read with that one. A run
+    /// full of them gives at most one part for every CoreAfter characters. The beginning of the run is given in any
+    /// case, because the run follows the sentence before it there.
     /// </summary>
     private static IEnumerable<Part> Windows(string text)
     {
         if (text.Length <= MaxSentenceLength)
         {
-            if (text.Length > 0) yield return new Part(text, false, false);
+            if (text.Length > 0) yield return new Part(text);
             yield break;
         }
 
-        for (var start = 0; start < text.Length; start += MaxSentenceLength - WindowOverlap)
+        var readUpTo = -1;
+        var at = NextTopicWord(text, 0);
+        if (at < 0 || at > WindowBefore)
         {
-            var end = Math.Min(text.Length, start + MaxSentenceLength);
-            var from = start;
-            if (start > 0 && text.IndexOf(' ', start, Math.Min(WindowEdge, end - start)) is >= 0 and var first) from = first + 1;
-            var to = end;
-            if (end < text.Length && text.LastIndexOf(' ', end - 1, Math.Min(WindowEdge, end - from)) is var last && last > from) to = last;
-            if (to > from) yield return new Part(text[from..to], start > 0, end < text.Length);
-            if (end >= text.Length) yield break;
+            var end = text.LastIndexOf(' ', Reach - 1, WindowEdge) is >= 0 and var blank ? blank : Reach;
+            yield return new Part(text[..end], CutAfter: true, CoreEnd: end);
         }
+
+        for (; at >= 0; at = NextTopicWord(text, at + 1))
+        {
+            if (at <= readUpTo) continue;
+            var from = Math.Max(0, at - WindowBefore);
+            var to = Math.Min(text.Length, at + WindowAfter);
+            // A part begins and ends between words where a blank is near.
+            if (from > 0 && text.IndexOf(' ', from, WindowEdge) is >= 0 and var first) from = first + 1;
+            if (to < text.Length && text.LastIndexOf(' ', to - 1, WindowEdge) is >= 0 and var last) to = last;
+            yield return new Part(text[from..to], from > 0, to < text.Length, Math.Max(0, at - CoreBefore - from), at + CoreAfter - from);
+            readUpTo = at + CoreAfter;
+        }
+    }
+
+    private static int NextTopicWord(string text, int start)
+    {
+        if (start >= text.Length) return -1;
+        var found = text.AsSpan(start).IndexOfAny(TopicWords);
+        return found < 0 ? -1 : start + found;
     }
 
     /// <summary>
