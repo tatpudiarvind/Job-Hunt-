@@ -172,6 +172,10 @@ describe('JobDetailComponent', () => {
       expect(text('sponsorship-caveat')).toContain('can be wrong');
       expect(card().querySelector('[data-testid="sponsorship-conflict"]')).toBeNull();
       expect(card().querySelector('[data-testid="clear-sponsorship"]')).toBeNull();
+      // The icon repeats the label for the eye only, and is not the mark of something verified.
+      const icon = card().querySelector('[data-testid="sponsorship-status"] .material-symbols-rounded')!;
+      expect(icon.getAttribute('aria-hidden')).toBe('true');
+      expect(icon.textContent).toBe('check');
     });
 
     it('shows no sentence for a posting that says nothing, and does not present silence as an offer', async () => {

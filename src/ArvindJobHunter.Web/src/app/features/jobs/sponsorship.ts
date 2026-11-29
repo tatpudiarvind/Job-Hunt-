@@ -1,10 +1,14 @@
 import { Job, SponsorshipMode, SponsorshipStatus } from '../../core/models';
 
-/** How a sponsorship status is shown: a short label for a badge, and a sentence that says what it means. */
+/**
+ * How a sponsorship status is shown: a short label for a badge, and a sentence that says what it means.
+ * The icon only repeats the label for the eye, so it is hidden from assistive technology where it is shown. None of
+ * the icons is a seal: a status is read from the posting by fixed rules, and nobody has verified it.
+ */
 export interface SponsorshipDisplay { label: string; chip: 'success' | 'primary' | 'warn' | 'danger' | ''; icon: string; meaning: string; }
 
 const DISPLAY: Record<SponsorshipStatus, SponsorshipDisplay> = {
-  EXPLICITLY_AVAILABLE: { label: 'Sponsorship available', chip: 'success', icon: 'verified', meaning: 'The posting says that visa sponsorship is available.' },
+  EXPLICITLY_AVAILABLE: { label: 'Sponsorship available', chip: 'success', icon: 'check', meaning: 'The posting says that visa sponsorship is available.' },
   POSSIBLE_OR_CONSIDERED: { label: 'Sponsorship possible', chip: 'primary', icon: 'help', meaning: 'The posting says that sponsorship is possible or considered, or offers help with a visa.' },
   EXPLICITLY_NOT_AVAILABLE: { label: 'No sponsorship', chip: 'danger', icon: 'block', meaning: 'The posting says that visa sponsorship is not available.' },
   NOT_MENTIONED: { label: 'Sponsorship not mentioned', chip: '', icon: 'remove', meaning: 'The posting says nothing about visas or sponsorship.' },

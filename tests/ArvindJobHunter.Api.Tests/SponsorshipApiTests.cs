@@ -114,6 +114,145 @@ public sealed class SponsorshipApiTests
         Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task AStatusThatIsEmpty_IsRefused_AndDoesNotTakeBackWhatTheUserChose(string status)
+    {
+        using var factory = new SponsorshipApiFactory();
+        var client = await SignedInClientAsync(factory);
+        var id = await CreateJobAsync(client, "Backend Engineer", "Silent GmbH", "C# and Azure.");
+        (await client.PutAsJsonAsync($"/api/jobs/{id}/sponsorship", new { status = "POSSIBLE_OR_CONSIDERED" })).EnsureSuccessStatusCode();
+
+        // Only a request without a status goes back to the posting. A page that sends an empty one has a mistake in it.
+        var response = await client.PutAsJsonAsync($"/api/jobs/{id}/sponsorship", new { status });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Contains("Unknown status", (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").GetProperty("status")[0].GetString());
+        var kept = (await client.GetFromJsonAsync<JsonElement>($"/api/jobs/{id}")).GetProperty("sponsorship");
+        Assert.Equal("POSSIBLE_OR_CONSIDERED", kept.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Object, kept.GetProperty("correction").ValueKind);
+        Assert.DoesNotContain(await ListAsync(client, "/api/audit-logs"), e => e.GetProperty("action").GetString() == "SPONSORSHIP_CORRECTION_REMOVED");
+    }
+
+    [Fact]
+    public async Task ANoteWithoutAStatus_IsRefused_BecauseItWouldBeDropped()
+    {
+        using var factory = new SponsorshipApiFactory();
+        var client = await SignedInClientAsync(factory);
+        var id = await CreateJobAsync(client, "Backend Engineer", "Silent GmbH", "C# and Azure.");
+        (await client.PutAsJsonAsync($"/api/jobs/{id}/sponsorship", new { status = "POSSIBLE_OR_CONSIDERED", note = "From their careers page." })).EnsureSuccessStatusCode();
+
+        var response = await client.PutAsJsonAsync($"/api/jobs/{id}/sponsorship", new { note = "The recruiter confirmed it." });
+        // A note of blanks is no note.
+        var blank = await client.PutAsJsonAsync($"/api/jobs/{id}/sponsorship", new { status = "POSSIBLE_OR_CONSIDERED", note = "   " });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("A note belongs to a status of your own. Send a status with it, or leave the note out.",
+            (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").GetProperty("note")[0].GetString());
+        Assert.Equal(HttpStatusCode.OK, blank.StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await blank.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("sponsorship").GetProperty("correction").GetProperty("note").ValueKind);
+    }
+
+    [Fact]
+    public async Task GoingBackToThePosting_WhenNothingWasChosen_ChangesNothing_AndIsNotRecorded()
+    {
+        using var factory = new SponsorshipApiFactory();
+        var client = await SignedInClientAsync(factory);
+        var id = await CreateJobAsync(client, "Backend Engineer", "Offers GmbH", "C# and Azure. Visa sponsorship is available.");
+        var before = await client.GetFromJsonAsync<JsonElement>($"/api/jobs/{id}");
+
+        var response = await client.PutAsJsonAsync($"/api/jobs/{id}/sponsorship", new { });
+
+        response.EnsureSuccessStatusCode();
+        var after = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("EXPLICITLY_AVAILABLE", after.GetProperty("sponsorship").GetProperty("status").GetString());
+        // Not saved again: the time of the last change is the time it was created.
+        Assert.Equal(before.GetProperty("updatedAt").GetString(), after.GetProperty("updatedAt").GetString());
+        Assert.Equal(before.GetProperty("sponsorship").GetProperty("checkedAt").GetString(), after.GetProperty("sponsorship").GetProperty("checkedAt").GetString());
+        Assert.DoesNotContain(await ListAsync(client, "/api/audit-logs"), e => e.GetProperty("action").GetString()!.StartsWith("SPONSORSHIP_"));
+    }
+
+    [Fact]
+    public async Task WhatTheUserSavesWhileAJobIsBeingAnalysed_IsKept_BesideTheAnalysis()
+    {
+        var model = new InterruptedModel();
+        using var factory = new SponsorshipApiFactory(model);
+        var client = await SignedInClientAsync(factory);
+        var id = await CreateJobAsync(client, "Backend Engineer", "Silent GmbH", "C# and Azure. Hybrid working.", "Somewhere pleasant");
+        // The model is still answering when the user sets a status of their own, records a contact and sets the country.
+        model.Meanwhile = async () =>
+        {
+            (await client.PutAsJsonAsync($"/api/jobs/{id}/sponsorship", new { status = "EXPLICITLY_AVAILABLE", note = "The recruiter confirmed it by email." })).EnsureSuccessStatusCode();
+            (await client.PutAsJsonAsync($"/api/jobs/{id}/recruiter-contact", new { status = "USER_PROVIDED", name = "Sam Reed", email = "sam.reed@example.com", source = "The company's careers page" })).EnsureSuccessStatusCode();
+            (await client.PutAsJsonAsync($"/api/jobs/{id}/country", new { countryCode = "NL" })).EnsureSuccessStatusCode();
+        };
+
+        var analysed = await client.PostAsync($"/api/jobs/{id}/analyze", null);
+
+        Assert.True(analysed.IsSuccessStatusCode, await analysed.Content.ReadAsStringAsync());
+        Assert.True(model.Interrupted);
+        // The analysis began with the job as it was before. Written back as it was read, it would undo all three.
+        var returned = (await analysed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("job");
+        var stored = await client.GetFromJsonAsync<JsonElement>($"/api/jobs/{id}");
+        foreach (var job in new[] { returned, stored })
+        {
+            Assert.Equal("EXPLICITLY_AVAILABLE", job.GetProperty("sponsorship").GetProperty("status").GetString());
+            Assert.Equal("The recruiter confirmed it by email.", job.GetProperty("sponsorship").GetProperty("correction").GetProperty("note").GetString());
+            Assert.Equal("sam.reed@example.com", job.GetProperty("recruiter").GetProperty("email").GetString());
+            Assert.Equal("NL", job.GetProperty("countryCode").GetString());
+            Assert.Equal(["C#"], job.GetProperty("analysis").GetProperty("requiredSkills").EnumerateArray().Select(skill => skill.GetString()));
+            Assert.Equal(JsonValueKind.Object, job.GetProperty("match").ValueKind);
+        }
+    }
+
+    [Fact]
+    public async Task AJobDismissedWhileItIsBeingAnalysed_StaysDismissed_AndAJobAnalysedOnPurposeIsNot()
+    {
+        var model = new InterruptedModel();
+        using var factory = new SponsorshipApiFactory(model);
+        var client = await SignedInClientAsync(factory);
+        var id = await CreateJobAsync(client, "Backend Engineer", "Silent GmbH", "C# and Azure. Hybrid working.");
+        model.Meanwhile = async () => (await client.PostAsync($"/api/jobs/{id}/dismiss", null)).EnsureSuccessStatusCode();
+
+        var analysed = await client.PostAsync($"/api/jobs/{id}/analyze", null);
+
+        Assert.True(analysed.IsSuccessStatusCode, await analysed.Content.ReadAsStringAsync());
+        var stored = await client.GetFromJsonAsync<JsonElement>($"/api/jobs/{id}");
+        Assert.Equal("DISMISSED", stored.GetProperty("status").GetString());
+        // What was found out about it is kept all the same.
+        Assert.Equal(JsonValueKind.Object, stored.GetProperty("analysis").ValueKind);
+
+        // Analysing a dismissed job is the user's way of taking it up again, as before.
+        (await client.PostAsync($"/api/jobs/{id}/analyze", null)).EnsureSuccessStatusCode();
+        Assert.NotEqual("DISMISSED", (await client.GetFromJsonAsync<JsonElement>($"/api/jobs/{id}")).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task AJobDeletedWhileItIsBeingAnalysed_IsNotBroughtBack()
+    {
+        var model = new InterruptedModel();
+        using var factory = new SponsorshipApiFactory(model);
+        var client = await SignedInClientAsync(factory);
+        var id = await CreateJobAsync(client, "Backend Engineer", "Silent GmbH", "C# and Azure. Hybrid working.");
+        model.Meanwhile = async () => (await client.DeleteAsync($"/api/jobs/{id}")).EnsureSuccessStatusCode();
+
+        var analysed = await client.PostAsync($"/api/jobs/{id}/analyze", null);
+
+        Assert.Equal(HttpStatusCode.NotFound, analysed.StatusCode);
+        var problem = await analysed.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Job not found", problem.GetProperty("title").GetString());
+        Assert.Equal("The job was deleted while it was being analysed, so the result was not saved.", problem.GetProperty("detail").GetString());
+        Assert.Empty(await ListAsync(client, "/api/jobs?all=true"));
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/jobs/{id}")).StatusCode);
+        Assert.DoesNotContain(await ListAsync(client, "/api/applications"), application => application.GetProperty("jobId").GetGuid() == id);
+        // The run is on record as one that failed, with the reason.
+        var run = Assert.Single(await ListAsync(client, "/api/agent-runs"));
+        Assert.Equal(problem.GetProperty("runId").GetGuid(), run.GetProperty("id").GetGuid());
+        Assert.Equal("FAILED", run.GetProperty("status").GetString());
+        Assert.Contains("deleted while it was being analysed", run.GetProperty("error").GetString());
+    }
+
     [Fact]
     public async Task Discovery_FollowsTheSponsorshipSetting_AndSaysWhatItLeftOut()
     {
@@ -250,9 +389,12 @@ public sealed class SponsorshipApiTests
     private sealed class SponsorshipApiFactory : WebApplicationFactory<Program>
     {
         private readonly string dataDirectory = Path.Combine(Path.GetTempPath(), $"ajh-sponsorship-api-tests-{Guid.NewGuid():N}");
+        private readonly ILlmProviderResolver? model;
 
-        public SponsorshipApiFactory()
+        /// <param name="model">Stands in for a configured language model; the offline Demo provider is used otherwise.</param>
+        public SponsorshipApiFactory(ILlmProviderResolver? model = null)
         {
+            this.model = model;
             Environment.SetEnvironmentVariable("Storage__DataDirectory", dataDirectory);
             Environment.SetEnvironmentVariable("Runtime__Mode", "DEMO");
             Environment.SetEnvironmentVariable("Runtime__LlmProvider", "Demo");
@@ -272,6 +414,9 @@ public sealed class SponsorshipApiTests
                     Posting("silent", "Silent GmbH", "Hybrid working."),
                     Posting("refusal", "Refuses GmbH", "We do not provide visa sponsorship.")
                 ]));
+                if (model is null) return;
+                services.RemoveAll<ILlmProviderResolver>();
+                services.AddSingleton(model);
             });
         }
 
@@ -286,6 +431,37 @@ public sealed class SponsorshipApiTests
             Environment.SetEnvironmentVariable("Runtime__LlmProvider", null);
             if (Directory.Exists(dataDirectory)) { try { Directory.Delete(dataDirectory, true); } catch { } }
         }
+    }
+
+    /// <summary>
+    /// A configured language model that takes its time: while it is answering the first request, something else
+    /// happens to the job, as it does when the user works on in another tab.
+    /// </summary>
+    private sealed class InterruptedModel : ILlmProvider, ILlmProviderResolver
+    {
+        public Func<Task>? Meanwhile { get; set; }
+        public bool Interrupted { get; private set; }
+        public string Name => "OpenAI";
+        public bool IsConfigured => true;
+
+        public async Task<LlmResponse> CompleteAsync(LlmRequest request, CancellationToken cancellationToken)
+        {
+            if (Meanwhile is { } happens)
+            {
+                Meanwhile = null;
+                await happens();
+                Interrupted = true;
+            }
+
+            return new LlmResponse(request.JsonSchemaName switch
+            {
+                "JobAnalysis" => """{"requiredSkills":["C#"],"niceToHaveSkills":[],"seniorityLevel":"Senior","summary":"s","responsibilities":[]}""",
+                "JobMatch" => """{"score":40,"matchedSkills":[],"missingSkills":["C#"],"reason":"r"}""",
+                _ => "{}"
+            }, "OpenAI", "test-model");
+        }
+
+        public Task<ILlmProvider> ResolveAsync(CancellationToken cancellationToken) => Task.FromResult<ILlmProvider>(this);
     }
 
     private sealed class FakeSource(IReadOnlyList<DiscoveredJobPosting> jobs) : IJobDiscoverySource

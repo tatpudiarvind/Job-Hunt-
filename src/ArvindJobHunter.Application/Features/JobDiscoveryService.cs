@@ -183,7 +183,9 @@ public sealed class JobDiscoveryService(
 
             if (NeedsRefresh(duplicate, posting))
             {
-                var refreshed = duplicate with
+                // The posting's text replaces the stored text of the job as it is stored now; whatever else was saved
+                // on the job since the list was read stays.
+                var refreshed = await jobs.UpdateAsync(duplicate.Id, stored => stored with
                 {
                     Title = posting.Title,
                     Company = posting.Company,
@@ -192,10 +194,11 @@ public sealed class JobDiscoveryService(
                     Url = posting.Url,
                     Description = posting.Description,
                     // The changed text is read again. A status the user chose stays.
-                    Sponsorship = SponsorshipClassifier.Reread(duplicate.Sponsorship, posting.Title, posting.Description, posting.Location, posting.Source, posting.Url, now),
+                    Sponsorship = SponsorshipClassifier.Reread(stored.Sponsorship, posting.Title, posting.Description, posting.Location, posting.Source, posting.Url, now),
                     UpdatedAt = now
-                };
-                await jobs.SaveAsync(refreshed, cancellationToken);
+                }, cancellationToken);
+                // Deleted while the sources were being read: it is not brought back.
+                if (refreshed is null) continue;
                 persisted.Add(refreshed);
                 updated++;
             }

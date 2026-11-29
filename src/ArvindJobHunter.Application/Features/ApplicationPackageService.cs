@@ -1,4 +1,4 @@
-﻿using System.Security.Cryptography;
+using System.Security.Cryptography;
 using System.Text;
 using ArvindJobHunter.Application.Abstractions;
 using ArvindJobHunter.Domain;
@@ -37,11 +37,16 @@ public sealed class ApplicationPackageService(
         var job = await jobs.GetAsync(application.JobId, cancellationToken);
         if (job is null) return null;
         // A job saved before sponsorship was read by the current rules is read now, and the reading is kept.
-        var sponsorship = SponsorshipClassifier.For(job, (clock ?? TimeProvider.System).GetUtcNow());
-        if (!ReferenceEquals(sponsorship, job.Sponsorship))
+        var now = (clock ?? TimeProvider.System).GetUtcNow();
+        var read = SponsorshipClassifier.For(job, now);
+        if (!ReferenceEquals(read, job.Sponsorship))
         {
-            job = job with { Sponsorship = sponsorship };
-            await jobs.UpsertAsync(job, cancellationToken);
+            // Kept on the job as it is stored now, so that a status the user set a moment ago is not overwritten.
+            job = await jobs.UpdateAsync(job.Id, stored =>
+            {
+                var current = SponsorshipClassifier.For(stored, now);
+                return ReferenceEquals(current, stored.Sponsorship) ? stored : stored with { Sponsorship = current };
+            }, cancellationToken) ?? job with { Sponsorship = read };
         }
 
         var resume = application.ResumeVersionId is { } resumeId ? await resumes.GetAsync(resumeId, cancellationToken) : null;

@@ -243,6 +243,52 @@ public sealed class JobDiscoveryServiceTests
         Assert.Equal("Confirmed by the recruiter.", kept.Correction.Note);
     }
 
+    [Fact]
+    public async Task DiscoverAsync_WhenAPostingChanged_KeepsWhatWasSavedOnTheJob_AfterTheListOfJobsWasRead()
+    {
+        var userId = Guid.NewGuid();
+        var postings = new List<DiscoveredJobPosting> { Silent };
+        var discovery = await DiscoveryAsync(new JobSearchPreferences { PreferredCountries = ["Germany"], PreferredRoles = ["Backend Engineer"] }, postings);
+        var job = Assert.Single((await discovery.Service.DiscoverAsync(userId, 20, CancellationToken.None)).Jobs);
+        postings[0] = Silent with { Description = "C#, .NET and Azure. Hybrid working, two days a week in the office." };
+        // The run has read the stored jobs. Before it refreshes this one, the user sets a status of their own and records a contact.
+        discovery.Jobs.AfterNextList = async () =>
+        {
+            await discovery.JobService.SetSponsorshipAsync(job.Id, SponsorshipStatus.EXPLICITLY_AVAILABLE, "Confirmed by the recruiter.", userId, CancellationToken.None);
+            await discovery.JobService.SetRecruiterContactAsync(job.Id, RecruiterContactStatus.USER_PROVIDED, "Sam Reed", "sam.reed@example.com", "The company's careers page", userId, CancellationToken.None);
+        };
+
+        var second = await discovery.Service.DiscoverAsync(userId, 20, CancellationToken.None);
+
+        Assert.Equal(1, second.Updated);
+        var stored = Assert.Single(await discovery.Jobs.ListAsync(CancellationToken.None));
+        Assert.Equal("C#, .NET and Azure. Hybrid working, two days a week in the office.", stored.Description);
+        // Written back as the run read it, the job would have lost both.
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_AVAILABLE, stored.Sponsorship!.Status);
+        Assert.Equal("Confirmed by the recruiter.", stored.Sponsorship.Correction!.Note);
+        Assert.Equal(SponsorshipStatus.NOT_MENTIONED, stored.Sponsorship.Correction.ReadFromPosting);
+        Assert.Equal("sam.reed@example.com", stored.Recruiter!.Email);
+        Assert.Equal(stored.Sponsorship.Status, Assert.Single(second.Jobs).Sponsorship!.Status);
+    }
+
+    [Fact]
+    public async Task DiscoverAsync_DoesNotBringBackAJobThatWasDeleted_AfterTheListOfJobsWasRead()
+    {
+        var userId = Guid.NewGuid();
+        var postings = new List<DiscoveredJobPosting> { Silent, Offer };
+        var discovery = await DiscoveryAsync(new JobSearchPreferences { PreferredCountries = ["Germany"], PreferredRoles = ["Backend Engineer"] }, postings);
+        var first = await discovery.Service.DiscoverAsync(userId, 20, CancellationToken.None);
+        var silent = Assert.Single(first.Jobs, j => j.Company == "Silent GmbH");
+        postings[0] = Silent with { Description = "C#, .NET and Azure. Hybrid working, two days a week in the office." };
+        discovery.Jobs.AfterNextList = async () => Assert.True(await discovery.JobService.DeleteAsync(silent.Id, userId, CancellationToken.None));
+
+        var second = await discovery.Service.DiscoverAsync(userId, 20, CancellationToken.None);
+
+        Assert.Equal(0, second.Updated);
+        Assert.Equal(["Offers GmbH"], Companies(second));
+        Assert.Equal("Offers GmbH", Assert.Single(await discovery.Jobs.ListAsync(CancellationToken.None)).Company);
+    }
+
     // ---- Phase 2, step 2.2: the search follows the user's preferences, and says when it ran on starting values.
 
     private static DiscoveredJobPosting Posting(string company, string location, string description = "C#, .NET and Azure. Hybrid working.", string title = "Backend Engineer") =>
@@ -472,7 +518,21 @@ public sealed class JobDiscoveryServiceTests
     private sealed class InMemoryRepository<T>(Func<T, Guid> id) : IRepository<T> where T : class
     {
         private readonly List<T> items = [];
-        public Task<IReadOnlyList<T>> ListAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<T>>(items.ToList());
+
+        /// <summary>Runs once, after the next list was handed out: what another request does to the store meanwhile.</summary>
+        public Func<Task>? AfterNextList { get; set; }
+
+        public async Task<IReadOnlyList<T>> ListAsync(CancellationToken cancellationToken)
+        {
+            IReadOnlyList<T> snapshot = items.ToList();
+            if (AfterNextList is { } happens)
+            {
+                AfterNextList = null;
+                await happens();
+            }
+
+            return snapshot;
+        }
         public Task<T?> GetAsync(Guid key, CancellationToken cancellationToken) => Task.FromResult(items.FirstOrDefault(i => id(i) == key));
         public Task UpsertAsync(T item, CancellationToken cancellationToken)
         {

@@ -181,7 +181,7 @@ type SponsorshipFilter = 'SETTING' | 'ALL' | SponsorshipStatus;
 				<div class="head">
 				  <a class="title ellipsis" [routerLink]="['/jobs', j.id]" [title]="j.title">{{ j.title }}</a>
 				  <app-status-chip [status]="j.status" />
-				  <span [class]="'chip ' + sponsorship(j).chip" data-testid="sponsorship-badge" [pTooltip]="sponsorshipTip(j)" tooltipPosition="bottom"><span class="material-symbols-rounded">{{ sponsorship(j).icon }}</span>{{ sponsorship(j).label }}@if (j.sponsorship?.correction) { <span> · set by you</span> }</span>
+				  <span [class]="'chip ' + sponsorship(j).chip" data-testid="sponsorship-badge" [pTooltip]="sponsorshipTip(j)" tooltipPosition="bottom"><span class="material-symbols-rounded" aria-hidden="true">{{ sponsorship(j).icon }}</span>{{ sponsorship(j).label }}@if (j.sponsorship?.correction) { <span> · set by you</span> }</span>
 				</div>
 				<div class="meta">
 				  <span><span class="material-symbols-rounded">apartment</span>{{ j.company }}</span>
@@ -315,9 +315,13 @@ export class JobsComponent {
   constructor() { void this.load(); }
 
   async load(): Promise<void> {
-    try { this.jobs.set(await this.api.jobs()); } catch (e) { this.error.set(describeError(e)); } finally { this.loaded.set(true); }
-    // The list is filtered by the saved sponsorship setting. When it cannot be read, the setting of a new install applies.
-    try { this.sponsorshipMode.set((await this.api.jobSearchPreferences()).sponsorshipMode ?? 'RELAXED'); } catch { this.sponsorshipMode.set('RELAXED'); }
+    // The list is filtered by the saved sponsorship setting, so the two are read together and shown together. Shown
+    // as soon as the jobs arrive, the list would first be filtered by a setting that may not be the user's.
+    const [jobs, preferences] = await Promise.allSettled([this.api.jobs(), this.api.jobSearchPreferences()]);
+    // When the setting cannot be read, the setting of a new install applies.
+    this.sponsorshipMode.set(preferences.status === 'fulfilled' ? preferences.value.sponsorshipMode ?? 'RELAXED' : 'RELAXED');
+    if (jobs.status === 'fulfilled') this.jobs.set(jobs.value); else this.error.set(describeError(jobs.reason));
+    this.loaded.set(true);
     try { this.demand.set(await this.api.skillDemand()); } catch { this.demand.set(null); }
   }
 

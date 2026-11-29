@@ -25,6 +25,13 @@ describe('sponsorship', () => {
     expect(sponsorshipDisplay('EXPLICITLY_NOT_AVAILABLE').chip).toBe('danger');
   });
 
+  it('gives no status the icon of something that was verified, because a status is read by rules', () => {
+    const icons = SPONSORSHIP_STATUSES.map(status => sponsorshipDisplay(status).icon);
+
+    expect(icons.filter(icon => /verif|seal|shield|security|approv/.test(icon))).toEqual([]);
+    expect(new Set(icons).size).toBe(SPONSORSHIP_STATUSES.length);
+  });
+
   it('shows a job without evidence, or with a status it does not know, as unclear and never as an offer', () => {
     const withoutEvidence: Pick<Job, 'sponsorship'> = { sponsorship: null };
 

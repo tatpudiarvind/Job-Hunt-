@@ -77,7 +77,7 @@ const FACT_REFERENCE = 'CandidateFact:';
         <section class="card" data-testid="sponsorship-card">
           <div class="row actions">
             <div class="card-title"><span class="material-symbols-rounded">badge</span>Visa sponsorship</div>
-            <span [class]="'chip ' + sponsorship(j).chip" data-testid="sponsorship-status"><span class="material-symbols-rounded">{{ sponsorship(j).icon }}</span>{{ sponsorship(j).label }}</span>
+            <span [class]="'chip ' + sponsorship(j).chip" data-testid="sponsorship-status"><span class="material-symbols-rounded" aria-hidden="true">{{ sponsorship(j).icon }}</span>{{ sponsorship(j).label }}</span>
           </div>
           @if (j.sponsorship; as s) {
             @if (s.correction; as c) {

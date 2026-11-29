@@ -132,7 +132,8 @@ public static class JobEndpoints
         group.MapPut("/{id:guid}/sponsorship", async Task<IResult> (Guid id, SetSponsorshipRequest request, ClaimsPrincipal user, JobService service, CancellationToken ct) =>
         {
             SponsorshipStatus? status = null;
-            if (!string.IsNullOrWhiteSpace(request.Status))
+            // Only a request without a status goes back to what the posting says. An empty one is a mistake, not a wish.
+            if (request.Status is not null)
             {
                 // A name only: a number would also parse, and the two names of earlier versions cannot be chosen.
                 var name = request.Status.Trim();
@@ -144,6 +145,9 @@ public static class JobEndpoints
 
             if (request.Note is { Length: > SponsorshipEvidence.MaxNoteLength })
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["note"] = [$"A note has at most {SponsorshipEvidence.MaxNoteLength} characters."] });
+            // A note says how the user knows their status. Without a status there is nothing for it to belong to, and it would be dropped.
+            if (status is null && !string.IsNullOrWhiteSpace(request.Note))
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["note"] = ["A note belongs to a status of your own. Send a status with it, or leave the note out."] });
 
             return await service.SetSponsorshipAsync(id, status, request.Note, user.UserId(), ct) is { } job ? Results.Ok(job) : Results.NotFound();
         });
@@ -162,8 +166,12 @@ public static class JobEndpoints
 
     /// <summary>The LLM or a tool failed (bad API key, timeout, unusable output). The failed run is recorded under Activity.</summary>
     private static IResult AgentFailed(AgentRunFailedException ex) =>
-        Results.Problem(ex.Message, statusCode: StatusCodes.Status502BadGateway, title: "Agent run failed",
-            extensions: new Dictionary<string, object?> { ["runId"] = ex.RunId });
+        // Not a failure of the model or of a tool: the job went away under the run.
+        ex.InnerException is JobDeletedDuringRunException
+            ? Results.Problem(ex.Message, statusCode: StatusCodes.Status404NotFound, title: "Job not found",
+                extensions: new Dictionary<string, object?> { ["runId"] = ex.RunId })
+            : Results.Problem(ex.Message, statusCode: StatusCodes.Status502BadGateway, title: "Agent run failed",
+                extensions: new Dictionary<string, object?> { ["runId"] = ex.RunId });
 
     public sealed record RecruiterEmailRequest(string? Recipient);
     public sealed record RecruiterContactRequest(string Status, string? Name, string? Email, string? Source);

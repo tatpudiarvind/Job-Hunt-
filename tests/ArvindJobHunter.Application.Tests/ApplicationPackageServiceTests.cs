@@ -187,6 +187,41 @@ public sealed class ApplicationPackageServiceTests
         Assert.Same(storedAfterFirst, second!.Job.Sponsorship);
     }
 
+    [Fact]
+    public async Task Review_KeepsAStatusTheUserSet_BetweenReadingTheJobAndKeepingWhatItRead()
+    {
+        var seeded = await SeedAsync();
+        var now = DateTimeOffset.UtcNow;
+        // The review has the job in hand, saved before sponsorship was read. Before it keeps what it reads, the user records a refusal.
+        jobs.AfterNextGet = () => jobs.UpsertAsync(seeded.Job with
+        {
+            Sponsorship = SponsorshipClassifier.For(seeded.Job, now).CorrectedTo(SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, userId, "Told by the recruiter.", now)
+        }, CancellationToken.None);
+
+        var review = await Service().ReviewAsync(seeded.Application.Id, CancellationToken.None);
+
+        // Written back as the review read it, the job would say "not mentioned" and the user's status would be gone.
+        var stored = (await jobs.GetAsync(seeded.Job.Id, CancellationToken.None))!.Sponsorship!;
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, stored.Status);
+        Assert.Equal("Told by the recruiter.", stored.Correction!.Note);
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, review!.Job.Sponsorship!.Status);
+        Assert.Contains(review.Issues, i => i == "You recorded that visa sponsorship is not available for this job.");
+    }
+
+    [Fact]
+    public async Task Review_OfAJobThatWasDeletedMeanwhile_DoesNotBringItBack_AndStillReadsWhatItSays()
+    {
+        var seeded = await SeedAsync();
+        await jobs.UpsertAsync(seeded.Job with { Description = "C# role. We do not provide visa sponsorship." }, CancellationToken.None);
+        jobs.AfterNextGet = () => jobs.DeleteAsync(seeded.Job.Id, CancellationToken.None);
+
+        var review = await Service().ReviewAsync(seeded.Application.Id, CancellationToken.None);
+
+        Assert.Empty(await jobs.ListAsync(CancellationToken.None));
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, review!.Job.Sponsorship!.Status);
+        Assert.Contains(review.Issues, i => i == "The posting states that visa sponsorship is not available.");
+    }
+
     private sealed class StubJobSearchPreferencesProvider(JobSearchPreferences current) : IJobSearchPreferencesProvider
     {
         public Task<JobSearchPreferences> GetAsync(CancellationToken cancellationToken) => Task.FromResult(current);
@@ -196,8 +231,22 @@ public sealed class ApplicationPackageServiceTests
     private sealed class InMemoryRepository<T>(Func<T, Guid> id) : IRepository<T> where T : class
     {
         private readonly List<T> items = [];
+
+        /// <summary>Runs once, after the next item was handed out: what another request does to the store meanwhile.</summary>
+        public Func<Task>? AfterNextGet { get; set; }
+
         public Task<IReadOnlyList<T>> ListAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<T>>(items.ToList());
-        public Task<T?> GetAsync(Guid key, CancellationToken cancellationToken) => Task.FromResult(items.FirstOrDefault(i => id(i) == key));
+        public async Task<T?> GetAsync(Guid key, CancellationToken cancellationToken)
+        {
+            var found = items.FirstOrDefault(i => id(i) == key);
+            if (AfterNextGet is { } happens)
+            {
+                AfterNextGet = null;
+                await happens();
+            }
+
+            return found;
+        }
         public Task UpsertAsync(T item, CancellationToken cancellationToken)
         {
             items.RemoveAll(i => id(i) == id(item));

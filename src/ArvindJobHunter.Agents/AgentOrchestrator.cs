@@ -20,6 +20,13 @@ public sealed class AgentRunFailedException(Guid runId, string message, Exceptio
     public Guid RunId { get; } = runId;
 }
 
+/// <summary>
+/// The job was deleted while a run was working on it. What the run found is not saved: saving it would bring the
+/// deleted job back.
+/// </summary>
+public sealed class JobDeletedDuringRunException() : InvalidOperationException(
+    "The job was deleted while it was being analysed, so the result was not saved.");
+
 /// <summary>Nothing about the candidate is verified, so nothing may be written about them. No run is started and no model is called.</summary>
 public sealed class NoVerifiedFactsException() : InvalidOperationException(
     "No fact about you is verified yet, and an email is written only from verified facts. Verify the ones you want to use on the Profile page, then try again.");
@@ -249,6 +256,7 @@ public sealed class AgentOrchestrator(
 
     private async Task<Job> AnalyzeAndMatchCoreAsync(Job job, AgentSession session, Guid userId, CancellationToken cancellationToken)
     {
+        var statusAtStart = job.Status;
         var analysis = await InvokeAsync<AnalyzeJobInput, JobAnalysis>(session, "AnalyzeJobTool", new AnalyzeJobInput(job), cancellationToken);
         if (!analysis.Succeeded || analysis.Value is null) throw new InvalidOperationException($"Job analysis failed: {analysis.Error ?? "no output"}");
         job = job.WithAnalysis(analysis.Value);
@@ -259,8 +267,15 @@ public sealed class AgentOrchestrator(
         var scored = match.Value;
         if (searchPreferences is not null)
             scored = CountryProfiles.BoostForPreferredCountry(scored, job.ResolveCountryCode(), (await searchPreferences.GetAsync(cancellationToken)).PreferredCountries);
-        job = job.WithMatch(scored, session.Settings.QualificationThreshold);
-        await jobs.SaveAsync(job, cancellationToken);
+        // The model took its time. The analysis and the match are written onto the job as it is stored now, so that
+        // what was saved meanwhile (a sponsorship status the user set, a recruiter contact, a country) is kept, and a
+        // job that was deleted meanwhile is not brought back. A job the user dismissed meanwhile stays dismissed.
+        var threshold = session.Settings.QualificationThreshold;
+        job = await jobs.UpdateAsync(job.Id, stored =>
+        {
+            var analysed = stored.WithAnalysis(analysis.Value).WithMatch(scored, threshold);
+            return stored.Status == JobStatus.DISMISSED && statusAtStart != JobStatus.DISMISSED ? analysed with { Status = JobStatus.DISMISSED } : analysed;
+        }, cancellationToken) ?? throw new JobDeletedDuringRunException();
         logger.LogInformation("Job {JobId} scored {Score}/100 against threshold {Threshold} → {Status} (matched: {Matched}; missing: {Missing})",
             job.Id, scored.Score, session.Settings.QualificationThreshold, job.Status,
             string.Join(", ", scored.MatchedSkills), scored.MissingSkills.Count == 0 ? "none" : string.Join(", ", scored.MissingSkills));

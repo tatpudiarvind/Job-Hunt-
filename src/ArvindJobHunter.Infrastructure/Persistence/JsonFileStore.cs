@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using ArvindJobHunter.Application.Abstractions;
 using Microsoft.Extensions.Logging;
 
@@ -17,12 +16,7 @@ public sealed class JsonFileStore<T>(string dataDirectory, string fileName, Reco
     private static readonly TimeSpan[] RetryDelays =
         [TimeSpan.FromMilliseconds(25), TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(100), TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(400)];
 
-    private static readonly JsonSerializerOptions SerializerOptions = new()
-    {
-        WriteIndented = true,
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Converters = { new JsonStringEnumConverter() }
-    };
+    private static readonly JsonSerializerOptions SerializerOptions = JsonStorage.Options;
 
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly string path = Path.Combine(dataDirectory, fileName);

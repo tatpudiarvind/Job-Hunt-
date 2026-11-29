@@ -26,10 +26,17 @@ public sealed class JobService(IRepository<Job> jobs, IRepository<JobApplication
         return job;
     }
 
-    public async Task SaveAsync(Job job, CancellationToken cancellationToken)
+    /// <summary>
+    /// Changes a job as it is stored now, and saves it. Whoever worked on a job for a while (an analysis that waited
+    /// for the model, a discovery run) writes its result through this, so that what was saved meanwhile, such as a
+    /// status the user set, is not overwritten by an earlier copy of the job. Returns null when the job is gone.
+    /// </summary>
+    public async Task<Job?> UpdateAsync(Guid id, Func<Job, Job> change, CancellationToken cancellationToken)
     {
-        await jobs.UpsertAsync(job, cancellationToken);
-        logger.LogInformation("Job {JobId} saved with status {Status}", job.Id, job.Status);
+        var updated = await jobs.UpdateAsync(id, change, cancellationToken);
+        if (updated is null) return null;
+        logger.LogInformation("Job {JobId} saved with status {Status}", updated.Id, updated.Status);
+        return WithCurrentSponsorship(updated);
     }
 
     /// <summary>
@@ -48,20 +55,29 @@ public sealed class JobService(IRepository<Job> jobs, IRepository<JobApplication
     /// </summary>
     public async Task<Job?> SetSponsorshipAsync(Guid id, SponsorshipStatus? status, string? note, Guid userId, CancellationToken cancellationToken)
     {
-        var job = await GetAsync(id, cancellationToken);
-        if (job is null) return null;
         var now = time.GetUtcNow();
-        var before = job.Sponsorship!;
-        var after = status is { } chosen
-            ? before.CorrectedTo(chosen, userId, note, now)
-            : SponsorshipClassifier.Classify(job.Title, job.Description, job.Location, job.Source, job.Url, now);
-        var updated = job with { Sponsorship = after, UpdatedAt = now };
-        await jobs.UpsertAsync(updated, cancellationToken);
+        SponsorshipEvidence? before = null;
+        var changed = false;
+        // Applied to the job as it is stored at this moment, so that nothing saved meanwhile is lost.
+        var updated = await jobs.UpdateAsync(id, stored =>
+        {
+            before = SponsorshipClassifier.For(stored, now);
+            // Going back to what the posting says changes nothing when the user had set no status.
+            if (status is null && before.Correction is null) return stored;
+            changed = true;
+            var chosenOrRead = status is { } chosen
+                ? before.CorrectedTo(chosen, userId, note, now)
+                : SponsorshipClassifier.Classify(stored.Title, stored.Description, stored.Location, stored.Source, stored.Url, now);
+            return stored with { Sponsorship = chosenOrRead, UpdatedAt = now };
+        }, cancellationToken);
+        if (updated is null) return null;
+        if (!changed) return WithCurrentSponsorship(updated);
+        var after = updated.Sponsorship!;
         logger.LogInformation("Job {JobId} sponsorship status set to {Status} ({Origin})", id, after.Status, status is null ? "read from the posting" : "chosen by the user");
         await audit.RecordAsync(userId, status is null ? "SPONSORSHIP_CORRECTION_REMOVED" : "SPONSORSHIP_CORRECTED", "Job", id.ToString(), "SUCCESS",
             status is null
-                ? $"{before.Status} -> {after.Status}, as the posting reads"
-                : $"{before.Status} -> {after.Status}; the posting reads {after.Correction!.ReadFromPosting}{(after.Correction.Note is null ? "" : "; note recorded")}",
+                ? $"{before!.Status} -> {after.Status}, as the posting reads"
+                : $"{before!.Status} -> {after.Status}; the posting reads {after.Correction!.ReadFromPosting}{(after.Correction.Note is null ? "" : "; note recorded")}",
             cancellationToken);
         return updated;
     }
@@ -69,38 +85,33 @@ public sealed class JobService(IRepository<Job> jobs, IRepository<JobApplication
     /// <summary>Records a recruiter contact the user found themselves. Contacts are never guessed or scraped.</summary>
     public async Task<Job?> SetRecruiterContactAsync(Guid id, RecruiterContactStatus status, string? name, string? email, string? source, Guid userId, CancellationToken cancellationToken)
     {
-        var job = await jobs.GetAsync(id, cancellationToken);
-        if (job is null) return null;
-        var updated = job with { Recruiter = RecruiterContact.Create(status, name, email, source), UpdatedAt = DateTimeOffset.UtcNow };
-        await jobs.UpsertAsync(updated, cancellationToken);
+        var updated = await jobs.UpdateAsync(id, stored => stored with { Recruiter = RecruiterContact.Create(status, name, email, source), UpdatedAt = DateTimeOffset.UtcNow }, cancellationToken);
+        if (updated is null) return null;
         await audit.RecordAsync(userId, "RECRUITER_CONTACT_RECORDED", "Job", id.ToString(), "SUCCESS", $"Status={status}; Source={updated.Recruiter!.Source}", cancellationToken);
-        return updated;
+        return WithCurrentSponsorship(updated);
     }
 
     public async Task<Job?> SetCountryAsync(Guid id, string? countryCode, Guid userId, CancellationToken cancellationToken)
     {
-        var job = await jobs.GetAsync(id, cancellationToken);
-        if (job is null) return null;
-        var updated = job.WithCountry(countryCode);
-        await jobs.UpsertAsync(updated, cancellationToken);
+        var updated = await jobs.UpdateAsync(id, stored => stored.WithCountry(countryCode), cancellationToken);
+        if (updated is null) return null;
         logger.LogInformation("Job {JobId} country set to {Country}", id, updated.CountryCode ?? "(none)");
         await audit.RecordAsync(userId, "JOB_COUNTRY_SET", "Job", id.ToString(), "SUCCESS", updated.CountryCode, cancellationToken);
-        return updated;
+        return WithCurrentSponsorship(updated);
     }
 
     public async Task<Job?> DismissAsync(Guid id, Guid userId, CancellationToken cancellationToken)
     {
-        var job = await jobs.GetAsync(id, cancellationToken);
-        if (job is null)
+        var dismissed = await jobs.UpdateAsync(id, stored => stored.Dismiss(), cancellationToken);
+        if (dismissed is null)
         {
             logger.LogWarning("Job {JobId} could not be dismissed because it was not found", id);
             return null;
         }
-        var dismissed = job.Dismiss();
-        await jobs.UpsertAsync(dismissed, cancellationToken);
+
         logger.LogInformation("Job {JobId} dismissed", id);
         await audit.RecordAsync(userId, "JOB_DISMISSED", "Job", id.ToString(), "SUCCESS", null, cancellationToken);
-        return dismissed;
+        return WithCurrentSponsorship(dismissed);
     }
 
     public async Task<bool> DeleteAsync(Guid id, Guid userId, CancellationToken cancellationToken)

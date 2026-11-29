@@ -41,6 +41,36 @@ public sealed class JsonListRepository<T>(IJsonStore<List<T>> store, Func<T, Gui
         finally { gate.Release(); }
     }
 
+    /// <summary>Reads the stored item, changes it and saves it without letting another write in between.</summary>
+    public async Task<T?> UpdateAsync(Guid id, Func<T, T> change, CancellationToken cancellationToken)
+    {
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            cache ??= await store.LoadAsync(cancellationToken);
+            var index = cache.FindIndex(existing => idSelector(existing) == id);
+            if (index < 0) return null;
+            var current = cache[index];
+            var updated = change(current);
+            if (ReferenceEquals(updated, current)) return current;
+            if (idSelector(updated) != id) throw new InvalidOperationException("A change must not give an item another id.");
+            cache[index] = updated;
+            try
+            {
+                await store.SaveAsync(cache, cancellationToken);
+            }
+            catch
+            {
+                // What is in memory must not run ahead of what is in the file.
+                cache[index] = current;
+                throw;
+            }
+
+            return updated;
+        }
+        finally { gate.Release(); }
+    }
+
     public async Task<bool> DeleteAsync(Guid id, CancellationToken cancellationToken)
     {
         await gate.WaitAsync(cancellationToken);

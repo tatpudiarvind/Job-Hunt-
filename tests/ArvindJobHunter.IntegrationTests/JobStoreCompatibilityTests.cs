@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using ArvindJobHunter.Application.Abstractions;
 using ArvindJobHunter.Application.Features;
 using ArvindJobHunter.Domain;
@@ -143,6 +145,153 @@ public sealed class JobStoreCompatibilityTests : IDisposable
     }
 
     [Fact]
+    public async Task GoingBackToWhatThePostingSays_WhenNoStatusWasChosen_WritesNothing_AndRecordsNothing()
+    {
+        var before = File.ReadAllBytes(JobsPath);
+
+        var result = await Service().SetSponsorshipAsync(Guid.Parse(Offer), null, null, Guid.NewGuid(), CancellationToken.None);
+
+        // The job comes back as it is listed, and nothing was there to take back.
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_AVAILABLE, result!.Sponsorship!.Status);
+        Assert.Null(result.Sponsorship.Correction);
+        Assert.Equal(before, File.ReadAllBytes(JobsPath));
+        Assert.Empty(audited);
+    }
+
+    [Fact]
+    public async Task DismissingAJob_SettingItsCountry_OrRecordingAContact_ReturnsTheJobAsItIsListed()
+    {
+        var service = Service();
+        var user = Guid.NewGuid();
+
+        var dismissed = await service.DismissAsync(Guid.Parse(RefusalReadAsMention), user, CancellationToken.None);
+        var moved = await service.SetCountryAsync(Guid.Parse(Offer), "NL", user, CancellationToken.None);
+        var contacted = await service.SetRecruiterContactAsync(Guid.Parse(RelocationOnly), RecruiterContactStatus.USER_PROVIDED, "Sam Reed", "sam.reed@example.com", "The company's careers page", user, CancellationToken.None);
+
+        // An earlier version stored these three as MENTIONED. Returned like that, the page would show a refusal as a mention until it was loaded again.
+        Assert.Equal(JobStatus.DISMISSED, dismissed!.Status);
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, dismissed.Sponsorship!.Status);
+        Assert.Equal("We do not provide visa sponsorship for this position.", dismissed.Sponsorship.Snippet);
+        Assert.Equal("NL", moved!.CountryCode);
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_AVAILABLE, moved.Sponsorship!.Status);
+        Assert.Equal("sam.reed@example.com", contacted!.Recruiter!.Email);
+        Assert.Equal(SponsorshipStatus.NOT_MENTIONED, contacted.Sponsorship!.Status);
+        Assert.All(new[] { dismissed, moved, contacted }, job => Assert.Equal(SponsorshipClassifier.Version, job.Sponsorship!.ClassifierVersion));
+        var listed = await Service().ListAsync(CancellationToken.None);
+        Assert.All(new[] { dismissed, moved, contacted }, job => Assert.Equal(Assert.Single(listed, l => l.Id == job.Id).Sponsorship!.Status, job.Sponsorship!.Status));
+    }
+
+    [Fact]
+    public async Task AChangeToAJob_ReturnsItAsItIsListed_AndLeavesInTheFileWhatItDidNotTouch()
+    {
+        var updated = await Service().UpdateAsync(Guid.Parse(RefusalReadAsMention), stored => stored with { Location = "Manchester, United Kingdom" }, CancellationToken.None);
+
+        Assert.Equal("Manchester, United Kingdom", updated!.Location);
+        Assert.Equal(SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, updated.Sponsorship!.Status);
+        // The change touched the location only, so in the file the job keeps what the earlier version stored about sponsorship.
+        var stored = Assert.Single(await Jobs().ListAsync(CancellationToken.None), job => job.Id == updated.Id);
+        Assert.Equal("Manchester, United Kingdom", stored.Location);
+        Assert.Equal(SponsorshipStatus.MENTIONED, stored.Sponsorship!.Status);
+        Assert.Null(await Service().UpdateAsync(Guid.NewGuid(), job => job with { Location = "Nowhere" }, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task WhatThisVersionWrites_CanBeReadByABuildFromBeforeTheStatusHadFiveValues()
+    {
+        var service = Service();
+        var user = Guid.NewGuid();
+        var offer = await CreateAsync(service, "Offers Inc", "Go. Visa sponsorship is available.");
+        var hedged = await CreateAsync(service, "Hedges Inc", "Go. Sponsorship may be available for the right candidate.");
+        var refusal = await CreateAsync(service, "Refuses Inc", "Go. We do not provide visa sponsorship.");
+        var unclear = await CreateAsync(service, "Asks Inc", "Go. Do you require visa sponsorship?");
+        var silent = await CreateAsync(service, "Silent Inc", "Go and PostgreSQL.");
+        var corrected = await CreateAsync(service, "Told Me Inc", "Go and Redis.");
+        await service.SetSponsorshipAsync(corrected.Id, SponsorshipStatus.EXPLICITLY_AVAILABLE, "Their recruiter said so.", user, CancellationToken.None);
+        Assert.Equal(
+            [SponsorshipStatus.EXPLICITLY_AVAILABLE, SponsorshipStatus.POSSIBLE_OR_CONSIDERED, SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, SponsorshipStatus.UNKNOWN, SponsorshipStatus.NOT_MENTIONED],
+            new[] { offer, hedged, refusal, unclear, silent }.Select(job => job.Sponsorship!.Status));
+
+        // Such a build fails on a status name it does not know, and then sets the whole file aside as damaged.
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<EarlierEvidence>(
+            """{ "status": "EXPLICITLY_AVAILABLE", "matchedPhrase": null, "source": "MANUAL", "checkedAt": "2026-11-20T09:00:00+00:00" }""", EarlierOptions));
+
+        var earlier = JsonSerializer.Deserialize<EarlierEnvelope>(File.ReadAllText(JobsPath), EarlierOptions)!;
+
+        EarlierSponsorshipStatus? Of(Guid id) => Assert.Single(earlier.Data, job => job.Id == id).Sponsorship?.Status;
+        Assert.Equal(11, earlier.Data.Count);
+        Assert.Equal(EarlierSponsorshipStatus.MENTIONED, Of(offer.Id));
+        Assert.Equal(EarlierSponsorshipStatus.MENTIONED, Of(hedged.Id));
+        Assert.Equal(EarlierSponsorshipStatus.EXCLUDED, Of(refusal.Id));
+        // What an earlier build called a posting it could say nothing about.
+        Assert.Equal(EarlierSponsorshipStatus.UNKNOWN, Of(unclear.Id));
+        Assert.Equal(EarlierSponsorshipStatus.UNKNOWN, Of(silent.Id));
+        Assert.Equal(EarlierSponsorshipStatus.MENTIONED, Of(corrected.Id));
+        // The jobs it wrote itself are as it wrote them.
+        Assert.Equal(EarlierSponsorshipStatus.MENTIONED, Of(Guid.Parse(Offer)));
+        Assert.Equal(EarlierSponsorshipStatus.EXCLUDED, Of(Guid.Parse(Refusal)));
+        Assert.Null(Of(Guid.Parse(NeverRead)));
+        Assert.Equal("Offers Inc", Assert.Single(earlier.Data, job => job.Id == offer.Id).Company);
+    }
+
+    [Fact]
+    public async Task WhatThisVersionWrites_ItReadsBackAsItWas_WithTheStatusBesideTheNameEarlierBuildsKnow()
+    {
+        var service = Service();
+        var user = Guid.NewGuid();
+        var written = new List<Job>
+        {
+            await CreateAsync(service, "Offers Inc", "Go. Visa sponsorship is available. We offer a relocation package."),
+            await CreateAsync(service, "Hedges Inc", "Go. Sponsorship may be available for the right candidate."),
+            await CreateAsync(service, "Refuses Inc", "Go. We do not provide visa sponsorship."),
+            await CreateAsync(service, "Asks Inc", "Go. Do you require visa sponsorship?"),
+            await CreateAsync(service, "Silent Inc", "Go and PostgreSQL.")
+        };
+        var told = await CreateAsync(service, "Told Me Inc", "Go and Redis.");
+        written.Add((await service.SetSponsorshipAsync(told.Id, SponsorshipStatus.EXPLICITLY_NOT_AVAILABLE, "Their recruiter said so.", user, CancellationToken.None))!);
+
+        var reloaded = await Jobs().ListAsync(CancellationToken.None);
+
+        Assert.All(written, job => Assert.Equal(job.Sponsorship, Assert.Single(reloaded, stored => stored.Id == job.Id).Sponsorship));
+        Assert.Equal(SponsorshipStatus.NOT_MENTIONED, Assert.Single(reloaded, stored => stored.Id == told.Id).Sponsorship!.Correction!.ReadFromPosting);
+
+        using var file = JsonDocument.Parse(File.ReadAllText(JobsPath));
+        (string Status, string? Reading) Stored(Guid id)
+        {
+            var sponsorship = file.RootElement.GetProperty("data").EnumerateArray().Single(job => job.GetProperty("id").GetGuid() == id).GetProperty("sponsorship");
+            return (sponsorship.GetProperty("status").GetString()!, sponsorship.TryGetProperty("reading", out var reading) ? reading.GetString() : null);
+        }
+
+        Assert.Equal(("MENTIONED", "EXPLICITLY_AVAILABLE"), Stored(written[0].Id));
+        Assert.Equal(("MENTIONED", "POSSIBLE_OR_CONSIDERED"), Stored(written[1].Id));
+        Assert.Equal(("EXCLUDED", "EXPLICITLY_NOT_AVAILABLE"), Stored(written[2].Id));
+        // A name every build knows needs nothing beside it.
+        Assert.Equal(("UNKNOWN", null), Stored(written[3].Id));
+        Assert.Equal(("UNKNOWN", "NOT_MENTIONED"), Stored(written[4].Id));
+        Assert.Equal(("EXCLUDED", "EXPLICITLY_NOT_AVAILABLE"), Stored(told.Id));
+        // And a job an earlier build wrote, saved again beside the others, is as it was.
+        Assert.Equal(("MENTIONED", null), Stored(Guid.Parse(Offer)));
+    }
+
+    [Fact]
+    public async Task AStatusNameThisBuildDoesNotKnow_IsPassedOver_AndTheFileIsNotSetAside()
+    {
+        // As a later build might write it: the name every build knows, and beside it one that only the later build knows.
+        File.WriteAllText(JobsPath, EarlierJobs.Replace(
+            "\"sponsorship\": { \"status\": \"EXCLUDED\", \"matchedPhrase\": \"no visa sponsorship\"",
+            "\"sponsorship\": { \"status\": \"EXCLUDED\", \"reading\": \"NOT_AVAILABLE_UNTIL_PROBATION_ENDS\", \"matchedPhrase\": \"no visa sponsorship\""));
+        Assert.Contains("NOT_AVAILABLE_UNTIL_PROBATION_ENDS", File.ReadAllText(JobsPath));
+
+        var stored = await Jobs().ListAsync(CancellationToken.None);
+
+        Assert.Equal(5, stored.Count);
+        Assert.Equal(SponsorshipStatus.EXCLUDED, Assert.Single(stored, job => job.Id == Guid.Parse(Refusal)).Sponsorship!.Status);
+        Assert.Empty(Directory.GetFiles(directory, "*.corrupt.*"));
+    }
+
+    private static Task<Job> CreateAsync(JobService service, string company, string description) =>
+        service.CreateAsync("Engineer", company, "Berlin, Germany", "MANUAL", null, description, Guid.NewGuid(), CancellationToken.None);
+
+    [Fact]
     public async Task EarlierPreferences_Load_AndTheSponsorshipSettingIsRelaxed()
     {
         var provider = new JsonJobSearchPreferencesProvider(new JsonFileStore<JobSearchPreferences>(directory, "job-search-preferences.json"));
@@ -249,6 +398,26 @@ public sealed class JobStoreCompatibilityTests : IDisposable
         Assert.Equal(["Germany", "Netherlands"], reloaded.PreferredCountries);
         Assert.Contains("\"sponsorshipMode\": \"STRICT\"", File.ReadAllText(Path.Combine(directory, "job-search-preferences.json")));
     }
+
+    // A job as a build from before this phase reads it: three status names, and nothing of what was added since.
+    private enum EarlierSponsorshipStatus { UNKNOWN, MENTIONED, EXCLUDED }
+
+    private sealed record EarlierEvidence(EarlierSponsorshipStatus Status, string? MatchedPhrase, string Source, DateTimeOffset CheckedAt);
+
+    private sealed record EarlierJob(
+        Guid Id, string Title, string Company, string Location, string Source, string? Url, string Description, JobStatus Status,
+        DateTimeOffset CreatedAt, DateTimeOffset UpdatedAt, JobAnalysis? Analysis = null, JobMatch? Match = null,
+        EarlierEvidence? Sponsorship = null, RecruiterContact? Recruiter = null, string? CountryCode = null);
+
+    private sealed record EarlierEnvelope(int SchemaVersion, DateTimeOffset LastUpdated, List<EarlierJob> Data);
+
+    // The serializer options of those builds.
+    private static readonly JsonSerializerOptions EarlierOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        Converters = { new JsonStringEnumConverter() }
+    };
 
     private sealed class ListAuditStore(List<AuditEvent> events) : IAuditStore
     {

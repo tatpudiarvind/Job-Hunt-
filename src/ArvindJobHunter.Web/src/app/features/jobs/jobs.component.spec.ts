@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { providePrimeNG } from 'primeng/config';
@@ -103,6 +104,52 @@ describe('JobsComponent', () => {
     expect(badge('Refuses GmbH').classList).toContain('danger');
     expect(badge('Silent GmbH').classList).not.toContain('success');
     expect(page.querySelector('[data-testid="sponsorship-hidden"]')).toBeNull();
+  });
+
+  it('does not list the jobs before the sponsorship setting is known, so that they are never filtered by a setting that is not the user\'s', async () => {
+    let answer!: (value: JobSearchPreferences) => void;
+    api['jobs'].mockResolvedValue([offer, hedged, silent, refusal]);
+    api['jobSearchPreferences'].mockReturnValue(new Promise<JobSearchPreferences>(resolve => { answer = resolve; }));
+    api['skillDemand'].mockResolvedValue(demand('STRICT', 1));
+    fixture = TestBed.createComponent(JobsComponent);
+    page = fixture.nativeElement as HTMLElement;
+    await settle();
+
+    // The jobs have arrived and the setting has not. Listed now, three of them would show under "relaxed" and then go.
+    expect(listed()).toEqual([]);
+    expect(page.querySelector('[data-testid="sponsorship-hidden"]')).toBeNull();
+    expect(page.querySelector('app-loading-skeleton')).not.toBeNull();
+
+    answer(preferences('STRICT'));
+    await settle();
+
+    expect(listed()).toEqual(['Offers GmbH']);
+    expect(page.querySelector('[data-testid="sponsorship-hidden"]')!.textContent).toContain('3 jobs are not shown');
+    expect(page.querySelector('app-loading-skeleton')).toBeNull();
+  });
+
+  it('says when the jobs cannot be read, whatever the setting is', async () => {
+    api['jobs'].mockRejectedValue(new HttpErrorResponse({ status: 500, error: { detail: 'The jobs could not be read.' } }));
+    api['jobSearchPreferences'].mockResolvedValue(preferences('STRICT'));
+    api['skillDemand'].mockResolvedValue(demand('STRICT', 0));
+    fixture = TestBed.createComponent(JobsComponent);
+    page = fixture.nativeElement as HTMLElement;
+    await settle();
+
+    expect(page.querySelector('.alert.error')!.textContent).toContain('The jobs could not be read.');
+    expect(fixture.componentInstance.sponsorshipMode()).toBe('STRICT');
+    expect(page.querySelector('app-loading-skeleton')).toBeNull();
+  });
+
+  it('hides the icon of a status from assistive technology, which would read its name aloud before the label', async () => {
+    await open('OFF');
+
+    for (const company of ['Offers GmbH', 'Hedges GmbH', 'Silent GmbH', 'Refuses GmbH']) {
+      const icon = badge(company).querySelector('.material-symbols-rounded')!;
+      expect(icon.getAttribute('aria-hidden')).toBe('true');
+    }
+    // A plain check: the status was read by rules, and nobody verified it.
+    expect(badge('Offers GmbH').querySelector('.material-symbols-rounded')!.textContent).toBe('check');
   });
 
   it('says that a status describes the posting and not the chance of a visa', async () => {

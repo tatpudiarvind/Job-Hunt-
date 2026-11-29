@@ -130,11 +130,11 @@ Every job is listed, with a badge that says what its posting says about visa spo
 | **Sponsorship possible** | The posting says that sponsorship is possible or considered, or offers help with a visa. |
 | **No sponsorship** | The posting says that visa sponsorship is not available. |
 | **Sponsorship not mentioned** | The posting says nothing about visas or sponsorship. |
-| **Sponsorship unclear** | The posting mentions visas or sponsorship, but does not say whether sponsorship is offered: for example it asks for the right to work, or asks you a question. |
+| **Sponsorship unclear** | The posting mentions visas or sponsorship, but does not say plainly whether sponsorship is offered: for example it asks for the right to work, asks you a question, or offers sponsorship and takes part of it back in the same sentence ("available, though not for contractors"). |
 
-The status is read from the stored posting text by fixed rules, in English only, and can be wrong. It says what the posting says. It never says whether you would be granted a visa, and it is not immigration advice. A sentence that refuses sponsorship counts for more than one that offers it, and help with relocation is not counted as sponsorship.
+The status is read from the stored posting text by fixed rules, in English only, and can be wrong. It says what the posting says. It never says whether you would be granted a visa, and it is not immigration advice. A sentence that refuses sponsorship counts for more than one that offers it, and help with relocation is not counted as sponsorship. The rules are cautious on purpose: an offer is the hardest status to reach, so a posting that offers sponsorship in unusual words may be shown as unclear, but a refusal is not shown as an offer. A list is read with its heading ("We offer: … visa sponsorship", "Not included: … visa sponsorship"), and a label with the value on the next line ("Visa sponsorship" / "No") is read as one statement.
 
-The list first shows the jobs that your sponsorship setting lets through. When it keeps jobs out, a line above the list says how many, and **Show all** shows them. The filter beside the search box also lists one status at a time. A job you add by hand is always saved; when the filter keeps it out of the view, the message says so.
+The list first shows the jobs that your sponsorship setting lets through. When it keeps jobs out, a line above the list says how many, and **Show all** shows them. The sponsorship filter, in the row under the search box beside **All**, **Qualified**, **New** and **Dismissed**, also lists one status at a time, or every job whatever its status. A job you add by hand is always saved; when the filter keeps it out of the view, the message says so.
 
 ## 7. Review a job and prepare your documents
 
@@ -142,7 +142,7 @@ Click a job to open its detail page. You will see:
 
 - **Analysis** – the key requirements of the role.
 - **Match against verified facts** – how well you fit, with a score.
-- **Visa sponsorship** – the status, the sentence of the posting it rests on, and a link to the posting. When a posting both refuses and offers, both sentences are shown and it is read as a refusal. If you know better, for example because the recruiter told you, choose **Your status**, say how you know and click **Save my status**. Your status stays when the posting is read again, the page keeps showing what the posting was read as, and **Use what the posting says** takes your status back.
+- **Visa sponsorship** – the status, the sentence of the posting it rests on, and a link to the posting. When a posting both refuses and offers, both sentences are shown and it is read as a refusal. If you know better, for example because the recruiter told you, choose **Your status**, say how you know and click **Save my status**. Your status stays when the posting is read again, when the job is analysed and when discovery refreshes it, the page keeps showing what the posting was read as, and **Use what the posting says** takes your status back.
 - **Country conventions** – the resume style expected in that country (for example no photo in the UK, photo common in Germany).
 - **Proposed resume changes** – after you prepare the application, each edit with its before and after text and the facts given as evidence. The edits are approved or rejected together; you cannot pick individual ones yet. If you uploaded a resume for the job's country in **Settings**, you can switch between it and your own template.
 

@@ -52,6 +52,25 @@ public sealed class JobSearchPreferencesServiceTests
     private static string[] Names(IReadOnlyList<RoleFamilyDto>? families) => (families ?? []).Select(family => family.Name!).ToArray();
 
     [Fact]
+    public void WithoutConfiguration_ASearchStartsFromNoRoleAndNoCountry()
+    {
+        // The starting values are configuration. The rules of the application name no role and no country of their own.
+        foreach (var defaults in new[] { JobDiscoveryDefaults.None, new JobDiscoveryDefaults(), new JobDiscoveryDefaults().Normalized() })
+        {
+            Assert.Empty(defaults.RoleFamilies);
+            Assert.Empty(defaults.Countries);
+            Assert.Empty(defaults.PriorityCountries);
+            Assert.Equal(JobDiscoveryDefaults.StandardMinimumSkillCoveragePercent, defaults.MinimumSkillCoveragePercent);
+        }
+
+        var effective = EffectiveJobSearchPreferences.From(new JobSearchPreferences(), null);
+        Assert.Empty(effective.RoleFamilies);
+        Assert.Empty(effective.Countries);
+        Assert.False(effective.RolesAreDefaults);
+        Assert.False(effective.CountriesAreDefaults);
+    }
+
+    [Fact]
     public async Task WithNothingSaved_TheStartingValuesAreUsed_AndTheAnswerSaysThatTheyAreNotTheUsersOwn()
     {
         var kit = Create(defaults: Starting);
