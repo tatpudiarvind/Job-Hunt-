@@ -1052,6 +1052,8 @@ Built as the six steps of section 12.3, each tested before the next began. Four 
 | `6f0a8e3` | The fixes of review 4 |
 | `0e4ef79` | The findings of the verification, and its record |
 
+Each commit was then checked out on its own into an empty folder, restored, built and tested there (29 November 2026). Every one builds, and on every one all .NET tests, all Vitest tests and the Angular build pass: from 919 .NET and 115 Vitest tests at `7729c46` to 2,667 and 217 at the end. `0e4ef79` was checked as `f516467`, the commit after it, which changes only this document.
+
 ### 13.1 What each step does
 
 | Step | What it does | Main files |
