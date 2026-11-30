@@ -1502,7 +1502,7 @@ Six steps, each with its tests and documentation, in this order.
 
 ## 17. Phase 4: as built
 
-Built as the six steps of section 16.2, each with its tests. An independent code review read the whole phase, the app ran in a browser, and a list of deliberate defects was run (section 17.9). **Committed** on 30 November 2026 on the branch `arvind-tatpudi-global-career-agent`, on top of the Phase 3 commits, as two commits: the code with its tests and the user documentation, then this record. Unlike the earlier phases it is not one commit per step: the steps share files (`ResumeService`, `ClaimEvidence`, the job page), and the working tree was not kept as it stood at the end of each step, so a commit for a step would be a state that was never tested. Not pushed: the computer's credential helper gives no GitHub login. The decisions of section 16.3 were not answered before the build; it follows the recommendation of each, and section 17.11 says where.
+Built as the six steps of section 16.2, each with its tests. An independent code review read the whole phase, the app ran in a browser, and a list of deliberate defects was run (section 17.9). **Committed** on 30 November 2026 on the branch `arvind-tatpudi-global-career-agent`, on top of the Phase 3 commits, as two commits: `ee848fe`, the code with its tests and the user documentation, then `52bd041`, this record. Unlike the earlier phases it is not one commit per step: the steps share files (`ResumeService`, `ClaimEvidence`, the job page), and the working tree was not kept as it stood at the end of each step, so a commit for a step would be a state that was never tested. `ee848fe` was then checked out on its own into an empty folder, restored, built and tested there: it builds, and all 2,930 .NET tests, all 254 Vitest tests and the Angular build pass. `52bd041` and the commit after it change only documentation. Not pushed: the computer's credential helper gives no GitHub login. The decisions of section 16.3 were not answered before the build; it follows the recommendation of each, and section 17.11 says where.
 
 The acceptance rule of the phase holds as follows. The master resume is only read: the writer makes a copy, the estimate and the side-by-side view apply the accepted changes in memory, the layout of a Word file is read with the file opened read-only, and the golden tests compare the master's SHA-256 before and after every output. Every claim in the new text of a resume change must stand in the verified facts it cites or in the text it replaces; that is checked when the model proposes the change, when the user accepts it, when approval is asked for, when the user approves and when the copy is written. A sentence of a cover letter or a recruiter e-mail that its facts do not support is left out and named. The user accepts or rejects each change on its own, and only accepted changes are approved and written.
 
@@ -1642,8 +1642,8 @@ Seen, and left as they are because they predate the phase: PrimeNG 22 shows an "
 | Command | Result |
 |---|---|
 | `dotnet build ArvindJobHunter.slnx --no-restore --no-incremental` | Passed. 0 errors. The only compiler warnings are the two from the baseline (`CS8604`, `CA1416`). |
-| `dotnet test ArvindJobHunter.slnx --no-build` | **2,900 passed**, 0 failed, 0 skipped (2,784 after Phase 3). Domain 367, Application 2,023, Agents 110, Integration 178, Logging 49, Api 171, Worker 32. |
-| The same with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` | **2,900 passed**. |
+| `dotnet test ArvindJobHunter.slnx --no-build` | **2,930 passed**, 0 failed, 0 skipped (2,784 after Phase 3). Domain 367, Application 2,023, Agents 110, Integration 178, Logging 49, Api 171, Worker 32. |
+| The same with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` | **2,930 passed**. |
 | `npm test -- --watch=false` | **254 passed** in 25 spec files (232 in 22 after Phase 3). |
 | `npm run build` | Passed. Initial bundle 789.86 kB, 182.38 kB transferred (789.86 kB after Phase 3): the new views are in the job page's chunk, which is loaded with the page. |
 | `scripts/smoke-test.ps1` against an empty data directory, `DEMO` mode, offline provider | Passed: it ends with "smoke test passed", which it prints only when every check held. "Prepare application" asks for no approval; asking before a change is accepted is refused (409); after the change is accepted, approval is asked for, given and executed once. |
@@ -1654,7 +1654,7 @@ Not run against a live service: an AI provider proposing changes or drafting let
 
 ### 17.10 Tests changed or removed, with the reason
 
-No test was removed, and no assertion was weakened. One Vitest test was renamed (below). Phase 4 adds 116 .NET tests and 22 Vitest tests.
+No test was removed, and no assertion was weakened. One Vitest test was renamed (below). Phase 4 adds 146 .NET tests and 22 Vitest tests.
 
 | Test | Change | Reason |
 |---|---|---|
