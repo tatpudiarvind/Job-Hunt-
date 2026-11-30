@@ -3,10 +3,10 @@ import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../environments/environment';
 import {
-  AgentRun, ApplicationPackage, ApplicationReview, ApprovalRequest, AuditEvent, CandidateFact, CandidateProfile, ConfirmResumeImportRequest, Dashboard, DataImportResult, EmailDraft, ExecutionReceipt,
+  AgentRun, ApplicationPackage, ApplicationReview, ApprovalRequest, AtsEstimate, AuditEvent, CandidateFact, CandidateProfile, ConfirmResumeImportRequest, Dashboard, DataImportResult, DraftedEmail, EmailDraft, ExecutionReceipt,
   GoogleOAuthSettings, GoogleStatus, InterviewPrepPlan, Job, JobApplication, JobDiscoveryResult, JobPipelineResult, JobPostingDraft, JobSearchPreferences, JobSearchPreferencesUpdate, MasterResumeUploadResult,
   LinkedInExport, LinkedInReviewRequest, PortfolioReview, PortfolioReviewSummary, ProfileReview, ProfileReviewSummary, SuggestionStatus,
-  ResumeImportPreview, ResumeImportResult, ResumePreview, ResumeVersion, Settings, SimilarFacts, SkillDemandReport, CountryProfile, SubmissionPackage, SiteSetting, SponsorshipStatus
+  ResumeChangeDecision, ResumeImportPreview, ResumeImportResult, ResumePreview, ResumeReview, ResumeVersion, Settings, SimilarFacts, SkillDemandReport, CountryProfile, SubmissionPackage, SiteSetting, SponsorshipStatus
 } from './models';
 
 @Injectable({ providedIn: 'root' })
@@ -72,7 +72,9 @@ export class ApiService {
   /** Works the fit score out again from the stored analysis. No model is asked. */
   updateJobScore(id: string) { return this.post<JobPipelineResult>(`/jobs/${id}/score`); }
   prepareJob(id: string) { return this.post<JobPipelineResult>(`/jobs/${id}/prepare`); }
-  recruiterEmail(id: string, recipient: string | null) { return this.post<EmailDraft>(`/jobs/${id}/recruiter-email`, { recipient }); }
+  recruiterEmail(id: string, recipient: string | null) { return this.post<DraftedEmail>(`/jobs/${id}/recruiter-email`, { recipient }); }
+  /** The keyword estimate of the job's master resume, or of a resume version with its accepted changes. Read on this computer; nothing is sent. */
+  atsEstimate(id: string, resumeVersionId?: string) { return this.get<AtsEstimate>(`/jobs/${id}/ats-estimate${resumeVersionId ? `?resumeVersionId=${encodeURIComponent(resumeVersionId)}` : ''}`); }
   setRecruiterContact(id: string, status: string, name: string | null, email: string | null, source: string | null) {
     return firstValueFrom(this.http.put<Job>(`${this.base}/jobs/${id}/recruiter-contact`, { status, name, email, source }));
   }
@@ -117,7 +119,11 @@ export class ApiService {
 
   resumes() { return this.get<ResumeVersion[]>('/resumes'); }
   resumePreview(id: string) { return this.get<ResumePreview>(`/resumes/${id}/preview`); }
+  /** The master and the tailored copy side by side, with the estimate before and after. Nothing is written for it. */
+  resumeReview(id: string) { return this.get<ResumeReview>(`/resumes/${id}/review`); }
   requestResumeApproval(id: string) { return this.post<ApprovalRequest>(`/resumes/${id}/request-approval`); }
+  /** Accepts or rejects one proposed change, or makes it undecided again. The answer is the version as it is now. */
+  decideResumeChange(id: string, changeId: string, status: ResumeChangeDecision) { return this.post<ResumeVersion>(`/resumes/${id}/changes/${encodeURIComponent(changeId)}/decision`, { status }); }
   setResumeTemplate(id: string, template: string) { return this.put<ResumeVersion>(`/resumes/${id}/template`, { template }); }
 
   emails() { return this.get<EmailDraft[]>('/emails'); }

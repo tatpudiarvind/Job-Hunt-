@@ -1,13 +1,17 @@
 import { Component, Input, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { TabsModule } from 'primeng/tabs';
 import { AccordionModule } from 'primeng/accordion';
 import { SelectModule } from 'primeng/select';
 import { ApiService } from '../../core/api.service';
-import { CountryProfile, EmailDraft, hasScore, Job, JobApplication, JobFitBreakdown, JobMatch, noLongerListed, ResumeVersion, SponsorshipStatus } from '../../core/models';
+import { CountryProfile, EmailDraft, hasScore, Job, JobApplication, JobFitBreakdown, JobMatch, noLongerListed, AtsEstimate, ResumeChange, ResumeChangeDecision, ResumeReview, ResumeVersion, SponsorshipStatus } from '../../core/models';
 import { describePrepared } from './prepared-result';
+import { approvalScope, DecisionCounts, decisionCounts, decisionLabel, isAccepted } from './resume-decisions';
+import { AtsEstimateComponent } from './ats-estimate.component';
+import { ResumeReviewComponent } from './resume-review.component';
 import { SPONSORSHIP_CAVEAT, SPONSORSHIP_STATUSES, SponsorshipDisplay, sponsorshipDisplay, sponsorshipOf } from './sponsorship';
 import { describeError } from '../../core/auth.interceptor';
 import { StatusChipComponent } from '../../shared/status-chip.component';
@@ -25,7 +29,7 @@ const FACT_REFERENCE = 'CandidateFact:';
 @Component({
   selector: 'app-job-detail',
   standalone: true,
-  imports: [ButtonModule, InputTextModule, TooltipModule, ProgressBarModule, FormsModule, RouterLink, DatePipe, TabsModule, AccordionModule, SelectModule, StatusChipComponent, LoadingSkeletonComponent, LlmNoticeComponent],
+  imports: [ButtonModule, InputTextModule, TooltipModule, ProgressBarModule, FormsModule, RouterLink, DatePipe, TabsModule, AccordionModule, SelectModule, StatusChipComponent, LoadingSkeletonComponent, LlmNoticeComponent, AtsEstimateComponent, ResumeReviewComponent],
   template: `
     <div class="page">
       <a pButton text routerLink="/jobs" class="back"><span class="material-symbols-rounded">arrow_back</span>Jobs</a>
@@ -138,11 +142,17 @@ const FACT_REFERENCE = 'CandidateFact:';
             <div class="chips">
               <span class="chip primary">{{ c.documentName }}</span>
               <span class="chip">max {{ c.maxPages }} page(s)</span>
-              <span class="chip">{{ c.photoExpected ? 'photo common' : 'no photo' }}</span>
               <span class="chip">{{ c.spelling }} spelling</span>
               @for (s of c.requiredSections; track s) { <span class="chip">{{ s }}</span> }
             </div>
             <ul class="list mt">@for (n of c.notes; track n) { <li class="small">{{ n }}</li> }</ul>
+            @if (c.optionalDetails?.length) {
+              <h4 class="mt" id="optional-details-heading">Personal details</h4>
+              <ul class="list" aria-labelledby="optional-details-heading" data-testid="optional-details">
+                @for (d of c.optionalDetails; track d.key) { <li class="small"><strong>{{ d.label }}</strong>: {{ d.custom }}</li> }
+              </ul>
+              <p class="small muted mt">Each is your choice, and the app never adds one. Choose the ones your resume carries under <a routerLink="/settings">Settings</a>.</p>
+            }
           </section>
         }
 
@@ -160,6 +170,7 @@ const FACT_REFERENCE = 'CandidateFact:';
           </p-tablist>
           <p-tabpanels>
           <p-tabpanel value="analysis">
+            <div class="stack">
             <div class="grid-2">
               <section class="card">
                 <div class="card-title"><span class="material-symbols-rounded">analytics</span>Analysis</div>
@@ -223,13 +234,25 @@ const FACT_REFERENCE = 'CandidateFact:';
                 } @else { <div class="empty"><span class="material-symbols-rounded" aria-hidden="true">rule</span>The fit score appears after analysis.</div> }
               </section>
             </div>
+            <!-- An estimate by fixed rules of how much of the posting's wording the master resume covers. Read on this computer. -->
+            <section class="card" data-testid="ats-card">
+              <div class="card-title"><span class="material-symbols-rounded" aria-hidden="true">manage_search</span>Keyword estimate<span class="grow"></span>
+                <button pButton outlined size="small" type="button" data-testid="estimate" [disabled]="busy() || !j.analysis" (click)="loadEstimate()"><span class="material-symbols-rounded" aria-hidden="true">refresh</span>{{ estimate() ? 'Estimate again' : 'Estimate my resume' }}</button>
+              </div>
+              @if (estimateProblem()) { <p class="small" data-testid="estimate-problem">{{ estimateProblem() }}</p> }
+              @if (estimate(); as e) { <app-ats-estimate [estimate]="e" /> }
+              @else if (!estimateProblem()) {
+                <p class="small muted">{{ j.analysis ? 'Compares the master resume for this job with the skills the analysis read in the posting, by fixed rules on this computer. Nothing is sent anywhere.' : 'Analyze the job first: the estimate compares your resume with the skills the analysis reads in the posting.' }}</p>
+              }
+            </section>
+            </div>
           </p-tabpanel>
 
           <p-tabpanel value="resume">
             <div class="stack">
               @for (r of resumes(); track r.id) {
                 <section class="card">
-                  <div class="card-title"><span class="material-symbols-rounded">description</span>Proposed resume changes<span class="grow"></span><button pButton outlined type="button" [disabled]="busy()" (click)="previewResume(r)"><span class="material-symbols-rounded">preview</span>Preview resume</button><app-status-chip [status]="r.status" /></div>
+                  <div class="card-title wraps"><span class="material-symbols-rounded">description</span>Proposed resume changes<span class="grow"></span><button pButton outlined type="button" data-testid="compare" [attr.aria-expanded]="!!reviews()[r.id]" [disabled]="busy()" (click)="toggleReview(r)"><span class="material-symbols-rounded" aria-hidden="true">compare</span>{{ reviews()[r.id] ? 'Hide comparison' : 'Compare with master' }}</button><button pButton outlined type="button" [disabled]="busy()" (click)="previewResume(r)"><span class="material-symbols-rounded">preview</span>Preview resume</button><app-status-chip [status]="r.status" /></div>
                   @if (r.status !== 'GENERATED') {
                     <div class="row actions mt">
                       <span class="small">Template:</span>
@@ -238,22 +261,45 @@ const FACT_REFERENCE = 'CandidateFact:';
                       <span class="small muted">Changing it cancels any pending approval.</span>
                     </div>
                   }
-                  @if (r.approvalId) { <div class="alert info"><span class="material-symbols-rounded">fact_check</span><span>Approval pending — review and execute it under <a routerLink="/approvals">Approvals</a>. The .docx is written only after execution.</span></div> }
+                  <!-- Each change waits for the user's decision; only the accepted ones are put up for approval and written. -->
+                  <div class="decision-bar mt" data-testid="decision-summary">
+                    <p class="small counts"><strong>{{ counts(r).accepted }}</strong> accepted<span aria-hidden="true"> · </span><strong>{{ counts(r).rejected }}</strong> rejected<span aria-hidden="true"> · </span><strong>{{ counts(r).undecided }}</strong> to decide</p>
+                    @if (r.status !== 'GENERATED') {
+                      @if (counts(r).undecided > 1) {
+                        <button pButton outlined size="small" type="button" data-testid="accept-all" [disabled]="busy()" (click)="acceptAll(r)">Accept the {{ counts(r).undecided }} undecided</button>
+                      }
+                      <button pButton size="small" type="button" data-testid="request-approval" [disabled]="busy() || counts(r).accepted === 0" (click)="requestApproval(r)"><span class="material-symbols-rounded" aria-hidden="true">fact_check</span>{{ r.approvalId ? 'Ask for approval again' : 'Ask for approval' }}</button>
+                    }
+                  </div>
+                  <p class="small muted" data-testid="approval-scope">{{ scope(r) }}@if (r.status !== 'GENERATED') { Nothing is written until the approval is executed.}</p>
+                  @if (r.approvalId) { <div class="alert info"><span class="material-symbols-rounded">fact_check</span><span>Approval asked for — review and execute it under <a routerLink="/approvals">Approvals</a>. The .docx is written only after execution. Changing a decision withdraws it.</span></div> }
                   @if (r.status === 'PROPOSED' && evidenceWithdrawn(r)) {
-                    <div class="alert warn" data-testid="evidence-withdrawn"><span class="material-symbols-rounded">warning</span><span>Some of the evidence for these changes is not a verified fact now, so they cannot be approved or applied. Verify the fact again on the <a routerLink="/profile">Profile</a> page, or choose “Prepare application” again.</span></div>
+                    <div class="alert warn" data-testid="evidence-withdrawn"><span class="material-symbols-rounded">warning</span><span>Some of the evidence for these changes is not a verified fact now, so they cannot be approved or applied, and an undecided one cannot be accepted. Verify the fact again on the <a routerLink="/profile">Profile</a> page, reject the change, or choose “Prepare application” again.</span></div>
                   }
-                  <p-accordion class="mt">
-                    @for (c of r.changes; track $index) {
+                  <p-accordion class="mt" [multiple]="true">
+                    @for (c of r.changes; track c.id ?? $index) {
                       <p-accordion-panel [value]="$index">
-                        <p-accordion-header><span class="panel-title">{{ c.section }}</span></p-accordion-header><p-accordion-content>
-                        <div class="diff">
+                        <p-accordion-header><span class="panel-title">{{ c.section }}</span><span [class]="'chip decision ' + decisionTone(c)" data-testid="decision"> {{ label(c) }}</span></p-accordion-header><p-accordion-content>
+                        <div class="diff" [class.rejected]="c.decision === 'REJECTED'">
                           <div class="before"><span class="label">Before</span><p class="pre">{{ c.oldText || '—' }}</p></div>
                           <div class="after"><span class="label">After</span><p class="pre">{{ c.newText }}</p></div>
                         </div>
                         <div class="chips mt"><span class="muted small">Evidence:</span>@for (e of c.evidence; track e) { <span class="chip" data-testid="evidence" [class.success]="isVerifiedNow(e) !== false" [class.danger]="isVerifiedNow(e) === false">{{ e }}@if (isVerifiedNow(e) === false) { · not verified now }</span> } @empty { <span class="chip danger" data-testid="evidence">none</span> }</div>
+                        @if (r.status !== 'GENERATED' && c.id) {
+                          <div class="decision-row mt" role="group" [attr.aria-label]="'Your decision on the change to ' + c.section">
+                            <button pButton size="small" type="button" data-testid="accept" [outlined]="!accepted(c)" [disabled]="busy() || accepted(c)" (click)="decide(r, c, 'ACCEPTED')"><span class="material-symbols-rounded" aria-hidden="true">check</span>{{ accepted(c) ? 'Accepted' : 'Accept' }}</button>
+                            <button pButton size="small" type="button" severity="secondary" data-testid="reject" [outlined]="c.decision !== 'REJECTED'" [disabled]="busy() || c.decision === 'REJECTED'" (click)="decide(r, c, 'REJECTED')"><span class="material-symbols-rounded" aria-hidden="true">close</span>{{ c.decision === 'REJECTED' ? 'Rejected' : 'Reject' }}</button>
+                            @if (c.decision === 'ACCEPTED' || c.decision === 'REJECTED') {
+                              <button pButton text size="small" type="button" data-testid="undo" [disabled]="busy()" (click)="decide(r, c, 'PROPOSED')"><span class="material-symbols-rounded" aria-hidden="true">undo</span>Undo</button>
+                            }
+                            @if (c.decidedAt) { <span class="small muted">{{ label(c) }} {{ c.decidedAt | date:'medium' }}</span> }
+                            @else if (c.decision == null) { <span class="small muted">Proposed before changes had decisions, so it counts as accepted.</span> }
+                          </div>
+                        }
                       </p-accordion-content></p-accordion-panel>
                     }
                   </p-accordion>
+                  @if (reviews()[r.id]; as review) { <app-resume-review [review]="review" /> }
                   @if (r.outputPath) { <p class="muted small mono mt">{{ r.outputPath }}</p> }
                 </section>
               }
@@ -314,6 +360,17 @@ const FACT_REFERENCE = 'CandidateFact:';
     .diff .label { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; color: var(--ajh-muted); }
     .diff .before p { color: var(--ajh-muted); text-decoration: line-through; text-decoration-color: rgba(192,57,43,.4); }
     .diff .after p { background: var(--ajh-success-soft); border-radius: 8px; padding: .5rem .75rem; }
+    /* A rejected change: the resume keeps the text as it is. */
+    .diff.rejected .before p { color: inherit; text-decoration: none; }
+    .diff.rejected .after p { background: none; color: var(--ajh-muted); text-decoration: line-through; text-decoration-color: rgba(192,57,43,.4); padding: 0; }
+    .decision-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+    .decision-bar .counts { margin: 0; flex: 1 1 14rem; }
+    /* A title with several actions: on a narrow screen the actions go under the title instead of widening the page. */
+    .card-title.wraps { flex-wrap: wrap; row-gap: .5rem; }
+    /* One column never wider than the screen: the row of tabs scrolls by itself instead of widening every card. */
+    .page { grid-template-columns: minmax(0, 1fr); }
+    .decision-row { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; }
+    .chip.decision { margin-left: .6rem; }
     .fit { width: 100%; border-collapse: collapse; margin: .5rem 0 .75rem; font-size: .9rem; line-height: 1.45; }
     .fit th, .fit td { text-align: left; vertical-align: top; padding: .5rem .75rem .5rem 0; border-top: 1px solid var(--ajh-border); }
     .fit thead th { border-top: 0; font-size: .72rem; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; color: var(--ajh-muted); }
@@ -341,8 +398,13 @@ export class JobDetailComponent {
   readonly application = signal<JobApplication | null>(null);
   readonly resumes = signal<ResumeVersion[]>([]);
   readonly emails = signal<EmailDraft[]>([]);
-  /** Why the last "Prepare application" left something out; shown until the page is left. */
+  /** What the last "Prepare application" or recruiter email left out, and why; shown until the page is left. */
   readonly prepareNotes = signal<string[]>([]);
+  /** The keyword estimate of the master resume, and why there is none when the API says so. */
+  readonly estimate = signal<AtsEstimate | null>(null);
+  readonly estimateProblem = signal('');
+  /** The side-by-side comparisons that are open, by resume version. */
+  readonly reviews = signal<Readonly<Record<string, ResumeReview>>>({});
   /** The names of the facts that are verified now, in lower case; null while they are not known. */
   readonly verifiedFacts = signal<ReadonlySet<string> | null>(null);
   readonly country = signal<CountryProfile | null>(null);
@@ -375,7 +437,44 @@ export class JobDetailComponent {
       // Evidence is shown against the facts as they are now. When they cannot be read, it is shown without a verdict.
       const facts = await this.api.facts().catch(() => null);
       this.verifiedFacts.set(facts && new Set(facts.filter(f => f.isVerified).map(f => f.name.trim().toLowerCase())));
+      await this.refreshReviews();
     } catch (e) { this.error.set(describeError(e)); }
+  }
+
+  /** An open comparison follows the decisions: it is read again with the page, and closed when its version is gone or cannot be read. */
+  private async refreshReviews(): Promise<void> {
+    const open = Object.keys(this.reviews());
+    if (!open.length) return;
+    const current = new Set(this.resumes().map(r => r.id));
+    const entries = await Promise.all(open.filter(id => current.has(id)).map(async id => [id, await this.api.resumeReview(id).catch(() => null)] as const));
+    this.reviews.set(Object.fromEntries(entries.filter((entry): entry is readonly [string, ResumeReview] => entry[1] !== null)));
+  }
+
+  /** Reads the keyword estimate of the master resume. A refusal of the API (no analysis, no master) is shown in the card, not as an error of the page. */
+  loadEstimate(): Promise<void> {
+    return this.run(async () => {
+      try {
+        this.estimate.set(await this.api.atsEstimate(this.jobId));
+        this.estimateProblem.set('');
+      } catch (e) {
+        if (!(e instanceof HttpErrorResponse) || e.status !== 409) throw e;
+        this.estimate.set(null);
+        this.estimateProblem.set(describeError(e));
+      }
+    }, false);
+  }
+
+  toggleReview(resume: ResumeVersion): Promise<void> {
+    if (this.reviews()[resume.id]) {
+      const rest: Record<string, ResumeReview> = { ...this.reviews() };
+      delete rest[resume.id];
+      this.reviews.set(rest);
+      return Promise.resolve();
+    }
+    return this.run(async () => {
+      const review = await this.api.resumeReview(resume.id);
+      this.reviews.set({ ...this.reviews(), [resume.id]: review });
+    }, false, true);
   }
 
   /**
@@ -389,7 +488,8 @@ export class JobDetailComponent {
   }
 
   evidenceWithdrawn(resume: ResumeVersion): boolean {
-    return this.verifiedFacts() !== null && resume.changes.some(c => c.evidence.length === 0 || c.evidence.some(e => this.isVerifiedNow(e) === false));
+    // A rejected change is not approved or written, so its evidence no longer matters.
+    return this.verifiedFacts() !== null && resume.changes.some(c => c.decision !== 'REJECTED' && (c.evidence.length === 0 || c.evidence.some(e => this.isVerifiedNow(e) === false)));
   }
 
   /** The points the evaluated parts of a fit score earned together. */
@@ -401,7 +501,9 @@ export class JobDetailComponent {
   /** Whether the posting was gone from its source when the source was last read in full. */
   gone(job: Job): boolean { return noLongerListed(job); }
 
-  analyze(): Promise<void> { return this.run(async () => { await this.api.analyzeJob(this.jobId); this.notify.success('Analysis and match complete.'); }); }
+  analyze(): Promise<void> { return this.run(async () => { await this.api.analyzeJob(this.jobId); this.clearEstimate(); this.notify.success('Analysis and match complete.'); }); }
+  /** An estimate made before a new analysis or another country compares with what no longer applies. */
+  private clearEstimate(): void { this.estimate.set(null); this.estimateProblem.set(''); }
   /** Works the score out again from the stored analysis, with the facts and the preferences as they are now. */
   updateScore(): Promise<void> { return this.run(async () => { await this.api.updateJobScore(this.jobId); this.notify.success('The score was worked out again.'); }); }
   prepare(): Promise<void> {
@@ -414,6 +516,7 @@ export class JobDetailComponent {
   setCountry(code: string): Promise<void> {
     return this.run(async () => {
       await this.api.setJobCountry(this.jobId, code || null);
+      this.clearEstimate();
       if (this.job()?.match) this.notify.info('The country is saved.' + this.scoreIsOlder());
     });
   }
@@ -453,12 +556,57 @@ export class JobDetailComponent {
       this.notify.info('Template changed. Request approval again before generating.');
     });
   }
+
+  counts(resume: ResumeVersion): DecisionCounts { return decisionCounts(resume); }
+  scope(resume: ResumeVersion): string { return approvalScope(resume); }
+  label(change: ResumeChange): string { return decisionLabel(change); }
+  accepted(change: ResumeChange): boolean { return isAccepted(change); }
+  decisionTone(change: ResumeChange): string { return isAccepted(change) ? 'success' : change.decision === 'REJECTED' ? 'danger' : ''; }
+
+  /**
+   * Records the user's decision on one change. A change is accepted only while its evidence is verified and it states
+   * nothing its facts do not; the API says why when it refuses. Deciding otherwise withdraws an approval asked for earlier.
+   */
+  decide(resume: ResumeVersion, change: ResumeChange, status: ResumeChangeDecision): Promise<void> {
+    const changeId = change.id;
+    if (!changeId) return Promise.resolve();
+    return this.run(async () => {
+      const updated = await this.api.decideResumeChange(resume.id, changeId, status);
+      if (resume.approvalId && !updated.approvalId) this.notify.info('The approval asked for earlier covered other changes, so it was withdrawn. Ask for approval again when you are done.');
+    }, true, true);
+  }
+
+  /** Accepts every undecided change, one after another. It stops at the first the API refuses, and shows the page as it is then. */
+  acceptAll(resume: ResumeVersion): Promise<void> {
+    return this.run(async () => {
+      try {
+        for (const change of resume.changes) {
+          if (change.id && change.decision === 'PROPOSED') await this.api.decideResumeChange(resume.id, change.id, 'ACCEPTED');
+        }
+      } finally { await this.load(); }
+    }, false, true);
+  }
+
+  requestApproval(resume: ResumeVersion): Promise<void> {
+    return this.run(async () => {
+      await this.api.requestResumeApproval(resume.id);
+      this.notify.success(`Approval asked for ${decisionCounts(resume).accepted} accepted change(s). Review it under Approvals; nothing is written until it is executed.`);
+    }, true, true);
+  }
   previewResume(resume: ResumeVersion): Promise<void> {
     return this.run(async () => {
       this.notify.previewResume(await this.api.resumePreview(resume.id));
     }, false);
   }
-  draftRecruiter(): Promise<void> { return this.run(async () => { await this.api.recruiterEmail(this.jobId, this.recipient); this.notify.success('Recruiter email drafted. Nothing has been sent.'); }); }
+  draftRecruiter(): Promise<void> {
+    return this.run(async () => {
+      const drafted = await this.api.recruiterEmail(this.jobId, this.recipient);
+      const notes = drafted.notes ?? [];
+      this.prepareNotes.set(notes);
+      if (notes.length) this.notify.info('Recruiter email drafted, with sentences left out; the note above the tabs names them. Nothing has been sent.');
+      else this.notify.success('Recruiter email drafted. Nothing has been sent.');
+    });
+  }
   saveContact(status: 'USER_PROVIDED' | 'NOT_FOUND'): Promise<void> {
     return this.run(async () => {
       await this.api.setRecruiterContact(this.jobId, status, null, status === 'NOT_FOUND' ? null : this.recipient, status === 'NOT_FOUND' ? null : this.contactSource);
@@ -466,8 +614,14 @@ export class JobDetailComponent {
     });
   }
 
-  private async run(action: () => Promise<void>, reload = true): Promise<void> {
+  /**
+   * Runs an action with the page marked busy, and reads the page again after it. An action taken deep in a tab also
+   * shows its error as a toast (`toastError`), as the page's alert stands above the tabs and may be out of view.
+   */
+  private async run(action: () => Promise<void>, reload = true, toastError = false): Promise<void> {
     this.busy.set(true); this.error.set('');
-    try { await action(); if (reload) await this.load(); } catch (e) { this.error.set(describeError(e)); } finally { this.busy.set(false); }
+    try { await action(); if (reload) await this.load(); }
+    catch (e) { const message = describeError(e); this.error.set(message); if (toastError) this.notify.error(message); }
+    finally { this.busy.set(false); }
   }
 }

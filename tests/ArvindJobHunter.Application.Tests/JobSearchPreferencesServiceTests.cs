@@ -555,6 +555,29 @@ public sealed class JobSearchPreferencesServiceTests
             Assert.DoesNotContain(written, entry.Details);
     }
 
+    // ---- Phase 4, step 4.5: the personal details a resume carries are the user's choice
+
+    [Fact]
+    public async Task ThePersonalDetailsOfAResume_AreNoneUntilChosen_KeptWhenARequestLeavesThemOut_AndOnlyTheOnesThereAre()
+    {
+        var kit = Create();
+
+        var fresh = await kit.Service.GetAsync(CancellationToken.None);
+        var chosen = await kit.Service.UpdateAsync(User, Request() with { ResumePersonalDetails = [" NATIONALITY ", "photo", "photo"] }, CancellationToken.None);
+        var leftOut = await kit.Service.UpdateAsync(User, Request(countries: ["Germany"]), CancellationToken.None);
+        var refused = await kit.Service.UpdateAsync(User, Request() with { ResumePersonalDetails = ["photo", "religion"] }, CancellationToken.None);
+        var emptied = await kit.Service.UpdateAsync(User, Request() with { ResumePersonalDetails = [] }, CancellationToken.None);
+
+        Assert.Empty(fresh.ResumePersonalDetails!);
+        // Written as their keys are, in their order.
+        Assert.Equal(["photo", "nationality"], chosen.Preferences!.ResumePersonalDetails);
+        Assert.Equal(["photo", "nationality"], leftOut.Preferences!.ResumePersonalDetails);
+        Assert.False(refused.Saved);
+        Assert.Equal("Not a personal detail of a resume: religion. They are: photo, dateOfBirth, nationality, maritalStatus.", Assert.Single(refused.Errors["resumePersonalDetails"]));
+        Assert.Empty(emptied.Preferences!.ResumePersonalDetails!);
+        Assert.Empty(kit.Stored.Value.ResumePersonalDetails);
+    }
+
     // ---- Step 2.5: the sources the user switched off
 
     [Fact]

@@ -126,13 +126,14 @@ With the API running, this script validates a representative end-to-end path inc
 - on a fresh install: loading the sample workspace, then verifying the sample skills the way a user would
 - job creation
 - analyze and prepare workflow execution, with the evidence of the proposed resume change
+- accepting each proposed change, and asking for approval of the accepted ones
 - approval enforcement before execution
 - approval and execution behavior
 - idempotency checks
 - audit coverage
 - logout flow
 
-A resume change needs a master resume and verified facts, so on a data directory that has neither the script loads the sample workspace first. Every check stops the script with an error when it does not hold, so a run that ends with "smoke test passed" has proved each of them: 401 without a session and after signing out, 409 for an execution before the approval, evidence on every proposed change, the result of the execution, and the same receipt for a repeated key. It also stops when no resume change is proposed, because there is then no approval to test.
+A resume change needs a master resume and verified facts, so on a data directory that has neither the script loads the sample workspace first. Every check stops the script with an error when it does not hold, so a run that ends with "smoke test passed" has proved each of them: 401 without a session and after signing out, evidence on every proposed change, no approval right after preparing and 409 for asking before any change is accepted, the application waiting for approval once it is asked for, 409 for an execution before the approval, the result of the execution, and the same receipt for a repeated key. It also stops when no resume change is proposed, because there is then no approval to test.
 
 The script signs up, or signs in as, a fixed test account and adds a job on every run. Point the API at a throw-away data directory first (`$env:Storage__DataDirectory`); against a data directory that already has a different account, the sign-in fails.
 

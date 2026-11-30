@@ -536,9 +536,30 @@ describe('JobSearchPreferencesComponent', () => {
     expect(sent().sponsorshipMode).toBe('OFF');
   });
 
+  // Phase 4, step 4.5: which personal details a resume carries is the user's choice, and none is chosen for them.
+  it('chooses no personal detail for a resume unless the user does, and sends the ones ticked', async () => {
+    await open(preferences({ preferredCountries: ['Germany'] }));
+    const box = (key: string) => fixture.nativeElement.querySelector(`input[name="detail-${key}"]`) as HTMLInputElement;
+
+    expect(['photo', 'dateOfBirth', 'nationality', 'maritalStatus'].map(key => box(key).checked)).toEqual([false, false, false, false]);
+    expect(fixture.nativeElement.querySelector('[data-testid="personal-details-hint"]').textContent).toContain('the app never adds one to a resume');
+
+    box('nationality').click();
+    box('photo').click();
+    await submit();
+    expect(sent().resumePersonalDetails).toEqual(['photo', 'nationality']);
+
+    await open(preferences({ preferredCountries: ['Germany'], resumePersonalDetails: ['dateOfBirth'] }));
+    expect(box('dateOfBirth').checked).toBe(true);
+    box('dateOfBirth').click();
+    await submit();
+    expect(sent().resumePersonalDetails).toEqual([]);
+  });
+
   it('names every setting the user has chosen when it saves, and the two that have a starting value once they are decided', async () => {
-    // Since step 2.5 the switches of the job sources are among them, while the app names sources to switch.
-    const chosen = ['disabledSources', 'linkedInProfileUrl', 'locationKeywords', 'preferredCountries', 'priorityCountries', 'roleFamilies', 'salaryExpectation', 'sponsorshipMode', 'workAuthorization', 'workModes'];
+    // Since step 2.5 the switches of the job sources are among them, while the app names sources to switch, and since
+    // step 4.5 the personal details chosen for a resume.
+    const chosen = ['disabledSources', 'linkedInProfileUrl', 'locationKeywords', 'preferredCountries', 'priorityCountries', 'resumePersonalDetails', 'roleFamilies', 'salaryExpectation', 'sponsorshipMode', 'workAuthorization', 'workModes'];
     await open(preferences({ preferredCountries: ['Germany'], salaryExpectation: ' EUR 85,000 ', workAuthorization: '  ' }));
 
     await submit();

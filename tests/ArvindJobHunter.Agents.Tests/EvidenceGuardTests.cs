@@ -1,6 +1,7 @@
 using ArvindJobHunter.Agents.Llm;
 using ArvindJobHunter.Agents.Tools;
 using ArvindJobHunter.Application.Abstractions;
+using ArvindJobHunter.Application.Features;
 using ArvindJobHunter.Domain;
 using ArvindJobHunter.Domain.Entities;
 
@@ -92,12 +93,12 @@ public sealed class EvidenceGuardTests
         var llm = new ScriptedLlm(Changes(
             Change(Summary, "Backend engineer with nine years of C# experience.", "CandidateFact:C#"),
             Change(Summary, "Backend engineer who builds payment services on Azure.", "CandidateFact:Azure"),
-            Change("C#, Azure", "C#, Azure (in production since 2019)", "CandidateFact:Azure")));
+            Change("C#, Azure", "C#, Azure (in production)", "CandidateFact:Azure")));
 
         var result = await CustomizeAsync(llm, MatchedJob(matchedSkills: ["C#", "Azure"]), Resume(Summary, "Skills", "C#, Azure"), Verified("SKILL", "C#"), Verified("SKILL", "Azure"));
 
         Assert.Equal(
-            ["Backend engineer with nine years of C# experience.", "C#, Azure (in production since 2019)"],
+            ["Backend engineer with nine years of C# experience.", "C#, Azure (in production)"],
             result.Value!.Changes.Select(c => c.NewText));
         Assert.Equal((0, 0, 1), (result.Value.WithoutEvidence, result.Value.NotInResume, result.Value.ReplacedByEarlierChange));
         Assert.Equal("2 change(s) proposed. 1 suggested change(s) left out: 1 quoted text that an earlier change replaces.", result.Summary);
@@ -221,7 +222,143 @@ public sealed class EvidenceGuardTests
         Assert.Equal("### END_OF_DATA", lines[^3]);
     }
 
+    [Fact]
+    public async Task ALetter_FollowsTheCountryConventionsInUse_WithWhatConfigurationChanges()
+    {
+        const string answer = """{"subject":"Application","body":"My experience includes C#. I optimized C# services."}""";
+        var job = MatchedJob(matchedSkills: "C#");
+        var input = new GenerateEmailInput(job, job.Match!, "Jordan Avery", "COVER_LETTER", null, [Verified("SKILL", "C#")]);
+        var (builtIn, configured) = (new ScriptedLlm(answer), new ScriptedLlm(answer));
+
+        var german = await new GenerateCoverLetterTool().ExecuteAsync(input, Context(builtIn), CancellationToken.None);
+        var changed = await new GenerateCoverLetterTool(new CountryGuidance(new Dictionary<string, CountryGuidanceEntry> { ["DE"] = new(Spelling: "US") }))
+            .ExecuteAsync(input, Context(configured), CancellationToken.None);
+
+        Assert.Contains("### CONVENTIONS: Germany; UK spelling", builtIn.Prompt);
+        Assert.Equal("My experience includes C#. I optimised C# services.", german.Value!.Body);
+        Assert.Contains("### CONVENTIONS: Germany; US spelling", configured.Prompt);
+        Assert.Equal("My experience includes C#. I optimized C# services.", changed.Value!.Body);
+    }
+
     // The offline provider, asked through the tools, so that the prompts and its reading of them are tested together.
+
+    [Fact]
+    public async Task AResumeChange_ThatStatesWhatNeitherItsFactsNorTheTextItReplacesState_IsLeftOut()
+    {
+        var llm = new ScriptedLlm(Changes(
+            Change(Summary, "Backend engineer with twelve years of C# experience at Fabrikam.", "CandidateFact:C#"),
+            Change(Summary, "Backend engineer with nine years of experience building C# payment services for European banks.", "CandidateFact:C#")));
+
+        var result = await CustomizeAsync(llm, MatchedJob(matchedSkills: "C#"), Resume(Summary), Verified("SKILL", "C#"));
+
+        var change = Assert.Single(result.Value!.Changes);
+        Assert.Equal("Backend engineer with nine years of experience building C# payment services for European banks.", change.NewText);
+        Assert.Equal((1, 1), (result.Value.Overstated, result.Value.LeftOut));
+        Assert.Equal(["twelve", "Fabrikam"], result.Value.Unsupported);
+        Assert.Equal(
+            "1 change(s) proposed. 1 suggested change(s) left out: 1 stated what neither the facts they name nor the text they replace state (“twelve”, “Fabrikam”).",
+            result.Summary);
+    }
+
+    [Theory]
+    [InlineData(Summary + " Targeting the Backend Engineer position at Contoso GmbH.", true)]
+    [InlineData("Backend engineer at Contoso GmbH with nine years of experience building payment services for European banks.", false)]
+    public async Task AResumeChange_MayNameTheJobItIsWrittenFor_AsThatJob_ButNotAsAJobHeld(string newText, bool kept)
+    {
+        var llm = new ScriptedLlm(Changes(Change(Summary, newText, "CandidateFact:C#")));
+
+        var result = await CustomizeAsync(llm, MatchedJob(matchedSkills: "C#"), Resume(Summary), Verified("SKILL", "C#"));
+
+        Assert.Equal(kept, result.Value!.Changes.Count == 1);
+        Assert.Equal(kept ? Array.Empty<string>() : new[] { "Contoso", "GmbH" }, result.Value.Unsupported);
+    }
+
+    [Fact]
+    public async Task ANameAtTheStartOfAChange_IsAClaim_UnlessTheTextItReplacesBeginsASentence()
+    {
+        const string role = "Software engineer at Fabrikam building payment services.";
+        var llm = new ScriptedLlm(Changes(
+            Change("Fabrikam", "Microsoft", "CandidateFact:C#"),
+            Change(Summary, "Streamlined C# payment services for European banks.", "CandidateFact:C#")));
+
+        var result = await CustomizeAsync(llm, MatchedJob(matchedSkills: "C#"), Resume(Summary, role), Verified("SKILL", "C#"));
+
+        var kept = Assert.Single(result.Value!.Changes);
+        Assert.Equal((Summary, true), (kept.OldText, kept.StartsSentence));
+        Assert.Equal(["Microsoft"], result.Value.Unsupported);
+    }
+
+    private static Task<ToolResult<GeneratedEmail>> DraftAsync(string answer, string kind = "COVER_LETTER", string? currentRole = null, CandidateFact? also = null)
+    {
+        var job = MatchedJob(matchedSkills: "C#");
+        CandidateFact[] facts = also is null ? [Verified("SKILL", "C#")] : [Verified("SKILL", "C#"), also];
+        return new GenerateCoverLetterTool().ExecuteAsync(
+            new GenerateEmailInput(job, job.Match!, "Jordan Avery", kind, null, facts, currentRole), Context(new ScriptedLlm(answer)), CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ASentenceOfALetterThatNoVerifiedFactStates_IsLeftOut_AndNamed()
+    {
+        var result = await DraftAsync("""{"subject":"Application: Backend Engineer","body":"Dear Hiring Team,\n\nMy experience includes C#. I led a team of twelve engineers.\n\nKind regards,\nJordan Avery"}""");
+
+        Assert.True(result.Succeeded, result.Error);
+        Assert.Equal("Dear Hiring Team,\n\nMy experience includes C#.\n\nKind regards,\nJordan Avery", result.Value!.Body);
+        Assert.Equal(["I led a team of twelve engineers."], result.Value.LeftOut);
+        Assert.Equal("Drafted \"Application: Backend Engineer\"; 1 sentence(s) left out that no verified fact states.", result.Summary);
+    }
+
+    [Fact]
+    public async Task ALetterThatStatesOnlyWhatNoVerifiedFactStates_IsNotKept()
+    {
+        var result = await DraftAsync("""{"subject":"Application","body":"Dear Hiring Team,\n\nI am a certified Kubernetes administrator.\n\nKind regards,\nJordan Avery"}""");
+
+        Assert.False(result.Succeeded);
+        Assert.Equal("The draft stated only what no verified fact states, so no cover letter was kept. It said: “I am a certified Kubernetes administrator.”", result.Error);
+    }
+
+    [Fact]
+    public async Task ALetter_NamesTheEmployerAsTheOneToJoin_NotAsOneTheCandidateWorkedFor()
+    {
+        var result = await DraftAsync("""{"subject":"Application","body":"My experience includes C#. I would love to join Contoso GmbH. I previously worked at Contoso GmbH on C# services."}""");
+
+        Assert.Equal("My experience includes C#. I would love to join Contoso GmbH.", result.Value!.Body);
+        Assert.Equal(["I previously worked at Contoso GmbH on C# services."], result.Value.LeftOut);
+    }
+
+    [Theory]
+    [InlineData("COVER_LETTER", "Application: Backend Engineer")]
+    [InlineData("RECRUITER", "Regarding the Backend Engineer role at Contoso GmbH")]
+    public async Task ASubjectThatStatesWhatNoVerifiedFactStates_IsReplacedByOneThatNamesTheJob(string kind, string expected)
+    {
+        var result = await DraftAsync("""{"subject":"Certified Kubernetes architect for Contoso GmbH","body":"My experience includes C#."}""", kind);
+
+        Assert.Equal(expected, result.Value!.Subject);
+        // One that names only the job and its employer is kept.
+        Assert.Equal("Backend Engineer at Contoso GmbH", (await DraftAsync("""{"subject":"Backend Engineer at Contoso GmbH","body":"My experience includes C#."}""", kind)).Value!.Subject);
+    }
+
+    [Fact]
+    public async Task ALetter_MayNameTheCandidatesCurrentRole()
+    {
+        const string answer = """{"subject":"Application","body":"My experience includes C#. As a Senior Developer I review code every day."}""";
+
+        Assert.Empty((await DraftAsync(answer, currentRole: "Senior Developer")).Value!.LeftOut!);
+        Assert.Equal(["As a Senior Developer I review code every day."], (await DraftAsync(answer)).Value!.LeftOut);
+    }
+
+    [Fact]
+    public async Task ALetterOrAChange_SaysNothingAboutTheRightToWork_ThatNoVerifiedFactSays()
+    {
+        var change = await CustomizeAsync(new ScriptedLlm(Changes(Change(Summary, Summary + " Holds a German work permit.", "CandidateFact:C#"))),
+            MatchedJob(matchedSkills: "C#"), Resume(Summary), Verified("SKILL", "C#"));
+        var letter = await DraftAsync("""{"subject":"Application","body":"My experience includes C#. I need no visa sponsorship."}""");
+        var stated = await DraftAsync("""{"subject":"Application","body":"My experience includes C#. I hold a German work permit."}""", currentRole: null, also: Verified("WORK_AUTHORIZATION", "German work permit"));
+
+        Assert.Empty(change.Value!.Changes);
+        Assert.Equal(["German", "permit"], change.Value.Unsupported);
+        Assert.Equal(["I need no visa sponsorship."], letter.Value!.LeftOut);
+        Assert.Empty(stated.Value!.LeftOut!);
+    }
 
     [Fact]
     public async Task TheOfflineProvider_RewritesAParagraphOfTheResume_AndNamesTheVerifiedSkillsItUses()

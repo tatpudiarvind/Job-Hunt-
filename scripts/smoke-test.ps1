@@ -58,30 +58,40 @@ Write-Host "analyzed status:" $analyzed.job.status "score:" $analyzed.job.match.
 Write-Host "tool calls:" (($analyzed.run.toolCalls | ForEach-Object { $_.toolName }) -join ',')
 
 $prepared = Invoke-RestMethod -Method Post "$base/api/jobs/$($job.id)/prepare" -Headers $h
-Write-Host "resume changes:" (Items $prepared.resume.changes).Count "approval:" $prepared.resumeApproval.id $prepared.resumeApproval.status
+Write-Host "resume changes:" (Items $prepared.resume.changes).Count "decisions:" ((Items ($prepared.resume.changes | ForEach-Object { $_.decision })) -join ',')
 Write-Host "cover letter:" $prepared.coverLetter.subject
 foreach ($note in (Items $prepared.notes)) { Write-Host "note:" $note }
-if (-not $prepared.resumeApproval) {
+if (-not $prepared.resume) {
   throw "No resume change was proposed, so there is no approval to test. A change needs a master resume and verified facts: see the notes above."
 }
 Write-Host "evidence:" ((Items ($prepared.resume.changes | ForEach-Object { $_.evidence })) -join ',')
 foreach ($change in (Items $prepared.resume.changes)) {
   if ((Items $change.evidence).Count -eq 0) { throw "FAIL: a resume change was proposed without evidence: $($change.newText)" }
+  Expect "decision on $($change.id) before the user decides" $change.decision 'PROPOSED'
 }
+# Nothing is put up for approval by itself: the user accepts each change first.
+Expect 'approval after prepare' ($null -eq $prepared.resumeApproval) $true
+Expect 'approval before any change is accepted' (StatusOf { Invoke-RestMethod -Method Post "$base/api/resumes/$($prepared.resume.id)/request-approval" -Headers $h }) 409
+foreach ($change in (Items $prepared.resume.changes)) {
+  $decided = Invoke-RestMethod -Method Post "$base/api/resumes/$($prepared.resume.id)/changes/$($change.id)/decision" -Headers $h -ContentType 'application/json' -Body (J @{status='ACCEPTED'})
+  Expect "decision on $($change.id)" ((Items $decided.changes) | Where-Object { $_.id -eq $change.id }).decision 'ACCEPTED'
+}
+$resumeApproval = Invoke-RestMethod -Method Post "$base/api/resumes/$($prepared.resume.id)/request-approval" -Headers $h
+Write-Host "approval:" $resumeApproval.id $resumeApproval.status "-" $resumeApproval.summary
 
 $apps = Items (Invoke-RestMethod "$base/api/applications" -Headers $h)
-Write-Host "application status:" ($apps | Where-Object { $_.jobId -eq $job.id }).status
+Expect 'application status' ($apps | Where-Object { $_.jobId -eq $job.id }).status 'AWAITING_APPROVAL'
 
 # Nothing runs before it is approved: the request is refused with 409.
-Expect 'execute before approval' (StatusOf { Invoke-RestMethod -Method Post "$base/api/approvals/$($prepared.resumeApproval.id)/execute" -Headers $h -ContentType 'application/json' -Body (J @{idempotencyKey=$key}) }) 409
+Expect 'execute before approval' (StatusOf { Invoke-RestMethod -Method Post "$base/api/approvals/$($resumeApproval.id)/execute" -Headers $h -ContentType 'application/json' -Body (J @{idempotencyKey=$key}) }) 409
 
-$approved = Invoke-RestMethod -Method Post "$base/api/approvals/$($prepared.resumeApproval.id)/approve" -Headers $h -ContentType 'application/json' -Body (J @{note='ok'})
+$approved = Invoke-RestMethod -Method Post "$base/api/approvals/$($resumeApproval.id)/approve" -Headers $h -ContentType 'application/json' -Body (J @{note='ok'})
 Expect 'approval after approving' $approved.status 'APPROVED'
 
-$receipt = Invoke-RestMethod -Method Post "$base/api/approvals/$($prepared.resumeApproval.id)/execute" -Headers $h -ContentType 'application/json' -Body (J @{idempotencyKey=$key})
+$receipt = Invoke-RestMethod -Method Post "$base/api/approvals/$($resumeApproval.id)/execute" -Headers $h -ContentType 'application/json' -Body (J @{idempotencyKey=$key})
 Write-Host "receipt:" $receipt.result $receipt.mode "-" $receipt.message
 Expect 'execution result' $receipt.result 'SUCCESS'
-$receipt2 = Invoke-RestMethod -Method Post "$base/api/approvals/$($prepared.resumeApproval.id)/execute" -Headers $h -ContentType 'application/json' -Body (J @{idempotencyKey=$key})
+$receipt2 = Invoke-RestMethod -Method Post "$base/api/approvals/$($resumeApproval.id)/execute" -Headers $h -ContentType 'application/json' -Body (J @{idempotencyKey=$key})
 Expect 'same receipt when executed again with the same key' ($receipt.id -eq $receipt2.id) $true
 
 $dash = Invoke-RestMethod "$base/api/dashboard" -Headers $h

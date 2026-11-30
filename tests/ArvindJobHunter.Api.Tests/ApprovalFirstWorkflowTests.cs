@@ -45,6 +45,9 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
 
     public ApprovalFirstWorkflowTests(ApiFactory factory) => this.factory = factory;
 
+    private static async Task<JsonElement> ApplicationOfAsync(HttpClient client, Guid jobId) =>
+        (await client.GetFromJsonAsync<JsonElement>("/api/applications")).EnumerateArray().Single(a => a.GetProperty("jobId").GetGuid() == jobId);
+
     private async Task<HttpClient> AuthenticatedClientAsync()
     {
         var client = factory.CreateClient();
@@ -244,18 +247,27 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
         var prepared = await client.PostAsync($"/api/jobs/{jobId}/prepare", null);
         prepared.EnsureSuccessStatusCode();
         var preparedResult = await prepared.Content.ReadFromJsonAsync<JsonElement>();
-        var approval = preparedResult.GetProperty("resumeApproval");
-        Assert.Equal("PENDING", approval.GetProperty("status").GetString());
-        var approvalId = approval.GetProperty("id").GetGuid();
+        // The changes wait for the user's decisions: nothing is put up for approval yet.
+        Assert.Equal(JsonValueKind.Null, preparedResult.GetProperty("resumeApproval").ValueKind);
         Assert.Equal("DRAFT", preparedResult.GetProperty("coverLetter").GetProperty("status").GetString());
+        var resumeId = preparedResult.GetProperty("resume").GetProperty("id").GetGuid();
         var change = Assert.Single(preparedResult.GetProperty("resume").GetProperty("changes").EnumerateArray());
         Assert.Equal(summary, change.GetProperty("oldText").GetString());
         Assert.NotEmpty(change.GetProperty("evidence").EnumerateArray());
+        Assert.Equal(("c1", "PROPOSED"), (change.GetProperty("id").GetString(), change.GetProperty("decision").GetString()));
         Assert.Empty(preparedResult.GetProperty("notes").EnumerateArray());
+        Assert.Equal("RESUME_PREPARED", (await ApplicationOfAsync(client, jobId)).GetProperty("status").GetString());
 
-        var applications = await client.GetFromJsonAsync<JsonElement>("/api/applications");
-        var app = applications.EnumerateArray().Single(a => a.GetProperty("jobId").GetGuid() == jobId);
-        Assert.Equal("AWAITING_APPROVAL", app.GetProperty("status").GetString());
+        var tooEarly = await client.PostAsync($"/api/resumes/{resumeId}/request-approval", null);
+        Assert.Equal(HttpStatusCode.Conflict, tooEarly.StatusCode);
+        var accepted = await client.PostAsJsonAsync($"/api/resumes/{resumeId}/changes/c1/decision", new { status = "ACCEPTED" });
+        accepted.EnsureSuccessStatusCode();
+        var requested = await client.PostAsync($"/api/resumes/{resumeId}/request-approval", null);
+        requested.EnsureSuccessStatusCode();
+        var approval = await requested.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("PENDING", approval.GetProperty("status").GetString());
+        var approvalId = approval.GetProperty("id").GetGuid();
+        Assert.Equal("AWAITING_APPROVAL", (await ApplicationOfAsync(client, jobId)).GetProperty("status").GetString());
 
         var key = $"k-{Guid.NewGuid():N}";
         var premature = await client.PostAsJsonAsync($"/api/approvals/{approvalId}/execute", new { idempotencyKey = key });

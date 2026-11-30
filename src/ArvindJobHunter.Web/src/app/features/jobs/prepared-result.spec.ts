@@ -13,9 +13,16 @@ describe('describePrepared', () => {
       .toBe('Nothing was prepared. No resume change was proposed: no fact about you is verified yet. No cover letter was drafted.');
   });
 
-  it('names what was prepared and points to the approval', () => {
+  it('names what was prepared and points to the approval, as an earlier API asked for one at once', () => {
     expect(describePrepared({ resume, coverLetter, resumeApproval, notes: [] }))
       .toBe('Resume changes proposed. Approve them in Approvals before anything is written. Cover letter drafted.');
+  });
+
+  it('asks the user to decide on each proposed change before asking for approval', () => {
+    const proposed = { changes: [{}, {}] } as ResumeVersion;
+
+    expect(describePrepared({ resume: proposed, coverLetter, resumeApproval: null, notes: [] }))
+      .toBe('2 resume change(s) proposed. Accept or reject each one under “Resume & emails”, then ask for approval of the ones you accepted. Cover letter drafted.');
   });
 
   it('adds what was left out to what was prepared', () => {

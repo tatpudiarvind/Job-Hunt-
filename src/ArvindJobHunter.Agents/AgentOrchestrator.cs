@@ -14,6 +14,9 @@ public sealed record JobPipelineResult(AgentRun Run, Job Job, ResumeVersion? Res
     public IReadOnlyList<string> Notes { get; init; } = [];
 }
 
+/// <summary>A drafted email, and what was left out of the model's draft and why.</summary>
+public sealed record DraftedEmail(EmailDraft Draft, IReadOnlyList<string> Notes);
+
 /// <summary>An agent workflow failed after its run was recorded. The run, including the failed tool call, is persisted as FAILED.</summary>
 public sealed class AgentRunFailedException(Guid runId, string message, Exception innerException) : InvalidOperationException(message, innerException)
 {
@@ -119,7 +122,6 @@ public sealed class AgentOrchestrator(
         var session = await StartAsync("ApplicationPreparationAgent", "PrepareApplication", job, userId, cancellationToken);
         ResumeVersion? resume = null;
         EmailDraft? letter = null;
-        ApprovalRequest? approval = null;
         var notes = new List<string>();
         try
         {
@@ -142,14 +144,13 @@ public sealed class AgentOrchestrator(
             {
                 var changes = await InvokeAsync<CustomizeResumeInput, ResumeChangeProposal>(session, "CustomizeResumeTool",
                     new CustomizeResumeInput(job, job.Match!, resumeDoc.Value, verified), cancellationToken);
-                // A resume version and its approval exist only for changes that passed the checks. When none did,
-                // there is nothing to approve, and the user is told why instead.
+                // A resume version exists only for changes that passed the checks. When none did, there is nothing to
+                // review, and the user is told why instead. Approval is asked for once the user has accepted changes.
                 if (changes.Succeeded && changes.Value is { Changes.Count: > 0 } proposal)
                 {
-                    // The model took its time. A job that was deleted meanwhile gets no resume version and no approval.
+                    // The model took its time. A job that was deleted meanwhile gets no resume version.
                     await ThrowIfDeletedAsync(job.Id, cancellationToken);
                     resume = await resumes.ProposeAsync(job.Id, proposal.Changes, userId, cancellationToken, countryCode);
-                    approval = await resumes.RequestApprovalAsync(resume.Id, userId, cancellationToken);
                     if (proposal.LeftOut > 0) notes.Add(changes.Summary);
                 }
                 else
@@ -160,13 +161,14 @@ public sealed class AgentOrchestrator(
             }
 
             var email = await InvokeAsync<GenerateEmailInput, GeneratedEmail>(session, "GenerateCoverLetterTool",
-                new GenerateEmailInput(job, job.Match!, profile?.Name ?? "Candidate", "COVER_LETTER", null, verified), cancellationToken);
+                new GenerateEmailInput(job, job.Match!, profile?.Name ?? "Candidate", "COVER_LETTER", null, verified, profile?.CurrentRole), cancellationToken);
             // Again after the model's second answer: no letter for a job that is gone, and no application made anew
             // for it. Deleting a job deletes its application, and this would bring one back with nothing to belong to.
             await ThrowIfDeletedAsync(job.Id, cancellationToken);
             if (email.Succeeded && email.Value is not null)
             {
                 letter = await emails.CreateAsync(job.Id, "COVER_LETTER", "", email.Value.Subject, email.Value.Body, userId, cancellationToken);
+                if (email.Value.LeftOut is { Count: > 0 } leftOut) notes.Add(LeftOutNote("The cover letter", leftOut));
             }
             else
             {
@@ -184,18 +186,16 @@ public sealed class AgentOrchestrator(
                 application = await applications.TryAdvanceAsync(application, ApplicationStatus.SHORTLISTED, "Application preparation started.", userId, cancellationToken);
             }
 
-            // The history says that resume changes were proposed only when they were.
+            // The history says that resume changes were proposed only when they were. They wait for the user's
+            // decisions; approval is asked for from the job page once some are accepted.
             if (resume is not null)
             {
-                application = await applications.TryAdvanceAsync(application, ApplicationStatus.RESUME_PREPARED, "Resume changes proposed.", userId, cancellationToken);
-                if (approval is not null)
-                {
-                    await applications.TryAdvanceAsync(application, ApplicationStatus.AWAITING_APPROVAL, "Awaiting approval of resume changes.", userId, cancellationToken);
-                }
+                await applications.TryAdvanceAsync(application, ApplicationStatus.RESUME_PREPARED, "Resume changes proposed.", userId, cancellationToken);
             }
 
             session.Run = session.Run.Complete();
-            return new JobPipelineResult(session.Run, job, resume, letter, approval) { Notes = notes };
+            // No approval yet: the user accepts or rejects each change first, then asks for approval of the accepted ones.
+            return new JobPipelineResult(session.Run, job, resume, letter, null) { Notes = notes };
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -213,7 +213,8 @@ public sealed class AgentOrchestrator(
         }
     }
 
-    public async Task<EmailDraft> DraftRecruiterEmailAsync(Guid jobId, string recipient, Guid userId, CancellationToken cancellationToken)
+    /// <summary>Drafts an email to a recruiter. <see cref="DraftedEmail.Notes"/> names the sentences of the draft that were left out, and why.</summary>
+    public async Task<DraftedEmail> DraftRecruiterEmailAsync(Guid jobId, string recipient, Guid userId, CancellationToken cancellationToken)
     {
         var job = await jobs.GetAsync(jobId, cancellationToken) ?? throw new KeyNotFoundException("Job not found.");
         if ((await facts.ListVerifiedAsync(cancellationToken)).Count == 0) throw new NoVerifiedFactsException();
@@ -224,12 +225,12 @@ public sealed class AgentOrchestrator(
             var verified = await facts.ListVerifiedAsync(cancellationToken);
             var profile = await profiles.GetCurrentAsync(cancellationToken);
             var email = await InvokeAsync<GenerateEmailInput, GeneratedEmail>(session, "GenerateCoverLetterTool",
-                new GenerateEmailInput(job, job.Match!, profile?.Name ?? "Candidate", "RECRUITER", recipient, verified), cancellationToken);
+                new GenerateEmailInput(job, job.Match!, profile?.Name ?? "Candidate", "RECRUITER", recipient, verified, profile?.CurrentRole), cancellationToken);
             if (!email.Succeeded || email.Value is null) throw new InvalidOperationException($"Email generation failed: {email.Error ?? "no output"}");
             await ThrowIfDeletedAsync(job.Id, cancellationToken);
             var draft = await emails.CreateAsync(job.Id, "RECRUITER", recipient, email.Value.Subject, email.Value.Body, userId, cancellationToken);
             session.Run = session.Run.Complete();
-            return draft;
+            return new DraftedEmail(draft, email.Value.LeftOut is { Count: > 0 } leftOut ? [LeftOutNote("The email", leftOut)] : []);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -255,6 +256,10 @@ public sealed class AgentOrchestrator(
     {
         if (await jobs.GetAsync(jobId, cancellationToken) is null) throw new JobDeletedDuringRunException();
     }
+
+    private static string LeftOutNote(string what, IReadOnlyList<string> leftOut) =>
+        $"{what} leaves out {leftOut.Count} sentence(s) of the draft that stated what no verified fact states: {GenerateCoverLetterTool.Quote(leftOut)} " +
+        "If one is true, add the fact on the Profile page, verify it, and draft again.";
 
     private async Task<AgentSession> StartAsync(string agent, string workflow, Job job, Guid userId, CancellationToken cancellationToken)
     {

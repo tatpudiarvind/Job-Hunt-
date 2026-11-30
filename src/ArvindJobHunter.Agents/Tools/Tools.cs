@@ -128,12 +128,14 @@ public sealed record CustomizeResumeInput(Job Job, JobMatch Match, ResumeDocumen
 
 /// <summary>
 /// The changes that may be shown to the user, and how many the model suggested that may not: those that name no
-/// verified fact as evidence, those whose original text is not in the resume, and those whose original text an
-/// earlier change in the same proposal already replaces.
+/// verified fact as evidence, those whose original text is not in the resume, those whose original text an earlier
+/// change in the same proposal already replaces, and those that state what neither the facts they name nor the text
+/// they replace state (<see cref="Overstated"/>, with what they stated in <see cref="Unsupported"/>).
 /// </summary>
-public sealed record ResumeChangeProposal(IReadOnlyList<ResumeChange> Changes, int WithoutEvidence = 0, int NotInResume = 0, int ReplacedByEarlierChange = 0)
+public sealed record ResumeChangeProposal(IReadOnlyList<ResumeChange> Changes, int WithoutEvidence = 0, int NotInResume = 0, int ReplacedByEarlierChange = 0,
+    int Overstated = 0, IReadOnlyList<string>? Unsupported = null)
 {
-    public int LeftOut => WithoutEvidence + NotInResume + ReplacedByEarlierChange;
+    public int LeftOut => WithoutEvidence + NotInResume + ReplacedByEarlierChange + Overstated;
 }
 
 public sealed class CustomizeResumeTool : IAgentTool<CustomizeResumeInput, ResumeChangeProposal>
@@ -173,9 +175,12 @@ public sealed class CustomizeResumeTool : IAgentTool<CustomizeResumeInput, Resum
 
         var factNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var fact in input.VerifiedFacts) factNames.TryAdd(fact.Name.Trim(), fact.Name);
+        var vocabulary = ClaimEvidence.Vocabulary(input.VerifiedFacts.Where(fact => fact.FactType == "SKILL").Select(fact => fact.Name)
+            .Concat(input.Job.Analysis?.RequiredSkills ?? []).Concat(input.Job.Analysis?.NiceToHaveSkills ?? []));
 
         var changes = new List<ResumeChange>();
-        var (withoutEvidence, notInResume, replacedByEarlierChange) = (0, 0, 0);
+        var (withoutEvidence, notInResume, replacedByEarlierChange, overstated) = (0, 0, 0, 0);
+        var unsupported = new List<string>();
         // The resume text as the changes accepted so far leave it.
         var current = paragraphs.Select(p => p.Text).ToList();
         foreach (var change in parsed.Changes ?? [])
@@ -203,6 +208,21 @@ public sealed class CustomizeResumeTool : IAgentTool<CustomizeResumeInput, Resum
                 continue;
             }
 
+            // The new text may state only what the facts it names, or the text it replaces, state. It may name the job
+            // it is written for as that job. It stands where the original text stands: a capital at its start says
+            // nothing by itself only where the original text begins a sentence.
+            var cited = input.VerifiedFacts.Where(fact => evidence.Contains(ReferencePrefix + fact.Name, StringComparer.OrdinalIgnoreCase))
+                .SelectMany(fact => new[] { fact.Name, fact.Value }).Append(oldText);
+            var source = paragraphs.First(p => p.Text.Contains(oldText, StringComparison.Ordinal)).Text;
+            var startsSentence = ClaimEvidence.BeginsSentence(source, source.IndexOf(oldText, StringComparison.Ordinal));
+            var claims = ClaimEvidence.Find(change.NewText, cited, vocabulary, [input.Job.Title], [input.Job.Company], startsSentence);
+            if (!claims.None)
+            {
+                overstated++;
+                unsupported.AddRange(claims.Numbers.Concat(claims.Names));
+                continue;
+            }
+
             // The writer applies the changes one after another, each to the text the earlier ones left, in the first
             // paragraph that has the original text. The same is done here: a change whose original text an earlier
             // change already replaced would be approved and then skipped.
@@ -215,10 +235,12 @@ public sealed class CustomizeResumeTool : IAgentTool<CustomizeResumeInput, Resum
 
             var at = current[target].IndexOf(oldText, StringComparison.Ordinal);
             current[target] = current[target][..at] + change.NewText + current[target][(at + oldText.Length)..];
-            changes.Add(new ResumeChange(string.IsNullOrWhiteSpace(change.Section) ? "GENERAL" : change.Section.Trim(), oldText, change.NewText, evidence));
+            changes.Add(new ResumeChange(string.IsNullOrWhiteSpace(change.Section) ? "GENERAL" : change.Section.Trim(), oldText, change.NewText, evidence,
+                StartsSentence: startsSentence));
         }
 
-        var proposal = new ResumeChangeProposal(changes, withoutEvidence, notInResume, replacedByEarlierChange);
+        var proposal = new ResumeChangeProposal(changes, withoutEvidence, notInResume, replacedByEarlierChange, overstated,
+            unsupported.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
         return ToolResult<ResumeChangeProposal>.Ok(proposal, Summarize(proposal));
     }
 
@@ -241,6 +263,9 @@ public sealed class CustomizeResumeTool : IAgentTool<CustomizeResumeInput, Resum
         if (proposal.WithoutEvidence > 0) reasons.Add($"{proposal.WithoutEvidence} named no verified fact as evidence");
         if (proposal.NotInResume > 0) reasons.Add($"{proposal.NotInResume} did not quote the resume");
         if (proposal.ReplacedByEarlierChange > 0) reasons.Add($"{proposal.ReplacedByEarlierChange} quoted text that an earlier change replaces");
+        if (proposal.Overstated > 0)
+            reasons.Add($"{proposal.Overstated} stated what neither the facts they name nor the text they replace state " +
+                        $"({string.Join(", ", (proposal.Unsupported ?? []).Take(5).Select(claim => $"“{claim}”"))})");
         return $"{summary} {proposal.LeftOut} suggested change(s) left out: {string.Join(", ", reasons)}.";
     }
 
@@ -248,11 +273,15 @@ public sealed class CustomizeResumeTool : IAgentTool<CustomizeResumeInput, Resum
     private sealed record ChangeDto(string? Section, string? OldText, string? NewText, List<string>? Evidence);
 }
 
-public sealed record GenerateEmailInput(Job Job, JobMatch Match, string CandidateName, string Kind, string? Recipient, IReadOnlyList<CandidateFact>? VerifiedFacts = null);
+public sealed record GenerateEmailInput(Job Job, JobMatch Match, string CandidateName, string Kind, string? Recipient, IReadOnlyList<CandidateFact>? VerifiedFacts = null,
+    string? CurrentRole = null);
 
-public sealed record GeneratedEmail(string Subject, string Body);
+/// <param name="LeftOut">Sentences of the draft that stated what no verified fact states, and were taken out.</param>
+public sealed record GeneratedEmail(string Subject, string Body, IReadOnlyList<string>? LeftOut = null);
 
-public sealed class GenerateCoverLetterTool : IAgentTool<GenerateEmailInput, GeneratedEmail>
+/// <summary>Drafts a cover letter or a recruiter email from verified facts, in the conventions of the job's country.</summary>
+/// <param name="guidance">The country conventions in use, with what configuration changes; the built-in ones when none is given.</param>
+public sealed class GenerateCoverLetterTool(CountryGuidance? guidance = null) : IAgentTool<GenerateEmailInput, GeneratedEmail>
 {
     public string Name => "GenerateCoverLetterTool";
     public string Description => "Drafts a cover letter or recruiter email from verified facts. Never sends.";
@@ -261,31 +290,60 @@ public sealed class GenerateCoverLetterTool : IAgentTool<GenerateEmailInput, Gen
     public async Task<ToolResult<GeneratedEmail>> ExecuteAsync(GenerateEmailInput input, ToolContext context, CancellationToken cancellationToken)
     {
         var recruiter = input.Kind == "RECRUITER";
+        var what = recruiter ? "an email" : "a cover letter";
         // A letter says things about the candidate. With nothing verified there is nothing it may say, and a model
         // asked anyway would fill the page with claims nobody confirmed.
         if (input.VerifiedFacts is not { Count: > 0 } verified)
         {
             return ToolResult<GeneratedEmail>.Fail(
-                $"No fact about you is verified yet, and {(recruiter ? "an email" : "a cover letter")} is written only from verified facts. Verify the ones you want to use on the Profile page.");
+                $"No fact about you is verified yet, and {what} is written only from verified facts. Verify the ones you want to use on the Profile page.");
         }
 
         var schema = recruiter ? "RecruiterEmail" : "CoverLetter";
-        var country = input.Job.ResolveCountryCode() is { } code ? CountryProfiles.Get(code) : null;
+        var country = input.Job.ResolveCountryCode() is { } code ? (guidance ?? CountryGuidance.BuiltIn).Get(code) : null;
         var style = country is null ? "" : $"### CONVENTIONS: {country.Name}; {country.Spelling} spelling; keep it under one page.\n";
+        var sent = verified.Take(Prompts.MaxFacts).ToList();
         var prompt = $"### JOB_TITLE: {Prompts.Line(input.Job.Title)}\n### COMPANY: {Prompts.Line(input.Job.Company)}\n### CANDIDATE_NAME: {Prompts.Line(input.CandidateName)}\n" +
                      $"### MATCHED_SKILLS: {Prompts.List(Prompts.VerifiedSkills(input.Match, verified))}\n" +
-                     $"### VERIFIED_FACTS:\n{Prompts.Facts(verified)}\n" + style + Prompts.EndOfData + "\n\n" +
+                     $"### VERIFIED_FACTS:\n{Prompts.Facts(sent)}\n" + style + Prompts.EndOfData + "\n\n" +
                      "Use only the verified facts; do not invent employers, numbers or degrees. Return JSON: {\"subject\":\"\",\"body\":\"\"}";
         var response = await context.Llm.CompleteAsync(new LlmRequest(Prompts.Guardrail, [new("user", prompt)], schema, 0.5), cancellationToken);
-        var parsed = LlmJson.Parse<GeneratedEmail>(response.Content);
+        var parsed = LlmJson.Parse<EmailDto>(response.Content);
         if (string.IsNullOrWhiteSpace(parsed.Subject) || string.IsNullOrWhiteSpace(parsed.Body))
         {
             return ToolResult<GeneratedEmail>.Fail("The LLM response did not contain both a subject and a body.");
         }
-        if (country is not null) parsed = parsed with { Body = CountryResumeAdvisor.ToSpelling(parsed.Body, country.Spelling) };
 
-        return ToolResult<GeneratedEmail>.Ok(parsed, $"Drafted \"{parsed.Subject}\"");
+        var (subject, body) = (parsed.Subject, parsed.Body);
+        if (country is not null) body = CountryResumeAdvisor.ToSpelling(body, country.Spelling);
+
+        // Each sentence may state only what the facts that were sent state, besides the candidate's name and current
+        // role. The role applied for may be named as that role, and its employer as the one the candidate wants to join.
+        var evidence = sent.SelectMany(fact => new[] { fact.Name, fact.Value }).Append(input.CandidateName).Append(input.CurrentRole).ToList();
+        var vocabulary = ClaimEvidence.Vocabulary(sent.Where(fact => fact.FactType == "SKILL").Select(fact => fact.Name)
+            .Concat(input.Job.Analysis?.RequiredSkills ?? []).Concat(input.Job.Analysis?.NiceToHaveSkills ?? []));
+        var letter = LetterEvidence.Check(body, evidence, vocabulary, input.Job.Title, input.Job.Company);
+        if (letter.SentencesKept == 0)
+        {
+            return ToolResult<GeneratedEmail>.Fail(
+                $"The draft stated only what no verified fact states, so no {(recruiter ? "email" : "cover letter")} was kept. It said: {Quote(letter.LeftOut)}");
+        }
+
+        // A subject names the role and the employer, so both stand for it; anything else it states must stand in the facts.
+        if (!ClaimEvidence.Find(subject, evidence.Append(input.Job.Title).Append(input.Job.Company), vocabulary, [input.Job.Title], [input.Job.Company]).None)
+        {
+            subject = recruiter ? $"Regarding the {input.Job.Title} role at {input.Job.Company}" : $"Application: {input.Job.Title}";
+        }
+
+        var email = new GeneratedEmail(subject.Trim(), letter.Body, letter.LeftOut);
+        return ToolResult<GeneratedEmail>.Ok(email,
+            letter.LeftOut.Count == 0 ? $"Drafted \"{email.Subject}\"" : $"Drafted \"{email.Subject}\"; {letter.LeftOut.Count} sentence(s) left out that no verified fact states.");
     }
+
+    internal static string Quote(IEnumerable<string> sentences) =>
+        string.Join(" ", sentences.Take(3).Select(sentence => $"“{(sentence.Length > 160 ? sentence[..159] + "…" : sentence)}”"));
+
+    private sealed record EmailDto(string? Subject, string? Body);
 }
 
 /// <summary>Marker registrations for high-risk tools. They exist in the registry for visibility but agents cannot resolve them.</summary>

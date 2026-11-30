@@ -116,7 +116,8 @@ public static class JobEndpoints
             catch (AgentRunFailedException ex) { return AgentFailed(ex); }
         });
 
-        group.MapPost("/{id:guid}/recruiter-email", async Task<IResult> (Guid id, RecruiterEmailRequest request, ClaimsPrincipal user, AgentOrchestrator orchestrator, JobService jobs, CancellationToken ct) =>
+        group.MapPost("/{id:guid}/recruiter-email", async Task<IResult> (Guid id, RecruiterEmailRequest request, ClaimsPrincipal user, AgentOrchestrator orchestrator, JobService jobs,
+            Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions> json, CancellationToken ct) =>
         {
             try
             {
@@ -130,11 +131,24 @@ public static class JobEndpoints
                     recipient = contact.Email!;
                 }
 
-                return Results.Ok(await orchestrator.DraftRecruiterEmailAsync(id, recipient, user.UserId(), ct));
+                // The draft as before, and what was left out of the model's draft and why.
+                var drafted = await orchestrator.DraftRecruiterEmailAsync(id, recipient, user.UserId(), ct);
+                var body = System.Text.Json.JsonSerializer.SerializeToNode(drafted.Draft, json.Value.SerializerOptions)!.AsObject();
+                body["notes"] = new System.Text.Json.Nodes.JsonArray(drafted.Notes.Select(note => (System.Text.Json.Nodes.JsonNode?)note).ToArray());
+                return Results.Json(body, json.Value.SerializerOptions);
             }
             catch (KeyNotFoundException) { return Results.NotFound(); }
             catch (NoVerifiedFactsException ex) { return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, title: "No verified facts"); }
             catch (AgentRunFailedException ex) { return AgentFailed(ex); }
+        });
+
+        // An estimate by fixed rules of how much of the posting's wording the master resume, or a tailored version, covers.
+        // Reads the resume on this computer; nothing is written and nothing is sent anywhere.
+        group.MapGet("/{id:guid}/ats-estimate", async Task<IResult> (Guid id, Guid? resumeVersionId, AtsService ats, CancellationToken ct) =>
+        {
+            try { return Results.Ok(await ats.EstimateAsync(id, resumeVersionId, ct)); }
+            catch (KeyNotFoundException) { return Results.NotFound(); }
+            catch (ResumeUnavailableException ex) { return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, title: "No estimate"); }
         });
 
         group.MapPut("/{id:guid}/recruiter-contact", async Task<IResult> (Guid id, RecruiterContactRequest request, ClaimsPrincipal user, JobService service, CancellationToken ct) =>
@@ -181,8 +195,8 @@ public static class JobEndpoints
             return await service.SetSponsorshipAsync(id, status, request.Note, user.UserId(), ct) is { } job ? Results.Ok(job) : Results.NotFound();
         });
 
-        group.MapGet("/{id:guid}/country-profile", async Task<IResult> (Guid id, JobService service, CancellationToken ct) =>
-            await service.GetAsync(id, ct) is { } job ? Results.Ok(CountryProfiles.Get(job.ResolveCountryCode())) : Results.NotFound());
+        group.MapGet("/{id:guid}/country-profile", async Task<IResult> (Guid id, JobService service, CountryGuidance guidance, CancellationToken ct) =>
+            await service.GetAsync(id, ct) is { } job ? Results.Ok(guidance.Get(job.ResolveCountryCode())) : Results.NotFound());
 
         group.MapPost("/{id:guid}/dismiss", async Task<IResult> (Guid id, ClaimsPrincipal user, JobService service, CancellationToken ct) =>
             await service.DismissAsync(id, user.UserId(), ct) is { } job ? Results.Ok(job) : Results.NotFound());

@@ -158,11 +158,12 @@ public sealed class ExecuteApprovedActionCommandTests : IDisposable
         return await ApprovedAsync(ApprovalActionType.APPLY_RESUME_CHANGES, version.Id, version.PayloadForApproval(), mode);
     }
 
-    /// <summary>A resume version with one change, and the verified fact that change names as its evidence.</summary>
+    /// <summary>A resume version with one change, accepted by the user, and the verified fact that change names as its evidence.</summary>
     private async Task<ResumeVersion> ProposedResumeAsync(string masterPath)
     {
         await facts.UpsertAsync(CandidateFact.Create("SKILL", "C#", "C#", "test").SetVerification(true, LocalUser.Id), CancellationToken.None);
-        var version = ResumeVersion.Propose(Guid.NewGuid(), masterPath, [new ResumeChange("SUMMARY", "old", "new", ["CandidateFact:C#"])]);
+        var version = ResumeVersion.Propose(Guid.NewGuid(), masterPath, [new ResumeChange("SUMMARY", "old", "new", ["CandidateFact:C#"])])
+            .WithDecision("c1", ResumeChange.Accepted, DateTimeOffset.UtcNow);
         await resumes.UpsertAsync(version, CancellationToken.None);
         return version;
     }
@@ -272,6 +273,45 @@ public sealed class ExecuteApprovedActionCommandTests : IDisposable
         Assert.Equal(ExecutionResult.SUCCESS, receipt.Result);
         Assert.Equal(1, documents.Applies);
         Assert.Equal(ApprovalStatus.CONSUMED, await StatusOf(approval));
+    }
+
+    private async Task<ResumeVersion> ThreeChangesAsync(params string[] decisions)
+    {
+        await facts.UpsertAsync(CandidateFact.Create("SKILL", "C#", "C#", "test").SetVerification(true, LocalUser.Id), CancellationToken.None);
+        var version = ResumeVersion.Propose(Guid.NewGuid(), masterResume,
+        [
+            new ResumeChange("SUMMARY", "alpha", "first", ["CandidateFact:C#"]),
+            new ResumeChange("SUMMARY", "beta", "second", ["CandidateFact:C#"]),
+            new ResumeChange("SUMMARY", "gamma", "third", ["CandidateFact:C#"])
+        ]);
+        for (var i = 0; i < decisions.Length; i++) version = version.WithDecision($"c{i + 1}", decisions[i], DateTimeOffset.UtcNow);
+        await resumes.UpsertAsync(version, CancellationToken.None);
+        return version;
+    }
+
+    [Fact]
+    public async Task Live_WritesOnlyTheChangesTheUserAccepted()
+    {
+        var version = await ThreeChangesAsync(ResumeChange.Accepted, ResumeChange.Rejected, ResumeChange.Accepted);
+        var approval = await ApprovedAsync(ApprovalActionType.APPLY_RESUME_CHANGES, version.Id, version.PayloadForApproval(), ExecutionMode.LIVE);
+
+        var receipt = await Command(ExecutionMode.LIVE).ExecuteAsync(approval.Id, "k1", LocalUser.Id, CancellationToken.None);
+
+        Assert.Equal(ExecutionResult.SUCCESS, receipt.Result);
+        Assert.Equal(["first", "third"], documents.Written.Select(c => c.NewText));
+    }
+
+    [Fact]
+    public async Task AnApprovalOfChanges_DoesNotRun_OnceTheUserRejectedOneOfThem()
+    {
+        var version = await ThreeChangesAsync(ResumeChange.Accepted, ResumeChange.Accepted);
+        var approval = await ApprovedAsync(ApprovalActionType.APPLY_RESUME_CHANGES, version.Id, version.PayloadForApproval(), ExecutionMode.LIVE);
+        await resumes.UpsertAsync(version.WithDecision("c2", ResumeChange.Rejected, DateTimeOffset.UtcNow), CancellationToken.None);
+
+        var ex = await Assert.ThrowsAsync<ApprovalViolationException>(() => Command(ExecutionMode.LIVE).ExecuteAsync(approval.Id, "k1", LocalUser.Id, CancellationToken.None));
+
+        Assert.Equal("The payload changed after approval. Request a new approval.", ex.Message);
+        Assert.Equal(0, documents.Applies);
     }
 
     [Fact]
@@ -453,6 +493,7 @@ public sealed class ExecuteApprovedActionCommandTests : IDisposable
     private sealed class RecordingResumeDocuments : IResumeDocumentService
     {
         public int Applies { get; private set; }
+        public IReadOnlyList<ResumeChange> Written { get; private set; } = [];
         public Exception? Failure { get; set; }
 
         public Task<ResumeDocument> ReadAsync(string path, CancellationToken cancellationToken) => Task.FromResult(new ResumeDocument([]));
@@ -461,6 +502,7 @@ public sealed class ExecuteApprovedActionCommandTests : IDisposable
         {
             if (Failure is not null) throw Failure;
             Applies++;
+            Written = changes;
             return Task.FromResult(new ResumeChangeReport(outputPath, changes, []));
         }
     }

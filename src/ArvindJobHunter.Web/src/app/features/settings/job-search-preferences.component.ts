@@ -216,6 +216,17 @@ export function listed(values: string[], max = 6): string {
             <textarea id="f-workAuthorization" pTextarea name="workAuthorization" [(ngModel)]="form.workAuthorization" rows="2" placeholder="e.g. Requires visa sponsorship / Eligible to work across the EU"></textarea>
           </div>
 
+          <!-- Phase 4, step 4.5: what is usual differs by country, and what a resume carries is the user's choice. -->
+          <div class="field" role="group" aria-labelledby="personal-details-heading" data-testid="personal-details">
+            <span class="field-label" id="personal-details-heading">Personal details on your resume</span>
+            <div class="row modes">
+              @for (detail of personalDetailOptions; track detail.key) {
+                <label class="check"><input type="checkbox" [name]="'detail-' + detail.key" [checked]="form.resumePersonalDetails.includes(detail.key)" (change)="toggleDetail(detail.key, $event)" />{{ detail.label }}</label>
+              }
+            </div>
+            <small class="field-hint" data-testid="personal-details-hint">None is chosen unless you choose it, and the app never adds one to a resume. When a resume states one you have not chosen, its approval says so, with what is usual in the job's country.</small>
+          </div>
+
           @if (error()) { <div class="alert error" role="alert" data-testid="preferences-error"><span class="material-symbols-rounded" aria-hidden="true">error</span><span>{{ error() }}</span></div> }
 
           <div class="row between">
@@ -272,8 +283,14 @@ export class JobSearchPreferencesComponent {
     includeRemoteWithoutArea: true, locationKeywordsText: '',
     // The sources that are not ticked.
     disabledSources: [] as string[],
+    // The personal details the user chose to have on a resume.
+    resumePersonalDetails: [] as string[],
     linkedInProfileUrl: '', salaryExpectation: '', workAuthorization: ''
   };
+
+  readonly personalDetailOptions = [
+    { key: 'photo', label: 'Photo' }, { key: 'dateOfBirth', label: 'Date of birth' }, { key: 'nationality', label: 'Nationality' }, { key: 'maritalStatus', label: 'Marital status' }
+  ];
 
   readonly sponsorshipModeOptions = SPONSORSHIP_MODES.map(mode => ({ label: mode.label, value: mode.value }));
   readonly workModeOptions: { label: string; value: WorkMode }[] = [
@@ -345,6 +362,12 @@ export class JobSearchPreferencesComponent {
     this.form.disabledSources = this.knownSources().filter(name => name === source ? !asked : this.form.disabledSources.includes(name));
   }
 
+  toggleDetail(key: string, event: Event): void {
+    const chosen = (event.target as HTMLInputElement).checked;
+    this.form.resumePersonalDetails = this.personalDetailOptions.map(option => option.key)
+      .filter(value => value === key ? chosen : this.form.resumePersonalDetails.includes(value));
+  }
+
   addRole(): void { this.roles.update(rows => [...rows, this.row('', '')]); }
   /**
    * Takes a row away. The button that was pressed goes with it, so the keyboard focus is put on the button of the row
@@ -386,7 +409,8 @@ export class JobSearchPreferencesComponent {
         // Only the URL the user entered belongs here; saving the form must not turn a resume's URL into theirs.
         linkedInProfileUrl: this.form.linkedInProfileUrl.trim() || null,
         salaryExpectation: this.form.salaryExpectation.trim() || null,
-        workAuthorization: this.form.workAuthorization.trim() || null
+        workAuthorization: this.form.workAuthorization.trim() || null,
+        resumePersonalDetails: this.form.resumePersonalDetails
       };
       // A number in the field is the user's own minimum. An empty field takes a saved one away, and says nothing when
       // none was saved: saving a role must not make the starting value the user's.
@@ -436,6 +460,7 @@ export class JobSearchPreferencesComponent {
       locationKeywordsText: (p.locationKeywords ?? []).join(', '),
       // In the order of the app, and without a switch that is saved for a source the app no longer has: there is no box for it.
       disabledSources: (p.knownSources ?? []).filter(source => (p.disabledSources ?? []).includes(source)),
+      resumePersonalDetails: [...(p.resumePersonalDetails ?? [])],
       linkedInProfileUrl: p.linkedInProfileUrl ?? '',
       salaryExpectation: p.salaryExpectation ?? '',
       workAuthorization: p.workAuthorization ?? ''

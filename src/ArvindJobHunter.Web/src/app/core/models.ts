@@ -168,7 +168,10 @@ export function noLongerListed(job: Job): boolean {
 export interface CountryProfile {
   code: string; name: string; documentName: string; maxPages: number; photoExpected: boolean; includeDateOfBirth: boolean;
   includeNationality: boolean; spelling: 'US' | 'UK'; dateFormat: string; requiredSections: string[]; notes: string[];
+  /** Each personal detail some resumes carry, with what is usual in the country. None is ever added. */
+  optionalDetails?: OptionalResumeDetail[] | null;
 }
+export interface OptionalResumeDetail { key: string; label: string; common: boolean; custom: string; }
 
 export interface SkillDemand { skill: string; postings: number; percentOfPostings: number; onResume: boolean; }
 export interface CountrySkillDemand { country: string; postings: number; topSkills: SkillDemand[]; }
@@ -222,7 +225,13 @@ export interface ExecutionReceipt {
   result: 'SUCCESS' | 'FAILED' | 'UNKNOWN'; externalReference: string | null; websiteUrl: string | null; message: string | null; executedAt: string;
 }
 
-export interface ResumeChange { section: string; oldText: string; newText: string; evidence: string[]; }
+/** The user's decision on a proposed resume change. A change stored before decisions existed has none and counts as accepted. */
+export type ResumeChangeDecision = 'PROPOSED' | 'ACCEPTED' | 'REJECTED';
+export interface ResumeChange {
+  section: string; oldText: string; newText: string; evidence: string[];
+  /** c1, c2… in the order of the changes. */
+  id?: string; decision?: ResumeChangeDecision | null; decidedAt?: string | null;
+}
 export interface ResumeVersion {
   id: string; jobId: string; masterPath: string; outputPath: string | null; status: string; changes: ResumeChange[];
   approvalId: string | null; createdAt: string;
@@ -233,10 +242,36 @@ export interface ResumePreviewParagraph { index: number; text: string; style: st
 export interface TemplateFidelity { templatePreserved: boolean; issues: string[]; masterPageEstimate: number; tailoredPageEstimate: number; }
 export interface ResumePreview { id: string; jobId: string; status: string; paragraphs: ResumePreviewParagraph[]; generatedAt: string; templateFidelity?: TemplateFidelity | null; }
 
+/** How many terms of one kind the resume has, of how many the posting names. */
+export interface AtsCoverage { found: number; total: number; percent: number | null; }
+export interface AtsTerm {
+  term: string; importance: 'REQUIRED' | 'PREFERRED'; found: boolean; foundAs: string[]; sections: string[];
+  occurrences: number; repeated: boolean; evidence: string[]; advice: string | null;
+}
+export interface AtsCheck { key: string; label: string; outcome: 'OK' | 'WARN' | 'INFO'; detail: string; restsOn: string; }
+/** An estimate by fixed rules of how much of a posting's wording a resume covers; never how an employer's system reads it. */
+export interface AtsEstimate {
+  rulesVersion: string; source: 'MASTER' | 'TAILORED'; resumeVersionId: string | null; resumeFile: string;
+  required: AtsCoverage; preferred: AtsCoverage; score: number | null; terms: AtsTerm[]; checks: AtsCheck[]; estimatedAt: string; disclaimer: string;
+}
+
+export interface ResumeReviewParagraph { index: number; style: string | null; master: string; tailored: string; changed: boolean; changeIds: string[]; }
+export interface ResumeReviewChange {
+  id: string; section: string; decision: ResumeChangeDecision | null; outcome: 'APPLIED' | 'NOT_FOUND' | 'NOT_ACCEPTED';
+  paragraphIndex: number | null; oldText: string; newText: string; evidence: string[];
+}
+/** A resume version beside its master, with the outcome of each change and the estimate before and after. */
+export interface ResumeReview {
+  resumeVersionId: string; jobId: string; status: string; paragraphs: ResumeReviewParagraph[]; changes: ResumeReviewChange[];
+  before: AtsEstimate | null; after: AtsEstimate | null; estimateUnavailable: string | null;
+}
+
 export interface EmailDraft {
   id: string; jobId: string | null; kind: string; to: string; subject: string; body: string; status: string;
   approvalId: string | null; externalId: string | null; createdAt: string; updatedAt: string;
 }
+/** A drafted recruiter email, with the sentences of the model's draft that were left out and why. */
+export type DraftedEmail = EmailDraft & { notes?: string[] };
 
 export interface AgentToolCall { toolName: string; inputSummary: string; outputSummary: string; succeeded: boolean; at: string; durationMs: number; }
 export interface AgentRun {
@@ -338,6 +373,8 @@ export interface JobSearchPreferences {
   /** The job sources of the app, in the order they are asked, and those of them the user switched off. */
   knownSources: string[];
   disabledSources: string[];
+  /** The personal details the user chose to have on a resume. None unless chosen; an earlier API leaves it out. */
+  resumePersonalDetails?: string[] | null;
   defaults: JobSearchDefaults;
   effective: EffectiveJobSearchPreferences;
 }
@@ -363,6 +400,8 @@ export interface JobSearchPreferencesUpdate {
   locationKeywords: string[];
   /** The sources that are not to be asked. Left out when the app named no source to choose from. */
   disabledSources?: string[];
+  /** The personal details chosen for a resume; an empty list chooses none. */
+  resumePersonalDetails: string[];
   linkedInProfileUrl: string | null; salaryExpectation: string | null; workAuthorization: string | null;
 }
 export interface GoogleOAuthSettings { clientId: string; redirectUri: string; clientSecretConfigured: boolean; configured: boolean; }

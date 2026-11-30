@@ -1,8 +1,9 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { HttpErrorResponse } from '@angular/common/http';
 import { provideRouter } from '@angular/router';
 import { providePrimeNG } from 'primeng/config';
 import { ApiService } from '../../core/api.service';
-import { CountryProfile, Job, JobApplication, JobFitBreakdown, JobPipelineResult, ResumeVersion, Settings, SponsorshipEvidence, SponsorshipStatus } from '../../core/models';
+import { CountryProfile, Job, JobApplication, JobFitBreakdown, JobPipelineResult, ResumeChange, ResumeVersion, Settings, SponsorshipEvidence, SponsorshipStatus } from '../../core/models';
 import { NotifyService } from '../../shared/notify.service';
 import { JobDetailComponent } from './job-detail.component';
 
@@ -130,6 +131,8 @@ describe('JobDetailComponent', () => {
     expect(component.isVerifiedNow('Job asks for Kubernetes')).toBe(false);
     expect(component.evidenceWithdrawn(proposed)).toBe(true);
     expect(page.querySelector('[data-testid="evidence-withdrawn"]')!.textContent).toContain('cannot be approved or applied');
+    // A rejected change is neither approved nor written, so its evidence does not matter.
+    expect(component.evidenceWithdrawn({ ...proposed, changes: [{ ...change, decision: 'REJECTED' }] })).toBe(false);
 
     // With every fact verified there is nothing to say.
     api['facts'].mockResolvedValue([fact('C#', true), fact('Kubernetes', true)]);
@@ -144,6 +147,178 @@ describe('JobDetailComponent', () => {
     fixture.detectChanges();
     expect(component.isVerifiedNow('CandidateFact:Kubernetes')).toBeNull();
     expect(page.querySelector('[data-testid="evidence-withdrawn"]')).toBeNull();
+  });
+
+  describe('resume change decisions', () => {
+    const change = (id: string, decision: ResumeChange['decision'], decidedAt: string | null = null): ResumeChange =>
+      ({ id, section: 'SUMMARY', oldText: `old ${id}`, newText: `new ${id}`, evidence: ['CandidateFact:C#'], decision, decidedAt });
+    const version = (changes: ResumeChange[], more: Partial<ResumeVersion> = {}): ResumeVersion => ({
+      id: 'resume-1', jobId: 'job-1', masterPath: 'C:\\data\\resumes\\master-Resume.docx', outputPath: null, status: 'PROPOSED', changes,
+      approvalId: null, createdAt: '2026-11-23T09:10:00Z', ...more
+    });
+    const text = (testId: string) => page.querySelector(`[data-testid="${testId}"]`)?.textContent?.replace(/\s+/g, ' ').trim() ?? null;
+
+    beforeEach(() => {
+      api['facts'].mockResolvedValue([{ id: 'c#', factType: 'SKILL', name: 'C#', value: 'C#', isVerified: true }]);
+      api['decideResumeChange'] = vi.fn();
+      api['requestResumeApproval'] = vi.fn().mockResolvedValue({ id: 'approval-1', status: 'PENDING' });
+    });
+
+    it('counts the decisions, accepts the undecided changes on request, and asks for approval of the accepted ones only', async () => {
+      const proposed = version([change('c1', 'PROPOSED'), change('c2', 'PROPOSED'), change('c3', 'REJECTED', '2026-11-23T09:20:00Z')]);
+      api['resumes'].mockResolvedValue([proposed]);
+      await open(demo);
+
+      expect(text('decision-summary')).toContain('0 accepted · 1 rejected · 2 to decide');
+      expect(Array.from(page.querySelectorAll('[data-testid="decision"]')).map(chip => chip.textContent!.trim())).toEqual(['To decide', 'To decide', 'Rejected']);
+      expect(text('approval-scope')).toBe('Accept at least one change to ask for approval. Nothing is written until the approval is executed.');
+      expect(button('Ask for approval').disabled).toBe(true);
+
+      const accepted = version([change('c1', 'ACCEPTED', '2026-11-23T09:30:00Z'), change('c2', 'ACCEPTED', '2026-11-23T09:30:00Z'), change('c3', 'REJECTED', '2026-11-23T09:20:00Z')]);
+      api['resumes'].mockResolvedValue([accepted]);
+      button('Accept the 2 undecided').click();
+      await settle();
+
+      expect(api['decideResumeChange'].mock.calls).toEqual([['resume-1', 'c1', 'ACCEPTED'], ['resume-1', 'c2', 'ACCEPTED']]);
+      expect(text('decision-summary')).toContain('2 accepted · 1 rejected · 0 to decide');
+      expect(text('approval-scope')).toBe('Approval covers the 2 accepted change(s); 1 rejected stay out of the resume. Nothing is written until the approval is executed.');
+
+      button('Ask for approval').click();
+      await settle();
+
+      expect(api['requestResumeApproval']).toHaveBeenCalledWith('resume-1');
+      expect(notify.success).toHaveBeenCalledWith('Approval asked for 2 accepted change(s). Review it under Approvals; nothing is written until it is executed.');
+    });
+
+    it('stops accepting at the first change the API refuses, says why where it is seen, and shows the page as it is then', async () => {
+      const reason = 'These resume changes cannot go ahead: the change to “SUMMARY” states “twelve”, which neither the facts it names nor the text it replaces state.';
+      api['resumes'].mockResolvedValue([version([change('c1', 'PROPOSED'), change('c2', 'PROPOSED'), change('c3', 'PROPOSED')])]);
+      api['decideResumeChange'].mockResolvedValueOnce(version([])).mockRejectedValueOnce(new HttpErrorResponse({ status: 409, error: { title: 'Change not accepted', detail: reason } }));
+      await open(demo);
+      api['resumes'].mockResolvedValue([version([change('c1', 'ACCEPTED', '2026-11-23T09:30:00Z'), change('c2', 'PROPOSED'), change('c3', 'PROPOSED')])]);
+
+      button('Accept the 3 undecided').click();
+      await settle();
+
+      expect(api['decideResumeChange']).toHaveBeenCalledTimes(2);
+      expect(notify.error).toHaveBeenCalledWith(reason);
+      expect(page.querySelector('.alert.error')!.textContent).toContain(reason);
+      expect(text('decision-summary')).toContain('1 accepted · 0 rejected · 2 to decide');
+    });
+
+    it('records a decision on one change, and says so when it withdrew the approval asked for earlier', async () => {
+      const c1 = change('c1', 'ACCEPTED', '2026-11-23T09:30:00Z');
+      const pending = version([c1], { approvalId: 'approval-1' });
+      api['resumes'].mockResolvedValue([pending]);
+      api['decideResumeChange'].mockResolvedValue(version([{ ...c1, decision: 'REJECTED' }]));
+      await open(demo);
+      const component = fixture.componentInstance;
+
+      await component.decide(pending, c1, 'REJECTED');
+
+      expect(api['decideResumeChange']).toHaveBeenCalledWith('resume-1', 'c1', 'REJECTED');
+      expect(notify.info).toHaveBeenCalledWith('The approval asked for earlier covered other changes, so it was withdrawn. Ask for approval again when you are done.');
+
+      // A change stored before changes had ids cannot be decided on, and nothing is asked of the API for it.
+      await component.decide(pending, { ...c1, id: undefined }, 'REJECTED');
+      expect(api['decideResumeChange']).toHaveBeenCalledTimes(1);
+    });
+
+    it('counts a change from before decisions existed as accepted, and offers no decision once the resume is written', async () => {
+      api['resumes'].mockResolvedValue([version([change('c1', undefined)], { status: 'GENERATED', outputPath: 'C:\\data\\resumes\\tailored\\x.docx' })]);
+      await open(demo);
+
+      expect(text('decision-summary')).toContain('1 accepted · 0 rejected · 0 to decide');
+      expect(text('approval-scope')).toBe('This tailored resume is written. Prepare the application again to change it.');
+      expect(page.querySelector('[data-testid="request-approval"]')).toBeNull();
+      expect(page.querySelector('[data-testid="accept-all"]')).toBeNull();
+    });
+  });
+
+  it('shows what a drafted recruiter email left out, and that nothing was sent', async () => {
+    const note = 'The email leaves out 1 sentence(s) of the draft that stated what no verified fact states: “I have twelve years of it.”';
+    api['recruiterEmail'].mockResolvedValue({ id: 'email-1', to: 'jane@contoso.example', notes: [note] });
+    await open(demo);
+    fixture.componentInstance.recipient = 'jane@contoso.example';
+
+    await fixture.componentInstance.draftRecruiter();
+    fixture.detectChanges();
+
+    expect(api['recruiterEmail']).toHaveBeenCalledWith('job-1', 'jane@contoso.example');
+    expect(page.querySelector('[data-testid="prepare-notes"]')!.textContent).toContain(note);
+    expect(notify.info).toHaveBeenCalledWith('Recruiter email drafted, with sentences left out; the note above the tabs names them. Nothing has been sent.');
+    expect(notify.success).not.toHaveBeenCalled();
+  });
+
+  it('describes each personal detail by what is usual in the country, and says the choice is the user\'s', async () => {
+    api['countryProfile'].mockResolvedValue({
+      ...country, optionalDetails: [
+        { key: 'photo', label: 'Photo', common: true, custom: 'Common in Germany, and still your choice.' },
+        { key: 'maritalStatus', label: 'Marital status', common: false, custom: 'Usually left out in Germany.' }
+      ]
+    });
+    await open(demo);
+
+    const items = Array.from(page.querySelectorAll('[data-testid="optional-details"] li')).map(item => item.textContent!.replace(/\s+/g, ' ').trim());
+    expect(items).toEqual(['Photo: Common in Germany, and still your choice.', 'Marital status: Usually left out in Germany.']);
+    expect(page.textContent).toContain('Each is your choice, and the app never adds one.');
+    expect(page.textContent).not.toContain('photo common');
+  });
+
+  describe('keyword estimate and comparison', () => {
+    const estimate = {
+      rulesVersion: 'ats-estimate-1', source: 'MASTER', resumeVersionId: null, resumeFile: 'master-Resume.docx',
+      required: { found: 1, total: 1, percent: 100 }, preferred: { found: 0, total: 0, percent: null }, score: 100,
+      terms: [], checks: [], estimatedAt: '2026-11-23T09:00:00Z', disclaimer: 'An estimate by fixed rules.'
+    };
+
+    it('reads the estimate on request, and shows a refusal of the API in its card', async () => {
+      api['atsEstimate'] = vi.fn().mockResolvedValueOnce(estimate)
+        .mockRejectedValueOnce(new HttpErrorResponse({ status: 409, error: { title: 'No estimate', detail: 'No master resume is on file for this job. Upload one in Settings.' } }));
+      await open(demo);
+      const card = () => page.querySelector('[data-testid="ats-card"]')!;
+      expect(card().textContent).toContain('Nothing is sent anywhere.');
+
+      button('Estimate my resume').click();
+      await settle();
+
+      expect(api['atsEstimate']).toHaveBeenCalledWith('job-1');
+      expect(card().querySelector('[data-testid="ats-summary"]')!.textContent).toContain('Estimate 100%');
+
+      button('Estimate again').click();
+      await settle();
+
+      expect(card().querySelector('[data-testid="estimate-problem"]')!.textContent).toContain('No master resume is on file for this job.');
+      expect(card().querySelector('[data-testid="ats-summary"]')).toBeNull();
+      expect(page.querySelector('.alert.error')).toBeNull();
+    });
+
+    it('opens the comparison of a version, reads it again after a decision, and closes it', async () => {
+      const proposed: ResumeVersion = {
+        id: 'resume-1', jobId: 'job-1', masterPath: 'C:\\data\\resumes\\master-Resume.docx', outputPath: null, status: 'PROPOSED',
+        changes: [{ id: 'c1', section: 'SUMMARY', oldText: 'a', newText: 'b', evidence: ['CandidateFact:C#'], decision: 'PROPOSED' }], approvalId: null, createdAt: '2026-11-23T09:10:00Z'
+      };
+      const review = { resumeVersionId: 'resume-1', jobId: 'job-1', status: 'PROPOSED', paragraphs: [], changes: [], before: null, after: null, estimateUnavailable: 'Analyze the job to see the estimate before and after.' };
+      api['resumes'].mockResolvedValue([proposed]);
+      api['resumeReview'] = vi.fn().mockResolvedValue(review);
+      api['decideResumeChange'] = vi.fn().mockResolvedValue(proposed);
+      await open(demo);
+
+      button('Compare with master').click();
+      await settle();
+
+      expect(api['resumeReview']).toHaveBeenCalledWith('resume-1');
+      expect(page.querySelector('app-resume-review')!.textContent).toContain('Analyze the job to see the estimate before and after.');
+      expect(button('Hide comparison').getAttribute('aria-expanded')).toBe('true');
+
+      await fixture.componentInstance.decide(proposed, proposed.changes[0], 'ACCEPTED');
+      expect(api['resumeReview']).toHaveBeenCalledTimes(2);
+
+      button('Hide comparison').click();
+      await settle();
+      expect(page.querySelector('app-resume-review')).toBeNull();
+      expect(button('Compare with master').getAttribute('aria-expanded')).toBe('false');
+    });
   });
 
   describe('fit score', () => {

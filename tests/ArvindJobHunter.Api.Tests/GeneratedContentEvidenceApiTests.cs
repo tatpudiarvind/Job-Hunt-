@@ -3,6 +3,8 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ArvindJobHunter.Application.Abstractions;
+using ArvindJobHunter.Domain;
+using ArvindJobHunter.Domain.Entities;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -165,13 +167,18 @@ public sealed class GeneratedContentEvidenceApiTests
         var change = Assert.Single(result.GetProperty("resume").GetProperty("changes").EnumerateArray());
         Assert.Equal("Backend engineer with nine years of C# experience.", change.GetProperty("newText").GetString());
         Assert.Equal(["CandidateFact:C#"], change.GetProperty("evidence").EnumerateArray().Select(e => e.GetString()!));
-        Assert.Equal("PENDING", result.GetProperty("resumeApproval").GetProperty("status").GetString());
+        // The change waits for the user's decision; approval is asked for once it is accepted.
+        Assert.Equal("PROPOSED", change.GetProperty("decision").GetString());
+        Assert.Equal(JsonValueKind.Null, result.GetProperty("resumeApproval").ValueKind);
         Assert.Equal(
             ["1 change(s) proposed. 1 suggested change(s) left out: 1 named no verified fact as evidence."],
             result.GetProperty("notes").EnumerateArray().Select(note => note.GetString()!));
         var application = Assert.Single(await ListAsync(client, "/api/applications"));
-        Assert.Equal("AWAITING_APPROVAL", application.GetProperty("status").GetString());
+        Assert.Equal("RESUME_PREPARED", application.GetProperty("status").GetString());
         Assert.Contains(application.GetProperty("history").EnumerateArray(), step => step.GetProperty("reason").GetString() == "Resume changes proposed.");
+
+        await RequestApprovalAsync(client, result);
+        Assert.Equal("AWAITING_APPROVAL", Assert.Single(await ListAsync(client, "/api/applications")).GetProperty("status").GetString());
     }
 
     // Review 3, finding 11. The check that stands before a resume version is saved was never reached by a test: the
@@ -230,7 +237,7 @@ public sealed class GeneratedContentEvidenceApiTests
         var jobId = await CreateJobAsync(client);
         var prepared = await PrepareAsync(client, jobId);
         var resumeId = prepared.GetProperty("resume").GetProperty("id").GetGuid();
-        var approvalId = prepared.GetProperty("resumeApproval").GetProperty("id").GetGuid();
+        var approvalId = await RequestApprovalAsync(client, prepared);
         Assert.Equal(["CandidateFact:C#"], Assert.Single(prepared.GetProperty("resume").GetProperty("changes").EnumerateArray()).GetProperty("evidence").EnumerateArray().Select(e => e.GetString()!));
         const string reason = "These resume changes cannot go ahead: the evidence “C#” is not a verified fact now.";
 
@@ -280,7 +287,7 @@ public sealed class GeneratedContentEvidenceApiTests
         await UploadResumeAsync(client);
         var factId = await AddVerifiedSkillAsync(client, "C#");
         var prepared = await PrepareAsync(client, await CreateJobAsync(client));
-        var approvalId = prepared.GetProperty("resumeApproval").GetProperty("id").GetGuid();
+        var approvalId = await RequestApprovalAsync(client, prepared);
         (await client.PostAsync($"/api/candidate-profile/facts/{factId}/invalidate", null)).EnsureSuccessStatusCode();
 
         var rejected = await client.PostAsJsonAsync($"/api/approvals/{approvalId}/reject", new { note = "no longer true" });
@@ -331,9 +338,7 @@ public sealed class GeneratedContentEvidenceApiTests
         var jobId = await CreateJobAsync(client);
         var first = await PrepareAsync(client, jobId);
         var resumeId = first.GetProperty("resume").GetProperty("id").GetGuid();
-        var applicationId = Assert.Single(await ListAsync(client, "/api/applications")).GetProperty("id").GetGuid();
-        // The user takes the application back from "awaiting approval" to look at the resume again.
-        (await client.PostAsJsonAsync($"/api/applications/{applicationId}/transition", new { status = "RESUME_PREPARED", reason = "Looking at it again" })).EnsureSuccessStatusCode();
+        Assert.Equal("RESUME_PREPARED", Assert.Single(await ListAsync(client, "/api/applications")).GetProperty("status").GetString());
         (await client.PostAsync($"/api/candidate-profile/facts/{factId}/invalidate", null)).EnsureSuccessStatusCode();
 
         var second = await PrepareAsync(client, jobId);
@@ -369,6 +374,307 @@ public sealed class GeneratedContentEvidenceApiTests
         Assert.Equal(["AnalyzeJobTool", "MatchJobTool", "ReadResumeTool", "GenerateCoverLetterTool"], ToolsCalled(prepared));
         Assert.NotEqual(JsonValueKind.Null, prepared.GetProperty("coverLetter").ValueKind);
         Assert.Empty(await ListAsync(client, "/api/approvals"));
+    }
+
+    [Fact]
+    public async Task TheUserDecidesOnEachChange_AndApprovalIsAskedForOnlyTheAcceptedOnes()
+    {
+        var model = new ScriptedModel(request => request.JsonSchemaName switch
+        {
+            "JobAnalysis" => """{"requiredSkills":["C#"],"niceToHaveSkills":[],"seniorityLevel":"Senior","summary":"s","responsibilities":[]}""",
+            "JobMatch" => throw new InvalidOperationException("No model is asked for a fit score."),
+            "ResumeChanges" => $$"""
+                {"changes":[
+                  {"section":"SUMMARY","oldText":"{{Summary}}","newText":"Backend engineer with nine years of experience building C# payment services for European banks.","evidence":["C#"]},
+                  {"section":"SKILLS","oldText":"C#, Azure","newText":"Azure, C#","evidence":["C#"]}
+                ]}
+                """,
+            _ => """{"subject":"Application","body":"I would like to apply."}"""
+        });
+        using var factory = new EvidenceApiFactory(model);
+        var client = await SignedInClientAsync(factory);
+        await UploadResumeAsync(client);
+        await AddVerifiedSkillAsync(client, "C#");
+        var prepared = await PrepareAsync(client, await CreateJobAsync(client));
+        var resumeId = prepared.GetProperty("resume").GetProperty("id").GetGuid();
+        Assert.Equal(["c1", "c2"], prepared.GetProperty("resume").GetProperty("changes").EnumerateArray().Select(c => c.GetProperty("id").GetString()!));
+
+        var accepted = await DecideAsync(client, resumeId, "c1", "accepted");
+        var rejected = await DecideAsync(client, resumeId, "c2", "REJECTED");
+        var again = await DecideAsync(client, resumeId, "c1", "ACCEPTED");
+
+        var changes = again.GetProperty("changes").EnumerateArray().ToList();
+        Assert.Equal(["ACCEPTED", "REJECTED"], changes.Select(c => c.GetProperty("decision").GetString()!));
+        Assert.All(changes, c => Assert.NotEqual(JsonValueKind.Null, c.GetProperty("decidedAt").ValueKind));
+        Assert.Equal(accepted.GetProperty("changes")[0].GetProperty("decidedAt").GetString(), changes[0].GetProperty("decidedAt").GetString());
+        Assert.Equal("REJECTED", rejected.GetProperty("changes")[1].GetProperty("decision").GetString());
+        // Deciding as before records nothing new.
+        var audit = await ListAsync(client, "/api/audit-logs");
+        Assert.Single(audit, entry => entry.GetProperty("action").GetString() == "RESUME_CHANGE_ACCEPTED");
+        var rejection = Assert.Single(audit, entry => entry.GetProperty("action").GetString() == "RESUME_CHANGE_REJECTED");
+        Assert.Equal((resumeId.ToString(), "c2 (SKILLS)"), (rejection.GetProperty("targetId").GetString(), rejection.GetProperty("details").GetString()));
+
+        var requested = await client.PostAsync($"/api/resumes/{resumeId}/request-approval", null);
+
+        Assert.True(requested.IsSuccessStatusCode, await requested.Content.ReadAsStringAsync());
+        var summary = (await requested.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("summary").GetString()!;
+        Assert.StartsWith("Apply 1 resume change(s) for job ", summary);
+        Assert.Contains(". Left out: 1 rejected and 0 undecided change(s)", summary);
+        // The approval names what it covers: the accepted change, and not the rejected one.
+        Assert.Contains($"\n\nChanges:\n- c1 SUMMARY: “{Summary}” → “Backend engineer with nine years of experience building C# payment services for European banks.”", summary);
+        Assert.DoesNotContain("SKILLS", summary);
+    }
+
+    [Fact]
+    public async Task ChangingADecision_WithdrawsTheApprovalAskedForBefore_AndTheApplicationWaitsForANewOne()
+    {
+        using var factory = new EvidenceApiFactory();
+        var client = await SignedInClientAsync(factory);
+        await UploadResumeAsync(client);
+        await AddVerifiedSkillAsync(client, "C#");
+        var prepared = await PrepareAsync(client, await CreateJobAsync(client));
+        var resumeId = prepared.GetProperty("resume").GetProperty("id").GetGuid();
+        var approvalId = await RequestApprovalAsync(client, prepared);
+        Assert.Equal("AWAITING_APPROVAL", Assert.Single(await ListAsync(client, "/api/applications")).GetProperty("status").GetString());
+
+        var rejected = await DecideAsync(client, resumeId, "c1", "REJECTED");
+
+        Assert.Equal(("PROPOSED", JsonValueKind.Null), (rejected.GetProperty("status").GetString(), rejected.GetProperty("approvalId").ValueKind));
+        Assert.Equal("INVALIDATED", (await client.GetFromJsonAsync<JsonElement>($"/api/approvals/{approvalId}")).GetProperty("status").GetString());
+        var application = Assert.Single(await ListAsync(client, "/api/applications"));
+        Assert.Equal("RESUME_PREPARED", application.GetProperty("status").GetString());
+        Assert.Equal("The accepted resume changes changed; approval is asked for again.", application.GetProperty("history").EnumerateArray().Last().GetProperty("reason").GetString());
+        var tooEarly = await client.PostAsync($"/api/resumes/{resumeId}/request-approval", null);
+        Assert.Equal(HttpStatusCode.Conflict, tooEarly.StatusCode);
+        Assert.Equal("No change is accepted yet. Accept the changes you want in your resume, then ask for approval.", await ProblemDetailAsync(tooEarly));
+
+        // Undecided again, then accepted: a new approval is asked for, and the application waits for it.
+        var reopened = await DecideAsync(client, resumeId, "c1", "PROPOSED");
+        Assert.Equal(JsonValueKind.Null, reopened.GetProperty("changes")[0].GetProperty("decidedAt").ValueKind);
+        var newApprovalId = await RequestApprovalAsync(client, prepared);
+
+        Assert.NotEqual(approvalId, newApprovalId);
+        Assert.Equal("AWAITING_APPROVAL", Assert.Single(await ListAsync(client, "/api/applications")).GetProperty("status").GetString());
+        var actions = (await ListAsync(client, "/api/audit-logs")).Select(entry => entry.GetProperty("action").GetString()).ToList();
+        Assert.Contains("RESUME_CHANGE_REOPENED", actions);
+        Assert.Contains("APPROVAL_INVALIDATED", actions);
+    }
+
+    [Fact]
+    public async Task ADecision_IsRefused_ForAnUnknownVersionChangeOrDecision_AndOnceTheResumeIsWritten()
+    {
+        using var factory = new EvidenceApiFactory();
+        var client = await SignedInClientAsync(factory);
+        await UploadResumeAsync(client);
+        await AddVerifiedSkillAsync(client, "C#");
+        var prepared = await PrepareAsync(client, await CreateJobAsync(client));
+        var resumeId = prepared.GetProperty("resume").GetProperty("id").GetGuid();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync($"/api/resumes/{Guid.NewGuid()}/changes/c1/decision", new { status = "ACCEPTED" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync($"/api/resumes/{resumeId}/changes/c9/decision", new { status = "ACCEPTED" })).StatusCode);
+        foreach (var status in new[] { "MAYBE", "APPROVED", "" })
+        {
+            var invalid = await client.PostAsJsonAsync($"/api/resumes/{resumeId}/changes/c1/decision", new { status });
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+            Assert.Equal("A change is ACCEPTED, REJECTED or PROPOSED.", (await invalid.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").GetProperty("status")[0].GetString());
+        }
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/resumes/{resumeId}/changes/c1/decision", new { })).StatusCode);
+
+        var versions = factory.Services.GetRequiredService<IRepository<ResumeVersion>>();
+        var version = (await versions.GetAsync(resumeId, CancellationToken.None))!;
+        await versions.UpsertAsync(version.MarkGenerated(Path.Combine(Path.GetTempPath(), "written.docx")), CancellationToken.None);
+        var written = await client.PostAsJsonAsync($"/api/resumes/{resumeId}/changes/c1/decision", new { status = "ACCEPTED" });
+
+        Assert.Equal(HttpStatusCode.Conflict, written.StatusCode);
+        Assert.Equal("This tailored resume was already written. Choose “Prepare application” again to change it.", await ProblemDetailAsync(written));
+        Assert.Equal("PROPOSED", (await client.GetFromJsonAsync<JsonElement>($"/api/resumes/{resumeId}")).GetProperty("changes")[0].GetProperty("decision").GetString());
+    }
+
+    // A version proposed before changes were checked for what they claim. Its change counts as accepted, as it did then,
+    // but it states a number no fact states; it can no longer be approved or accepted again, only rejected.
+    [Fact]
+    public async Task AChangeStoredByAnEarlierVersion_ThatStatesWhatItsFactsDoNot_CannotBeApproved_OnlyRejected()
+    {
+        using var factory = new EvidenceApiFactory();
+        var client = await SignedInClientAsync(factory);
+        await UploadResumeAsync(client);
+        await AddVerifiedSkillAsync(client, "C#");
+        var jobId = await CreateJobAsync(client);
+        var now = DateTimeOffset.UtcNow;
+        var legacy = new ResumeVersion(Guid.NewGuid(), jobId, "master.docx", null, ResumeVersionStatus.PROPOSED,
+            [new ResumeChange("SUMMARY", Summary, "Backend engineer with twelve years of C# experience.", ["CandidateFact:C#"])], null, now, now);
+        await factory.Services.GetRequiredService<IRepository<ResumeVersion>>().UpsertAsync(legacy, CancellationToken.None);
+        const string reason = "These resume changes cannot go ahead: the change to “SUMMARY” states “twelve”, which neither the facts it names nor the text it replaces state. " +
+                              "Reject that change, or add and verify the fact that states it on the Profile page and choose “Prepare application” again.";
+
+        var stored = await client.GetFromJsonAsync<JsonElement>($"/api/resumes/{legacy.Id}");
+        var requested = await client.PostAsync($"/api/resumes/{legacy.Id}/request-approval", null);
+
+        Assert.Equal(("c1", JsonValueKind.Null), (stored.GetProperty("changes")[0].GetProperty("id").GetString(), stored.GetProperty("changes")[0].GetProperty("decision").ValueKind));
+        Assert.Equal(HttpStatusCode.Conflict, requested.StatusCode);
+        Assert.Equal(reason, await ProblemDetailAsync(requested));
+        Assert.Equal("REJECTED", (await DecideAsync(client, legacy.Id, "c1", "REJECTED")).GetProperty("changes")[0].GetProperty("decision").GetString());
+        var accepted = await client.PostAsJsonAsync($"/api/resumes/{legacy.Id}/changes/c1/decision", new { status = "ACCEPTED" });
+        Assert.Equal(HttpStatusCode.Conflict, accepted.StatusCode);
+        var problem = await accepted.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(("Change not accepted", reason), (problem.GetProperty("title").GetString(), problem.GetProperty("detail").GetString()));
+        Assert.Empty(await ListAsync(client, "/api/approvals"));
+    }
+
+    [Fact]
+    public async Task ASentenceOfALetterOrAnEmailThatNoVerifiedFactStates_IsLeftOut_AndANoteNamesIt()
+    {
+        var model = new ScriptedModel(request => request.JsonSchemaName switch
+        {
+            "JobAnalysis" => """{"requiredSkills":["C#"],"niceToHaveSkills":[],"seniorityLevel":"Senior","summary":"s","responsibilities":[]}""",
+            "JobMatch" => throw new InvalidOperationException("No model is asked for a fit score."),
+            "ResumeChanges" => """{"changes":[]}""",
+            "RecruiterEmail" => """{"subject":"Backend Engineer at Contoso GmbH","body":"Hello Jane,\n\nMy experience includes C#. I have twelve years of it.\n\nBest regards,"}""",
+            _ => """{"subject":"Application","body":"Dear Hiring Team,\n\nMy experience includes C#. I led a team of twelve engineers.\n\nKind regards,"}"""
+        });
+        using var factory = new EvidenceApiFactory(model);
+        var client = await SignedInClientAsync(factory);
+        await UploadResumeAsync(client);
+        await AddVerifiedSkillAsync(client, "C#");
+        var jobId = await CreateJobAsync(client);
+        const string advice = " If one is true, add the fact on the Profile page, verify it, and draft again.";
+
+        var prepared = await PrepareAsync(client, jobId);
+
+        Assert.Equal(
+            ["No resume change was proposed.", "The cover letter leaves out 1 sentence(s) of the draft that stated what no verified fact states: “I led a team of twelve engineers.”" + advice],
+            prepared.GetProperty("notes").EnumerateArray().Select(note => note.GetString()!));
+        Assert.Equal("Dear Hiring Team,\n\nMy experience includes C#.\n\nKind regards,", Assert.Single(await ListAsync(client, "/api/emails")).GetProperty("body").GetString());
+
+        (await client.PutAsJsonAsync($"/api/jobs/{jobId}/recruiter-contact", new { status = "USER_PROVIDED", name = "Jane", email = "jane@contoso.example", source = "Company careers page" })).EnsureSuccessStatusCode();
+        var drafted = await client.PostAsJsonAsync($"/api/jobs/{jobId}/recruiter-email", new { recipient = (string?)null });
+
+        Assert.True(drafted.IsSuccessStatusCode, await drafted.Content.ReadAsStringAsync());
+        var email = await drafted.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(("jane@contoso.example", "Backend Engineer at Contoso GmbH"), (email.GetProperty("to").GetString(), email.GetProperty("subject").GetString()));
+        Assert.Equal("Hello Jane,\n\nMy experience includes C#.\n\nBest regards,", email.GetProperty("body").GetString());
+        Assert.Equal(
+            ["The email leaves out 1 sentence(s) of the draft that stated what no verified fact states: “I have twelve years of it.”" + advice],
+            email.GetProperty("notes").EnumerateArray().Select(note => note.GetString()!));
+    }
+
+    // ---- The keyword estimate (step 4.1) and the side-by-side review (step 4.4)
+
+    [Fact]
+    public async Task TheKeywordEstimate_NeedsAnAnalysisAndAMaster_AndReadsTheMasterOrATailoredVersion()
+    {
+        using var factory = new EvidenceApiFactory();
+        var client = await SignedInClientAsync(factory);
+        await AddVerifiedSkillAsync(client, "C#");
+        var jobId = await CreateJobAsync(client);
+
+        var notAnalyzed = await client.GetAsync($"/api/jobs/{jobId}/ats-estimate");
+        (await client.PostAsync($"/api/jobs/{jobId}/analyze", null)).EnsureSuccessStatusCode();
+        var noMaster = await client.GetAsync($"/api/jobs/{jobId}/ats-estimate");
+
+        Assert.Equal(HttpStatusCode.Conflict, notAnalyzed.StatusCode);
+        Assert.Equal("Analyze the job first: the estimate compares your resume with the skills the analysis read in the posting.", await ProblemDetailAsync(notAnalyzed));
+        Assert.Equal(HttpStatusCode.Conflict, noMaster.StatusCode);
+        Assert.Equal("No master resume is on file for this job. Upload one in Settings.", await ProblemDetailAsync(noMaster));
+
+        await UploadResumeAsync(client);
+        var master = await client.GetFromJsonAsync<JsonElement>($"/api/jobs/{jobId}/ats-estimate");
+
+        Assert.Equal(("MASTER", AtsEstimatorRules), (master.GetProperty("source").GetString(), master.GetProperty("rulesVersion").GetString()));
+        Assert.Contains("estimate", master.GetProperty("disclaimer").GetString());
+        var terms = master.GetProperty("terms").EnumerateArray().ToDictionary(t => t.GetProperty("term").GetString()!, t => t.GetProperty("found").GetBoolean());
+        Assert.True(terms["C#"]);
+        Assert.Equal(terms.Count(t => t.Value), master.GetProperty("required").GetProperty("found").GetInt32() + master.GetProperty("preferred").GetProperty("found").GetInt32());
+        Assert.Contains(master.GetProperty("checks").EnumerateArray(), check => check.GetProperty("key").GetString() == "fileType" && check.GetProperty("outcome").GetString() == "OK");
+
+        var prepared = await PrepareAsync(client, jobId);
+        var resumeId = prepared.GetProperty("resume").GetProperty("id").GetGuid();
+        var tailored = await client.GetFromJsonAsync<JsonElement>($"/api/jobs/{jobId}/ats-estimate?resumeVersionId={resumeId}");
+
+        Assert.Equal(("TAILORED", resumeId.ToString()), (tailored.GetProperty("source").GetString(), tailored.GetProperty("resumeVersionId").GetString()));
+        // Nothing is accepted yet, so the copy reads as the master does.
+        Assert.Equal(master.GetProperty("score").GetInt32(), tailored.GetProperty("score").GetInt32());
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/jobs/{jobId}/ats-estimate?resumeVersionId={Guid.NewGuid()}")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/jobs/{Guid.NewGuid()}/ats-estimate")).StatusCode);
+        // A version is read only for its own job.
+        var otherJob = await CreateJobAsync(client);
+        (await client.PostAsync($"/api/jobs/{otherJob}/analyze", null)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/jobs/{otherJob}/ats-estimate?resumeVersionId={resumeId}")).StatusCode);
+    }
+
+    private const string AtsEstimatorRules = "ats-estimate-1";
+
+    [Fact]
+    public async Task TheReview_ShowsTheMasterAndTheCopySideBySide_WithTheOutcomeOfEachChange_AndTheEstimateBeforeAndAfter()
+    {
+        var model = new ScriptedModel(request => request.JsonSchemaName switch
+        {
+            "JobAnalysis" => """{"requiredSkills":["C#","Kubernetes"],"niceToHaveSkills":[],"seniorityLevel":"Senior","summary":"s","responsibilities":[]}""",
+            "JobMatch" => throw new InvalidOperationException("No model is asked for a fit score."),
+            "ResumeChanges" => $$"""
+                {"changes":[
+                  {"section":"SUMMARY","oldText":"{{Summary}}","newText":"Backend engineer with nine years of experience building payment services for European banks on Kubernetes.","evidence":["Kubernetes"]},
+                  {"section":"SKILLS","oldText":"C#, Azure","newText":"Azure, C#","evidence":["C#"]}
+                ]}
+                """,
+            _ => """{"subject":"Application","body":"I would like to apply."}"""
+        });
+        using var factory = new EvidenceApiFactory(model);
+        var client = await SignedInClientAsync(factory);
+        await UploadResumeAsync(client);
+        await AddVerifiedSkillAsync(client, "C#");
+        await AddVerifiedSkillAsync(client, "Kubernetes");
+        var prepared = await PrepareAsync(client, await CreateJobAsync(client));
+        var resumeId = prepared.GetProperty("resume").GetProperty("id").GetGuid();
+        await DecideAsync(client, resumeId, "c1", "ACCEPTED");
+
+        var review = await client.GetFromJsonAsync<JsonElement>($"/api/resumes/{resumeId}/review");
+
+        var paragraphs = review.GetProperty("paragraphs").EnumerateArray().ToList();
+        Assert.Equal(["Jordan Avery", Summary, "Skills", "C#, Azure"], paragraphs.Select(p => p.GetProperty("master").GetString()!));
+        Assert.Equal(["Jordan Avery", "Backend engineer with nine years of experience building payment services for European banks on Kubernetes.", "Skills", "C#, Azure"],
+            paragraphs.Select(p => p.GetProperty("tailored").GetString()!));
+        Assert.Equal([false, true, false, false], paragraphs.Select(p => p.GetProperty("changed").GetBoolean()));
+        Assert.Equal(["c1"], paragraphs[1].GetProperty("changeIds").EnumerateArray().Select(id => id.GetString()!));
+        var changes = review.GetProperty("changes").EnumerateArray().ToList();
+        Assert.Equal([("c1", "APPLIED", 1), ("c2", "NOT_ACCEPTED", 3)],
+            changes.Select(c => (c.GetProperty("id").GetString()!, c.GetProperty("outcome").GetString()!, c.GetProperty("paragraphIndex").GetInt32())));
+        Assert.Equal((50, 100), (review.GetProperty("before").GetProperty("score").GetInt32(), review.GetProperty("after").GetProperty("score").GetInt32()));
+        Assert.Equal(("MASTER", "TAILORED"), (review.GetProperty("before").GetProperty("source").GetString(), review.GetProperty("after").GetProperty("source").GetString()));
+        Assert.Equal(JsonValueKind.Null, review.GetProperty("estimateUnavailable").ValueKind);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync($"/api/resumes/{Guid.NewGuid()}/review")).StatusCode);
+    }
+
+    [Fact]
+    public async Task TheReview_SaysWhyThereIsNoEstimate_AndIsRefusedWhenTheMasterIsGone()
+    {
+        using var factory = new EvidenceApiFactory();
+        var client = await SignedInClientAsync(factory);
+        await UploadResumeAsync(client);
+        var masterPath = (await client.GetFromJsonAsync<JsonElement>("/api/settings")).GetProperty("masterResumePath").GetString()!;
+        var jobId = await CreateJobAsync(client);
+        var versions = factory.Services.GetRequiredService<IRepository<ResumeVersion>>();
+        var change = new ResumeChange("SKILLS", "C#, Azure", "Azure, C#", ["CandidateFact:C#"]);
+        var notAnalyzed = ResumeVersion.Propose(jobId, masterPath, [change]);
+        var masterGone = ResumeVersion.Propose(jobId, Path.Combine(Path.GetTempPath(), $"gone-{Guid.NewGuid():N}.docx"), [change]);
+        await versions.UpsertAsync(notAnalyzed, CancellationToken.None);
+        await versions.UpsertAsync(masterGone, CancellationToken.None);
+
+        var review = await client.GetFromJsonAsync<JsonElement>($"/api/resumes/{notAnalyzed.Id}/review");
+        var gone = await client.GetAsync($"/api/resumes/{masterGone.Id}/review");
+
+        Assert.Equal("Analyze the job to see the estimate before and after.", review.GetProperty("estimateUnavailable").GetString());
+        Assert.Equal(JsonValueKind.Null, review.GetProperty("before").ValueKind);
+        Assert.Equal(["Jordan Avery", Summary, "Skills", "C#, Azure"], review.GetProperty("paragraphs").EnumerateArray().Select(p => p.GetProperty("tailored").GetString()!));
+        Assert.Equal(HttpStatusCode.Conflict, gone.StatusCode);
+        Assert.Equal("No master resume is on file for this job. Upload one in Settings.", await ProblemDetailAsync(gone));
+    }
+
+    private static async Task<JsonElement> DecideAsync(HttpClient client, Guid resumeId, string changeId, string status)
+    {
+        var decided = await client.PostAsJsonAsync($"/api/resumes/{resumeId}/changes/{changeId}/decision", new { status });
+        Assert.True(decided.IsSuccessStatusCode, await decided.Content.ReadAsStringAsync());
+        return await decided.Content.ReadFromJsonAsync<JsonElement>();
     }
 
     private static async Task<HttpClient> SignedInClientAsync(WebApplicationFactory<Program> factory)
@@ -407,6 +713,24 @@ public sealed class GeneratedContentEvidenceApiTests
         var prepared = await client.PostAsync($"/api/jobs/{jobId}/prepare", null);
         Assert.True(prepared.IsSuccessStatusCode, await prepared.Content.ReadAsStringAsync());
         return await prepared.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    /// <summary>Accepts every proposed change, as the user does on the job page, and asks for approval of them.</summary>
+    private static async Task<Guid> RequestApprovalAsync(HttpClient client, JsonElement prepared)
+    {
+        var resume = prepared.GetProperty("resume");
+        var resumeId = resume.GetProperty("id").GetGuid();
+        foreach (var change in resume.GetProperty("changes").EnumerateArray())
+        {
+            var decided = await client.PostAsJsonAsync($"/api/resumes/{resumeId}/changes/{change.GetProperty("id").GetString()}/decision", new { status = "ACCEPTED" });
+            Assert.True(decided.IsSuccessStatusCode, await decided.Content.ReadAsStringAsync());
+        }
+
+        var requested = await client.PostAsync($"/api/resumes/{resumeId}/request-approval", null);
+        Assert.True(requested.IsSuccessStatusCode, await requested.Content.ReadAsStringAsync());
+        var approval = await requested.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("PENDING", approval.GetProperty("status").GetString());
+        return approval.GetProperty("id").GetGuid();
     }
 
     private static List<string> ToolsCalled(JsonElement result) =>

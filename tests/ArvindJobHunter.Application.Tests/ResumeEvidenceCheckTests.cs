@@ -75,4 +75,80 @@ public sealed class ResumeEvidenceCheckTests
         Assert.Contains($"“{new string('x', 80)}…”", shortened);
         Assert.DoesNotContain(longName, shortened);
     }
+
+    private const string OverstatedAdvice =
+        " Reject that change, or add and verify the fact that states it on the Profile page and choose “Prepare application” again.";
+
+    private static ResumeChange Rewrite(string oldText, string newText, string section = "SUMMARY") => new(section, oldText, newText, ["CandidateFact:C#"]);
+
+    [Fact]
+    public void AChange_MayStateOnlyWhatTheFactsItNamesAndTheTextItReplacesState()
+    {
+        // Azure is verified, but the change does not name it as evidence.
+        var facts = new[] { Verified("C#"), Verified("Azure") };
+
+        Assert.Null(ResumeEvidenceCheck.Problem([Rewrite("Led a team of 12 at Contoso.", "Led a team of 12 at Contoso building C# services.")], facts));
+        var problem = ResumeEvidenceCheck.Problem([Rewrite("Led a team at Contoso.", "Led a team of twelve at Contoso on Azure and Kubernetes.")], facts);
+
+        Assert.Equal("These resume changes cannot go ahead: the change to “SUMMARY” states “twelve”, “Azure”, “Kubernetes”, which neither the facts it names nor the text it replaces state." + OverstatedAdvice, problem);
+    }
+
+    [Fact]
+    public void AChange_MayNameTheJobItIsWrittenFor_AsThatJob_ButNotAsAJobHeld()
+    {
+        var job = Job.Create("Backend Engineer", "Contoso GmbH", "Berlin, Germany", "MANUAL", null, "We need C#.");
+        const string old = "Engineer building payment services.";
+        var targeting = Rewrite(old, "Engineer building payment services, targeting the Backend Engineer position at Contoso GmbH.");
+
+        Assert.Null(ResumeEvidenceCheck.Problem([targeting], [Verified("C#")], job));
+        // Without the job, its title and employer are names like any other.
+        Assert.NotNull(ResumeEvidenceCheck.Problem([targeting], [Verified("C#")]));
+        Assert.Contains("states “Backend”, “Contoso”, “GmbH”",
+            ResumeEvidenceCheck.Problem([Rewrite(old, "Engineer building payment services as Backend Engineer at Contoso GmbH.")], [Verified("C#")], job));
+    }
+
+    [Fact]
+    public void AChange_ThatSaysTheUserHeldTheJob_IsRefused_HoweverItNamesIt()
+    {
+        var job = Job.Create("Backend Engineer", "Contoso GmbH", "Berlin, Germany", "MANUAL", null, "We need C#.");
+        var held = Rewrite("Software developer building payment services in C#.", "Held the Backend Engineer position at Contoso GmbH, building payment services in C#.")
+            with { StartsSentence = true };
+
+        Assert.Contains("states “Backend”, “Engineer”, “Contoso”, “GmbH”", ResumeEvidenceCheck.Problem([held], [Verified("C#")], job));
+    }
+
+    [Fact]
+    public void ACapitalAtTheStartOfAChange_SaysNothingByItself_OnlyWhereTheTextItReplacesBeginsASentence()
+    {
+        var facts = new[] { Verified("C#") };
+        var employer = Rewrite("Fabrikam", "Microsoft", "EXPERIENCE");
+        var bullet = Rewrite("Developed services.", "Streamlined C# services.");
+
+        Assert.Contains("states “Microsoft”", ResumeEvidenceCheck.Problem([employer with { StartsSentence = false }], facts));
+        Assert.Null(ResumeEvidenceCheck.Problem([bullet with { StartsSentence = true }], facts));
+        // A change stored before this was recorded is read as standing inside a sentence.
+        Assert.Contains("states “Microsoft”", ResumeEvidenceCheck.Problem([employer], facts));
+        Assert.Contains("states “Streamlined”", ResumeEvidenceCheck.Problem([bullet], facts));
+    }
+
+    [Fact]
+    public void WhatAChangeStates_IsComparedWithItsFacts_OnlyOnceTheyAreAllVerified()
+    {
+        var problem = ResumeEvidenceCheck.Problem([new ResumeChange("SUMMARY", "old", "Twelve years of Kubernetes.", ["CandidateFact:Kubernetes"])], [Verified("C#")]);
+
+        Assert.Equal("These resume changes cannot go ahead: the evidence “Kubernetes” is not a verified fact now." + Advice, problem);
+    }
+
+    [Fact]
+    public void ManyOverstatedChanges_AreShortened()
+    {
+        var changes = Enumerable.Range(1, 7).Select(n => Rewrite("old", $"Led {n + 10} people.", $"S{n}")).ToList();
+
+        var problem = ResumeEvidenceCheck.Problem(changes, [Verified("C#")])!;
+
+        Assert.Contains("the change to “S5” states “15”", problem);
+        Assert.DoesNotContain("“S6”", problem);
+        Assert.EndsWith(", and 2 more change(s) state what their facts do not. " +
+                        "Reject those changes, or add and verify the facts that state them on the Profile page and choose “Prepare application” again.", problem);
+    }
 }

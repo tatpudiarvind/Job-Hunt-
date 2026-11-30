@@ -161,22 +161,39 @@ public static partial class RoleMatcher
     /// </summary>
     public static bool ContainsPhraseInItsOwnCase(string? text, string? phrase) => Find(text, phrase, orItsPlural: false, ownCase: true);
 
-    private static bool Find(string? text, string? phrase, bool orItsPlural, bool ownCase = false)
+    /// <summary>
+    /// Where the text has the phrase, or its plural, as whole words by the rules of <see cref="ContainsPhraseOrItsPlural"/>
+    /// (in its own case with <paramref name="ownCase"/>): the start and the length of each, without overlaps.
+    /// </summary>
+    public static IReadOnlyList<(int Index, int Length)> Occurrences(string? text, string? phrase, bool ownCase = false) =>
+        Matches(text, phrase, orItsPlural: !ownCase, ownCase).ToList();
+
+    private static bool Find(string? text, string? phrase, bool orItsPlural, bool ownCase = false) => Matches(text, phrase, orItsPlural, ownCase).Any();
+
+    private static IEnumerable<(int Index, int Length)> Matches(string? text, string? phrase, bool orItsPlural, bool ownCase)
     {
-        if (string.IsNullOrWhiteSpace(text) || string.IsNullOrWhiteSpace(phrase)) return false;
+        if (string.IsNullOrWhiteSpace(text) || string.IsNullOrWhiteSpace(phrase)) yield break;
         var needle = phrase.Trim();
         var shortWord = needle.Length <= 2 && needle.All(char.IsLetter);
         var comparison = shortWord || ownCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         var plural = orItsPlural && needle.Length >= 3 && char.IsLetter(needle[^1]);
-        for (var index = text.IndexOf(needle, comparison); index >= 0; index = text.IndexOf(needle, index + 1, comparison))
+        var index = text.IndexOf(needle, comparison);
+        while (index >= 0)
         {
-            if (index > 0 && Joins(text[index - 1], shortWord)) continue;
-            var end = index + needle.Length;
-            if (plural && end < text.Length && text[end] == 's') end++;
-            if (end >= text.Length || !(Joins(text[end], shortWord) || text[end] is '+' or '#')) return true;
-        }
+            var next = index + 1;
+            if (!(index > 0 && Joins(text[index - 1], shortWord)))
+            {
+                var end = index + needle.Length;
+                if (plural && end < text.Length && text[end] == 's') end++;
+                if (end >= text.Length || !(Joins(text[end], shortWord) || text[end] is '+' or '#'))
+                {
+                    yield return (index, end - index);
+                    next = end;
+                }
+            }
 
-        return false;
+            index = next < text.Length ? text.IndexOf(needle, next, comparison) : -1;
+        }
     }
 
     // What makes the character beside a phrase part of the same word.

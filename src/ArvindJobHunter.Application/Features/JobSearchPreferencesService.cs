@@ -97,6 +97,17 @@ public sealed class JobSearchPreferencesService(
             else switchedOff = named.Select(name => sourceNames.First(known => known.Equals(name, StringComparison.OrdinalIgnoreCase))).ToList();
         }
 
+        // Left out, the saved choice stays.
+        var personalDetails = current.ResumePersonalDetails;
+        if (request.ResumePersonalDetails is not null)
+        {
+            var named = CleanList(request.ResumePersonalDetails);
+            var unknown = named.Where(key => !OptionalResumeDetail.Keys.Contains(key, StringComparer.OrdinalIgnoreCase)).ToList();
+            if (unknown.Count > 0)
+                errors["resumePersonalDetails"] = [$"Not a personal detail of a resume: {string.Join(", ", unknown.Take(5).Select(Shorten))}. They are: {string.Join(", ", OptionalResumeDetail.Keys)}."];
+            else personalDetails = named;
+        }
+
         // A priority is a priority among the countries the search covers: the chosen ones, or the starting ones while none is chosen.
         var searched = countries.Count > 0 ? countries : starting.Countries;
         IReadOnlyList<string> priorities;
@@ -135,7 +146,8 @@ public sealed class JobSearchPreferencesService(
             MinimumFitScore = request.ResetMinimumFitScore == true ? null : request.MinimumFitScore ?? current.MinimumFitScore,
             IncludeRemoteWithoutArea = request.IncludeRemoteWithoutArea ?? current.IncludeRemoteWithoutArea,
             LocationKeywords = keywords,
-            DisabledSources = switchedOff
+            DisabledSources = switchedOff,
+            ResumePersonalDetails = personalDetails
         }).Normalized();
 
         await provider.SaveAsync(updated, cancellationToken);
@@ -244,7 +256,8 @@ public sealed class JobSearchPreferencesService(
             CountryCatalogue.Names,
             saved.MinimumFitScore,
             saved.DisabledSources,
-            sourceNames);
+            sourceNames,
+            saved.ResumePersonalDetails);
     }
 
     private static IReadOnlyList<RoleFamilyDto> ToContract(IReadOnlyList<RoleFamily> families) =>

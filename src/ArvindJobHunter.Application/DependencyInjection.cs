@@ -7,9 +7,11 @@ namespace ArvindJobHunter.Application;
 public static class DependencyInjection
 {
     /// <param name="discoveryDefaults">The starting values of a job search, read from configuration. None when left out.</param>
-    public static IServiceCollection AddApplication(this IServiceCollection services, JobDiscoveryDefaults? discoveryDefaults = null)
+    /// <param name="countryGuidance">The country conventions with what configuration changes; the built-in table when left out.</param>
+    public static IServiceCollection AddApplication(this IServiceCollection services, JobDiscoveryDefaults? discoveryDefaults = null, CountryGuidance? countryGuidance = null)
     {
         services.AddSingleton((discoveryDefaults ?? JobDiscoveryDefaults.None).Normalized());
+        services.AddSingleton(countryGuidance ?? CountryGuidance.BuiltIn);
         services.AddScoped<JobSearchPreferencesService>();
         services.AddScoped<CandidateProfileService>();
         services.AddScoped<AuditService>();
@@ -27,6 +29,8 @@ public static class DependencyInjection
         services.AddScoped<ApplicationService>();
         services.AddScoped<ApplicationPackageService>();
         services.AddScoped<ResumeService>();
+        services.AddScoped<AtsService>();
+        services.AddScoped<ResumeReviewService>();
         services.AddSingleton<ResumeImportPreviewStore>();
         services.AddScoped<ResumeAnalysisService>();
         services.AddScoped<AutoVerifiedFactMigration>();

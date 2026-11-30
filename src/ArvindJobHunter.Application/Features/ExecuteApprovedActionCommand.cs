@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using ArvindJobHunter.Application.Abstractions;
 using ArvindJobHunter.Domain;
 using ArvindJobHunter.Domain.Entities;
@@ -125,7 +125,8 @@ public sealed class ExecuteApprovedActionCommand(
 
         var outputDirectory = Path.Combine(Path.GetDirectoryName(version.MasterPath)!, "tailored");
         var outputPath = Path.Combine(outputDirectory, $"{Path.GetFileNameWithoutExtension(version.MasterPath)}-{version.JobId:N}-{version.Id:N}.docx");
-        var report = await resumeDocuments.ApplyChangesAsync(version.MasterPath, outputPath, version.Changes, cancellationToken);
+        // Only the changes the user accepted, which are the ones the approval covers.
+        var report = await resumeDocuments.ApplyChangesAsync(version.MasterPath, outputPath, version.AcceptedChanges(), cancellationToken);
         var generated = version.MarkGenerated(report.OutputPath);
         var pdfNote = "";
         if (exporter?.AvailableEngine is not null)

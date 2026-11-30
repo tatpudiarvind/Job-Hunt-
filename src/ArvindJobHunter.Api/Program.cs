@@ -62,7 +62,8 @@ builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler(options => options.StatusCodeSelector = exception =>
     exception is BadHttpRequestException badRequest ? badRequest.StatusCode : StatusCodes.Status500InternalServerError);
 // The roles and countries a search starts from are configuration (Discovery:Defaults), not rules of the application.
-builder.Services.AddApplication(DiscoveryConfiguration.ReadDefaults(builder.Configuration));
+// So are changes to the built-in country conventions (CountryGuidance:Countries).
+builder.Services.AddApplication(DiscoveryConfiguration.ReadDefaults(builder.Configuration), CountryGuidanceConfiguration.Read(builder.Configuration));
 builder.Services.AddOpenApi();
 builder.Services.AddInfrastructure(dataDirectory, defaultSettings, appSettingsPath, new GoogleOAuthConfiguration(
     builder.Configuration["Google:ClientId"] ?? "",
@@ -194,6 +195,12 @@ static async Task LogStartupSummaryAsync(IServiceProvider services, string dataD
     {
         logger.LogWarning("LIVE mode is active: executing an approved action writes real resume files and uses Gmail");
     }
+
+    var countries = services.GetRequiredService<CountryGuidance>();
+    if (countries.Configured.Count > 0)
+        logger.LogInformation("Country conventions changed by configuration: {Countries}", string.Join(", ", countries.Configured.Order(StringComparer.Ordinal)));
+    if (countries.Unknown.Count > 0)
+        logger.LogWarning("CountryGuidance:Countries names what is not a country the app has conventions for, so nothing there is used: {Names}", string.Join(", ", countries.Unknown));
 }
 
 // The entries of an AllowedHosts value: names separated by semicolons.

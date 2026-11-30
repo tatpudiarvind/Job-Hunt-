@@ -72,6 +72,9 @@ public sealed record SetSponsorshipRequest(string? Status, string? Note);
 
 public sealed record SetResumeTemplateRequest(string Template);
 
+/// <summary>The user's decision on one proposed resume change: ACCEPTED, REJECTED, or PROPOSED to undecide it.</summary>
+public sealed record ResumeChangeDecisionRequest(string? Status);
+
 public sealed record GoogleOAuthSettingsResponse(string ClientId, string RedirectUri, bool ClientSecretConfigured, bool Configured);
 
 /// <summary>A role the user looks for, with the other words postings use for it.</summary>
@@ -132,7 +135,9 @@ public sealed record JobSearchPreferencesResponse(
     int? MinimumFitScore = null,
     // The job sources the user switched off, and the sources there are, for the form to offer.
     IReadOnlyList<string>? DisabledSources = null,
-    IReadOnlyList<string>? KnownSources = null);
+    IReadOnlyList<string>? KnownSources = null,
+    // The personal details the user chose to have on a resume (photo, dateOfBirth, nationality, maritalStatus).
+    IReadOnlyList<string>? ResumePersonalDetails = null);
 
 public sealed record UpdateSettingsRequest(string? Mode, string? LlmProvider, string? LlmDisplayName, string? LlmBaseUrl, string? LlmApiKey, string? LlmModel, string? MasterResumePath);
 
@@ -161,7 +166,9 @@ public sealed record UpdateJobSearchPreferencesRequest(
     int? MinimumFitScore = null,
     bool? ResetMinimumFitScore = null,
     // The job sources that are not asked. Left out, the saved switches stay; an empty list switches every source on.
-    IReadOnlyList<string>? DisabledSources = null);
+    IReadOnlyList<string>? DisabledSources = null,
+    // The personal details chosen for a resume. Left out, the saved choice stays; an empty list chooses none.
+    IReadOnlyList<string>? ResumePersonalDetails = null);
 
 public sealed record UpdateGoogleOAuthSettingsRequest(
     [property: Required] string ClientId,

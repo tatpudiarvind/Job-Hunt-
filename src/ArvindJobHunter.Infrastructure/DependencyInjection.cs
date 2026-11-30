@@ -94,6 +94,7 @@ public static class DependencyInjection
         services.AddSingleton(workerOptions);
         services.AddSingleton<OpenXmlResumeDocumentService>();
         services.AddSingleton<ITemplateFidelityChecker, OpenXmlTemplateFidelityChecker>();
+        services.AddSingleton<IResumeLayoutInspector, ArvindJobHunter.ResumeAutomation.Word.OpenXmlResumeLayoutInspector>();
         services.AddSingleton<ICoverLetterDocumentWriter, OpenXmlCoverLetterWriter>();
         services.AddSingleton<IDocumentExporter>(sp => new OfficeDocumentExporter(sp.GetRequiredService<ILogger<OfficeDocumentExporter>>()));
         if (workerOptions.Enabled)

@@ -426,10 +426,9 @@ public sealed partial class LinkedInProfileReviewService(
     }
 
     /// <summary>
-    /// Text that may not write the markers around the LinkedIn text: every kind of line break becomes a plain one, and
-    /// a run of three or more "#" anywhere becomes two, so that no marker can start inside it.
+    /// Text that may not write the markers around the LinkedIn text (<see cref="PromptText.Untrusted"/>).
     /// </summary>
-    internal static string Untrusted(string text) => Hashes().Replace(LineBreaks().Replace(text, "\n"), "##");
+    internal static string Untrusted(string text) => PromptText.Untrusted(text);
 
     /// <summary>
     /// A drafted suggestion as it may be shown: a statement only when it cites verified facts that were sent and
@@ -567,9 +566,6 @@ public sealed partial class LinkedInProfileReviewService(
 
     [GeneratedRegex(@"\r?\n|[,;•·|]", RegexOptions.None, 1000)]
     private static partial Regex SkillSeparator();
-
-    [GeneratedRegex(@"#{3,}", RegexOptions.None, 1000)]
-    private static partial Regex Hashes();
 
     [GeneratedRegex("\r\n|[\r\u0085\u2028\u2029]", RegexOptions.None, 1000)]
     private static partial Regex LineBreaks();

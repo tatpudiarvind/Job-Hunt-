@@ -207,6 +207,22 @@ public sealed class RoleMatcherTests
         Assert.Equal(found, RoleMatcher.ContainsPhraseInItsOwnCase(text, phrase));
     }
 
+    // Each place, by the same rules, and none counted twice.
+    [Theory]
+    [InlineData("C# and c#, C#. C++ and C#s", "C#", false, new[] { 0, 7, 11 })]
+    [InlineData("REST APIs, a REST API and the rest", "REST API", false, new[] { 0, 13 })]
+    [InlineData("REST APIs, a REST API and the rest", "REST", true, new[] { 0, 13 })]
+    [InlineData("Go, go, Go-to and Google", "Go", false, new[] { 0 })]
+    [InlineData("peer to peer to peer", "peer to peer", false, new[] { 0 })]
+    [InlineData("", "C#", false, new int[0])]
+    public void EachPlaceOfAPhrase_IsFound_ByTheSameRules(string text, string phrase, bool ownCase, int[] starts)
+    {
+        var occurrences = RoleMatcher.Occurrences(text, phrase, ownCase);
+
+        Assert.Equal(starts, occurrences.Select(o => o.Index));
+        Assert.All(occurrences, o => Assert.True(RoleMatcher.ContainsPhraseOrItsPlural(text.Substring(o.Index, o.Length), phrase) || ownCase));
+    }
+
     // ---- What every source asks of a posting before it reads it further
 
     private static JobDiscoveryRequest Request(string[] roles, string[] skills, string? currentRole = null) =>

@@ -83,6 +83,13 @@ public sealed record JobSearchPreferences
     /// <summary>The job sources the user switched off, by name. A source that is not named here is asked.</summary>
     public IReadOnlyList<string> DisabledSources { get; init; } = [];
 
+    /// <summary>
+    /// The personal details the user chose to have on a resume (<see cref="OptionalResumeDetail.Keys"/>).
+    /// None is chosen unless the user chooses it; the app adds none of them either way, and only stops noting one the
+    /// resume already states.
+    /// </summary>
+    public IReadOnlyList<string> ResumePersonalDetails { get; init; } = [];
+
     public string? EffectiveLinkedInProfileUrl =>
         !string.IsNullOrWhiteSpace(LinkedInProfileUrl)
             ? LinkedInProfileUrl
@@ -126,7 +133,10 @@ public sealed record JobSearchPreferences
             MinimumSkillCoveragePercent = MinimumSkillCoveragePercent is { } percent ? Math.Clamp(percent, 0, 100) : null,
             MinimumFitScore = MinimumFitScore is { } fit ? Math.Clamp(fit, 0, 100) : null,
             LocationKeywords = CleanList(LocationKeywords),
-            DisabledSources = CleanList(DisabledSources)
+            DisabledSources = CleanList(DisabledSources),
+            // Only the details there are, written as their keys are.
+            ResumePersonalDetails = OptionalResumeDetail.Keys
+                .Where(key => (ResumePersonalDetails ?? []).Contains(key, StringComparer.OrdinalIgnoreCase)).ToList()
         };
     }
 

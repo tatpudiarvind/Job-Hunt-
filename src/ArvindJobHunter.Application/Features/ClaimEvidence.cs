@@ -4,33 +4,46 @@ using System.Text.RegularExpressions;
 namespace ArvindJobHunter.Application.Features;
 
 /// <summary>
-/// What a drafted text claims that its evidence does not state. A draft of the AI provider is shown as a statement only
-/// when this finds nothing; otherwise it is a question to the user.
+/// What a drafted text claims that its evidence does not state. A draft of the AI provider is shown or kept as a
+/// statement only when this finds nothing; otherwise it is a question to the user, or it is left out.
 /// <para>
 /// A claim is:
 /// a number, in digits or in words ("40", "twelve", "a dozen"), compared by its value;
 /// a name: a capitalised word that is not one of a fixed list of common words ("Google", "Jenkins"), a word shaped
 /// like a technology (with a digit, "#", "+", "/" or ".", or a capital letter after its first: "C#", "S3", "TensorFlow",
 /// "AWS"), or a term of the technology vocabulary;
-/// and, in any case, a word of a job title, a seniority, a qualification or an award, or a vague quantity
-/// ("senior", "engineers", "certified", "hundreds").
+/// and, in any case, a word of a job title, a seniority, a qualification, an award, a vague quantity or the right to
+/// work ("senior", "engineers", "certified", "hundreds", "visa").
 /// A name stands in the evidence when the evidence has it as whole words, with or without a plural "s". Other words in
-/// lower case are not claims: the check looks for what can be false about the user, not for every word.
+/// lower case are not claims: the check looks for what can be false about the user, not for every word. A capital
+/// at the start of a sentence says nothing by itself, so there a word is a claim only by one of the other rules.
 /// </para>
 /// <para>
-/// A target role counts only where the draft says that the user looks for it ("Open to Solutions Architect roles"): a
-/// role the user wants is not a role they hold. Other names of a role (its aliases) never count.
+/// A target role counts only where the draft says that the user looks for it ("Open to Solutions Architect roles",
+/// "applying for the Backend Engineer position at Contoso") or names the employer's posting ("your Backend Engineer
+/// opening"): a role the user wants is not a role they hold. Other names of a role (its aliases) never count.
 /// </para>
 /// </summary>
-internal static partial class ClaimEvidence
+public static partial class ClaimEvidence
 {
+    /// <summary>The technology names the app knows, and those given, without repeats.</summary>
+    public static IReadOnlyList<string> Vocabulary(IEnumerable<string?>? extra = null) =>
+        JobDiscoveryService.TechVocabulary.Concat((extra ?? []).Where(term => !string.IsNullOrWhiteSpace(term)).Select(term => term!.Trim()))
+            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+
     /// <param name="draft">The drafted text.</param>
-    /// <param name="evidence">What supports it: the facts it cites, and the profile's current role.</param>
+    /// <param name="evidence">What supports it: the facts it cites, and what else the caller counts (the profile's current role, the text it replaces).</param>
     /// <param name="vocabulary">Technology names, so that one in lower case or of several words is a claim as well.</param>
     /// <param name="targetRoles">The roles the user looks for, which may be named only as roles the user looks for.</param>
-    public static UnsupportedClaims Find(string draft, IEnumerable<string?> evidence, IEnumerable<string> vocabulary, IEnumerable<string> targetRoles)
+    /// <param name="employers">The employers of those roles, which may be named only beside them ("… position at Contoso").</param>
+    /// <param name="startsSentence">
+    /// Whether the draft begins a sentence. False for text put into the middle of one, such as the new text of a resume
+    /// change whose original text does not begin a sentence: there a capital at its start is a capital inside a sentence.
+    /// </param>
+    public static UnsupportedClaims Find(string draft, IEnumerable<string?> evidence, IEnumerable<string> vocabulary, IEnumerable<string> targetRoles,
+        IEnumerable<string>? employers = null, bool startsSentence = true)
     {
-        var text = WithoutAspirations(draft, targetRoles);
+        var text = WithoutMentions(draft, targetRoles, employers ?? []);
         var support = string.Join("\n", evidence.Where(part => !string.IsNullOrWhiteSpace(part)));
 
         var supported = NumberClaims(support).Select(number => number.Value).ToHashSet(StringComparer.Ordinal);
@@ -42,7 +55,7 @@ internal static partial class ClaimEvidence
         foreach (Match match in Word().Matches(text))
         {
             var word = WithoutPossessive(match.Value);
-            if (IsNumber(word) || !IsClaim(word) || Stands(support, word)) continue;
+            if (IsNumber(word) || !IsClaim(word, StartsSentence(text, match.Index, startsSentence)) || Stands(support, word)) continue;
             if (names.Any(name => RoleMatcher.ContainsPhrase(name, word))) continue;
             names.Add(word);
         }
@@ -62,13 +75,31 @@ internal static partial class ClaimEvidence
         return found;
     }
 
-    internal static bool IsClaim(string word)
+    internal static bool IsClaim(string word, bool startsSentence = false)
     {
         var lower = word.ToLowerInvariant();
         if (AlwaysClaims.Contains(lower) || (lower.Length > 3 && lower.EndsWith('s') && AlwaysClaims.Contains(lower[..^1]))) return true;
         if (CommonWords.Contains(lower)) return false;
         if (word.Any(char.IsDigit) || word.IndexOfAny(['#', '+', '/', '.']) >= 0) return true;
-        return char.IsUpper(word[0]) || word.Skip(1).Any(char.IsUpper);
+        if (word.Skip(1).Any(char.IsUpper)) return true;
+        return char.IsUpper(word[0]) && !startsSentence;
+    }
+
+    /// <summary>Whether the text at <paramref name="index"/> begins a sentence, a line or a bullet.</summary>
+    public static bool BeginsSentence(string text, int index) => StartsSentence(text, index, atStartOfText: true);
+
+    /// <summary>Whether the word at <paramref name="index"/> begins a sentence, a line or a bullet; at the start of the text, <paramref name="atStartOfText"/>.</summary>
+    private static bool StartsSentence(string text, int index, bool atStartOfText)
+    {
+        for (var i = index - 1; i >= 0; i--)
+        {
+            var c = text[i];
+            if (c is '\n' or '\r' or '\u2028' or '\u2029' or '\u0085') return true;
+            if (char.IsWhiteSpace(c) || c is '"' or '“' or '‘' or '\'' or '(' or '[' or '-' or '–' or '—' or '•' or '*' or '·') continue;
+            return c is '.' or '!' or '?';
+        }
+
+        return atStartOfText;
     }
 
     private static bool Stands(string support, string name) =>
@@ -92,17 +123,60 @@ internal static partial class ClaimEvidence
         return null;
     }
 
-    /// <summary>The draft without the places where it names a target role as one the user looks for.</summary>
-    private static string WithoutAspirations(string draft, IEnumerable<string> targetRoles)
+    /// <summary>
+    /// The names a role is written with: as given, without a note in brackets ("Engineer (m/w/d)"), and without what
+    /// follows a dash or a bar ("Engineer - Payments").
+    /// </summary>
+    private static IEnumerable<string> RoleForms(string role)
     {
-        var names = targetRoles.Where(role => !string.IsNullOrWhiteSpace(role)).Select(role => role.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase).OrderByDescending(role => role.Length).Select(Regex.Escape).ToList();
-        if (names.Count == 0) return draft;
-        var role = $@"(?:{string.Join("|", names)})(?![\p{{L}}\p{{N}}])";
-        var pattern = $@"\b(?:open to|seeking|looking for|interested in|targeting)\s+(?:new\s+)?(?:an?\s+)?{role}(?:\s*(?:,|/|&|\band\b|\bor\b)\s*{role})*(?:\s+(?:roles?|positions?|opportunities|jobs?)\b)?";
+        var trimmed = role.Trim();
+        yield return trimmed;
+        var withoutNote = Bracketed().Replace(trimmed, " ").Trim();
+        yield return withoutNote;
+        var cut = withoutNote.IndexOfAny(['|', '–', '—']);
+        var dash = withoutNote.IndexOf(" - ", StringComparison.Ordinal);
+        var end = new[] { cut, dash }.Where(at => at > 0).DefaultIfEmpty(-1).Min();
+        if (end > 0) yield return withoutNote[..end].Trim();
+    }
+
+    /// <summary>
+    /// The draft without the places where it names a target role as one the user looks for or applies for, and the
+    /// employer of that role as the one the user wants to join. A role is such a mention after "open to", "seeking",
+    /// "applying for" and the like; as "your … role" or "this … position", the employer's posting; or as "the … role"
+    /// after words about the job ("excited about", "regarding", "a strong fit for", "bring C# to"), each with "at" or
+    /// "with" and the employer after it. Never after words of holding a job ("held the … position", "worked in a …
+    /// role"): a role the user wants is not a role they hold. The employer is a mention also after "join", "applying
+    /// to" or "interview with", and as "the opportunity at …".
+    /// </summary>
+    private static string WithoutMentions(string draft, IEnumerable<string> targetRoles, IEnumerable<string> employers)
+    {
+        static string Alternatives(IEnumerable<string> names) => string.Join("|", names.Where(name => name.Length >= 2)
+            .Distinct(StringComparer.OrdinalIgnoreCase).OrderByDescending(name => name.Length).Select(Regex.Escape));
+
+        var roles = Alternatives(targetRoles.Where(role => !string.IsNullOrWhiteSpace(role)).SelectMany(RoleForms));
+        var employerNames = Alternatives(employers.Where(employer => !string.IsNullOrWhiteSpace(employer)).Select(employer => employer.Trim()));
+        var employer = employerNames.Length == 0 ? null : $@"(?:{employerNames})(?![\p{{L}}\p{{N}}])";
+        var at = employer is null ? "" : $@"(?:\s+(?:at|with)\s+{employer})?";
+        const string nouns = @"(?:roles?|positions?|opportunit(?:y|ies)|openings?|vacanc(?:y|ies)|jobs?)";
+        var patterns = new List<string>();
+        if (roles.Length > 0)
+        {
+            var role = $@"(?:{roles})(?![\p{{L}}\p{{N}}])";
+            patterns.Add($@"\b(?:{LooksFor})\s+(?:new\s+)?(?:the\s+|this\s+|your\s+|an?\s+)?{role}(?:\s*(?:,|/|&|\band\b|\bor\b)\s*(?:an?\s+)?{role})*(?:\s+{nouns}\b)?{at}");
+            patterns.Add($@"\b(?:your|this)\s+{role}\s+{nouns}\b{at}");
+            patterns.Add($@"\b(?:{AboutTheJob})\s+(?:the|this|your)\s+{role}\s+{nouns}\b{at}");
+        }
+
+        if (employer is not null)
+        {
+            patterns.Add($@"\b(?:{JoinTheEmployer})\s+(?:the\s+team\s+(?:at|of)\s+)?{employer}");
+            patterns.Add($@"\b(?:opportunit(?:y|ies)|openings?|vacanc(?:y|ies))\s+(?:at|with)\s+{employer}");
+        }
+
         try
         {
-            return Regex.Replace(draft, pattern, " ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+            return patterns.Aggregate(draft, (text, pattern) =>
+                Regex.Replace(text, pattern, " ", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)));
         }
         catch (RegexMatchTimeoutException)
         {
@@ -111,9 +185,20 @@ internal static partial class ClaimEvidence
         }
     }
 
+    // Words before a role that say the user looks for it or applies for it.
+    private const string LooksFor = "open to|seeking|looking for|interested in|targeting|aiming for|apply(?:ing)? for|applied for";
+
+    // Words before "the … role" that make it the job of the posting. No word of holding a job is among them.
+    private const string AboutTheJob =
+        @"about|regarding|re:?|discuss(?:ing)?|noticed|came\s+across|interest\s+in|(?:application|candidate|candidacy|consideration|considered|fit|suited)\s+for|suited\s+to|bring\b[^.!?\n]{0,60}?\bto";
+
+    // Words before the employer that make it the one the user wants to join. "joined" is not among them.
+    private const string JoinTheEmployer = @"join|joining|apply(?:ing)?\s+to|application\s+to|interview(?:ing)?\s+with";
+
+    // "one" is left out: "one of", "no one" and "one day" say nothing about how much.
     private static readonly Dictionary<string, decimal> NumberWords = new(StringComparer.Ordinal)
     {
-        ["one"] = 1, ["two"] = 2, ["three"] = 3, ["four"] = 4, ["five"] = 5, ["six"] = 6, ["seven"] = 7, ["eight"] = 8, ["nine"] = 9, ["ten"] = 10,
+        ["two"] = 2, ["three"] = 3, ["four"] = 4, ["five"] = 5, ["six"] = 6, ["seven"] = 7, ["eight"] = 8, ["nine"] = 9, ["ten"] = 10,
         ["eleven"] = 11, ["twelve"] = 12, ["thirteen"] = 13, ["fourteen"] = 14, ["fifteen"] = 15, ["sixteen"] = 16, ["seventeen"] = 17, ["eighteen"] = 18, ["nineteen"] = 19,
         ["twenty"] = 20, ["thirty"] = 30, ["forty"] = 40, ["fifty"] = 50, ["sixty"] = 60, ["seventy"] = 70, ["eighty"] = 80, ["ninety"] = 90,
         ["hundred"] = 100, ["thousand"] = 1000, ["million"] = 1_000_000, ["billion"] = 1_000_000_000,
@@ -127,7 +212,9 @@ internal static partial class ClaimEvidence
         "president", "vp", "cto", "ceo", "cio", "cfo", "coo", "cso", "cpo", "architect", "engineer", "developer", "programmer", "consultant", "analyst",
         "scientist", "specialist", "administrator", "designer", "intern", "officer", "executive", "owner", "partner", "expert", "certified", "certification",
         "accredited", "award", "award-winning", "winner", "patent", "patented", "phd", "doctorate", "professor", "fellow", "mvp", "master", "masters",
-        "bachelor", "degree", "msc", "bsc", "mba", "hundreds", "thousands", "millions", "billions", "dozens", "decades"
+        "bachelor", "degree", "msc", "bsc", "mba", "hundreds", "thousands", "millions", "billions", "dozens", "decades",
+        // The right to work: said only as the user's own verified facts say it.
+        "visa", "sponsorship", "sponsor", "sponsored", "citizen", "citizenship", "permit", "residency", "resident", "authorised", "authorized", "clearance"
     };
 
     // Ordinary words that are capitalised only where a sentence or a headline begins, or in a title written in title case.
@@ -183,7 +270,11 @@ internal static partial class ClaimEvidence
         "feature", "features", "tool", "tools", "process", "processes", "practice", "practices", "approach", "approaches", "way", "ways", "result",
         "results", "impact", "value", "idea", "ideas", "problem", "problems", "challenge", "challenges", "goal", "goals", "change", "changes", "time",
         "times", "year", "years", "month", "months", "week", "weeks", "day", "days", "thing", "things", "everything", "something", "anything", "part",
-        "parts", "level", "levels", "background", "interest", "interests", "passion", "journey", "world", "life"
+        "parts", "level", "levels", "background", "interest", "interests", "passion", "journey", "world", "life",
+        // Letters
+        "dear", "hello", "hi", "thank", "thanks", "please", "sincerely", "regards", "kind", "warm", "forward", "hope", "welcome", "glad", "happy",
+        "excited", "eager", "keen", "pleased", "attached", "enclosed", "resume", "cv", "letter", "interview", "discuss", "discussion", "chance",
+        "consideration", "attention", "hiring", "regarding", "mission", "culture"
     };
 
     [GeneratedRegex(@"\.?[\p{L}\p{N}]+(?:[./&'’-][\p{L}\p{N}]+)*[#+]*", RegexOptions.None, 1000)]
@@ -194,10 +285,13 @@ internal static partial class ClaimEvidence
 
     [GeneratedRegex(@"^\d{1,3}(?:,\d{3})+$", RegexOptions.None, 1000)]
     private static partial Regex Thousands();
+
+    [GeneratedRegex(@"\s*[\(\[][^\)\]]*[\)\]]", RegexOptions.None, 1000)]
+    private static partial Regex Bracketed();
 }
 
 /// <summary>The numbers and names of a draft that its evidence does not state, as the draft writes them.</summary>
-internal sealed record UnsupportedClaims(IReadOnlyList<string> Numbers, IReadOnlyList<string> Names)
+public sealed record UnsupportedClaims(IReadOnlyList<string> Numbers, IReadOnlyList<string> Names)
 {
     public bool None => Numbers.Count == 0 && Names.Count == 0;
 }

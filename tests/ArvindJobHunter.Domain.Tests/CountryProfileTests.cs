@@ -80,4 +80,30 @@ public sealed class CountryProfileTests
         Assert.Contains("Referees", CountryProfiles.Get("AU").RequiredSections);
         Assert.Equal(11, CountryProfiles.All.Count);
     }
+
+    // Phase 4, step 4.5: a profile describes what is usual, and asks for nothing.
+    [Fact]
+    public void NoProfile_TellsTheUserToAddAPersonalDetail_OrToStateTheRightToWork_AndEachDetailIsOptional()
+    {
+        foreach (var profile in CountryProfiles.All.Append(CountryProfiles.Default))
+        {
+            Assert.DoesNotContain(profile.Notes, note => System.Text.RegularExpressions.Regex.IsMatch(note, @"^(Include|Add|State|Mention|Put|Attach)\b"));
+            Assert.DoesNotContain("Personal Details", profile.RequiredSections);
+            Assert.Equal(OptionalResumeDetail.Keys, profile.OptionalDetails!.Select(detail => detail.Key));
+            Assert.All(profile.OptionalDetails!, detail => Assert.Matches(@"^(Common (in .+|where no country is known), and still your choice\.|Usually left out (in .+|where no country is known)\.)$", detail.Custom));
+        }
+    }
+
+    [Fact]
+    public void APersonalDetail_IsDescribedByWhatIsUsualInTheCountry()
+    {
+        var germany = CountryProfiles.Get("DE").OptionalDetails!.ToDictionary(detail => detail.Key);
+        var states = CountryProfiles.Get("US").OptionalDetails!.ToDictionary(detail => detail.Key);
+
+        Assert.Equal(("Photo", true, "Common in Germany, and still your choice."), (germany["photo"].Label, germany["photo"].Common, germany["photo"].Custom));
+        Assert.Equal("Usually left out in Germany.", germany["maritalStatus"].Custom);
+        Assert.Equal("Usually left out in the United States.", states["dateOfBirth"].Custom);
+        Assert.True(CountryProfiles.Get("IN").OptionalDetails!.Single(detail => detail.Key == "maritalStatus").Common);
+        Assert.Same(CountryProfiles.Get("DE"), CountryProfiles.Get("Germany"));
+    }
 }
