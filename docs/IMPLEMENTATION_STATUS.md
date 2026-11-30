@@ -7,7 +7,7 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 | Baseline commit | `808da83` on `main` ("Arvind/analyze all jobs (#14)") |
 | Measured | 21–23 November 2026 on Windows 11, .NET SDK 10.0.402, Node 24.18.1, npm 11.16.0 |
 | Scope | 10 source projects, 7 test projects, the Angular app, scripts and docs |
-| Since the baseline | Phase 1 is implemented, has been reviewed and verified (sections 10.5 and 11.6), and is committed on the branch `arvind-tatpudi-global-career-agent`, one commit per step. It consists of PR 1, candidate facts and resume import trust ([section 10](#10-phase-1-pr-1-candidate-facts-and-resume-import-trust)), and the rest of the phase ([section 11](#11-phase-1-the-rest-of-the-phase)). [Section 12](#12-phase-2-file-level-plan) was the plan for Phase 2. Phase 2 is built, reviewed and verified ([section 13](#13-phase-2-as-built)) and is committed on the same branch, one commit per step. [Section 14](#14-phase-3-file-level-plan) is the plan for Phase 3. Neither phase is pushed yet: this computer has no GitHub login for the repository. Sections 2 to 9 describe the baseline unless a line says otherwise. |
+| Since the baseline | Phase 1 is implemented, has been reviewed and verified (sections 10.5 and 11.6), and is committed on the branch `arvind-tatpudi-global-career-agent`, one commit per step. It consists of PR 1, candidate facts and resume import trust ([section 10](#10-phase-1-pr-1-candidate-facts-and-resume-import-trust)), and the rest of the phase ([section 11](#11-phase-1-the-rest-of-the-phase)). [Section 12](#12-phase-2-file-level-plan) was the plan for Phase 2. Phase 2 is built, reviewed and verified ([section 13](#13-phase-2-as-built)) and is committed on the same branch, one commit per step. [Section 14](#14-phase-3-file-level-plan) was the plan for Phase 3. Phase 3 is built, reviewed and verified ([section 15](#15-phase-3-as-built)), and is not committed yet. [Section 16](#16-phase-4-file-level-plan) is the plan for Phase 4. No phase is pushed yet: this computer has no GitHub login for the repository. Sections 2 to 9 describe the baseline unless a line says otherwise. |
 
 **Reading the references.** Code paths are relative to `src/ArvindJobHunter.<Project>/`, so `Application/Features/JobService.cs` means `src/ArvindJobHunter.Application/Features/JobService.cs`. Tests are written `Suite · Class.Method`, where the suite is a project under `tests/` (`Api.Tests` is `tests/ArvindJobHunter.Api.Tests`). Line numbers (`L92`) refer to the baseline commit.
 
@@ -25,7 +25,7 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 3. **The trust gap named in the plan is real, and wider than one line.** CV import marks extracted facts verified, overwrites the profile, deletes earlier CV facts, and turns keywords found in the CV into verified preferences. A nine-line sample CV produced ten verified facts, two of them certifications the CV does not contain (section 6). **Closed by Phase 1, PR 1 (section 10).**
 4. **Generated resume text is not required to carry evidence.** On a fresh install with no verified facts, "Prepare application" proposed a resume change with an empty evidence list and the invented phrase "verified experience in modern .NET technologies", and requested approval for it (R3). **Closed by Phase 1 (section 11.1).**
 5. **Job discovery and browser apply exist.** The README and roadmap said they did not. Discovery is hard-wired for a sponsorship-required search: sponsorship is always required, the 60% skill threshold is a constant, and the default Jobs list hides every job that does not mention sponsorship, including jobs the user adds by hand (R5). The sponsorship check itself can read a refusal as an offer (R6). **Closed by Phase 2 (section 13).**
-6. **Missing entirely:** LinkedIn profile audit, GitHub and portfolio review, ATS keyword estimate, per-edit accept/reject, Kanban board, offer tracker, funnel analytics.
+6. **Missing entirely:** LinkedIn profile audit, GitHub and portfolio review, ATS keyword estimate, per-edit accept/reject, Kanban board, offer tracker, funnel analytics. **The LinkedIn and GitHub reviews are built in Phase 3 (section 15); a portfolio website is not read. The ATS estimate and per-edit accept/reject are planned for Phase 4 (section 16).**
 7. **First-run seeding of the author's profile is already gone** and has a regression test. Some author-specific strings remain (R21). **Removed in Phase 1 (section 11.3).**
 8. **Security has improved since the October review.** Secrets are in a protected store and password reset needs the current password. Still open: host filtering is off (R4), account setup is not rate limited and authentication changes are not audited (R12). **All three closed by Phase 1 (section 11.4).**
 9. **There was no CI.** Phase 0 adds a workflow and a pull-request template (section 7).
@@ -141,19 +141,19 @@ Under the data directory: `account.json`, `candidate.json`, `candidate-facts.jso
 
 ### 4.1 Candidate profile and evidence (plan 4.1)
 
-Status after Phase 1. Rows marked PR 1 or Phase 1 changed since the baseline; sections 10 and 11 have the details.
+Status after Phase 3. Rows marked PR 1, Phase 1 or Phase 3 changed since the baseline; sections 10, 11 and 15 have the details.
 
 | Capability | Status | Evidence | Gap |
 |---|---|---|---|
-| Profile: name, role, company | Implemented | `Application/Features/CandidateProfileService.cs`, `Api/Endpoints/CandidateProfileEndpoints.cs`. `Application.Tests · CandidateProfileServiceTests` | Timestamps are not persisted and `Version` is always empty (`Infrastructure/Persistence/CandidateProfileDocument.cs`). |
-| Manual facts: add, edit, verify, revoke, delete, each audited | Implemented | `Domain/Entities/CandidateFact.cs`, `Application/Features/CandidateFactService.cs`, `Api/Endpoints/CandidateFactEndpoints.cs`. `Application.Tests · CandidateFactServiceTests` (PR 1), `Api.Tests · ApprovalFirstWorkflowTests.FullPipeline_RequiresApprovalBeforeExecution_AndIsIdempotent`. Editing (Phase 1, section 11.2): `PUT facts/{id}` rewords a fact and withdraws its verification. `Domain.Tests · CandidateFactTests.Edit_*`, `Application.Tests · CandidateFactServiceTests.EditAsync_*`, `Api.Tests · CandidateFactEditApiTests` | No reject or merge. Two facts can have the same type and name. |
+| Profile: name, role, company | Implemented | `Application/Features/CandidateProfileService.cs`, `Api/Endpoints/CandidateProfileEndpoints.cs`. `Application.Tests · CandidateProfileServiceTests`. Phase 3 (section 15): times, a revision and the history of each change are stored and every change is audited, typed or accepted from a resume. `Domain.Tests · CandidateProfileTests`, `IntegrationTests · CandidateProfileStoreCompatibilityTests`, `Api.Tests · CandidateProfileApiTests` | A profile saved by an earlier version has no times and no history until it next changes. `Version` is kept for earlier clients and stays empty. |
+| Manual facts: add, edit, verify, revoke, delete, each audited | Implemented | `Domain/Entities/CandidateFact.cs`, `Application/Features/CandidateFactService.cs`, `Api/Endpoints/CandidateFactEndpoints.cs`. `Application.Tests · CandidateFactServiceTests` (PR 1), `Api.Tests · ApprovalFirstWorkflowTests.FullPipeline_RequiresApprovalBeforeExecution_AndIsIdempotent`. Editing (Phase 1, section 11.2): `PUT facts/{id}` rewords a fact and withdraws its verification. `Domain.Tests · CandidateFactTests.Edit_*`, `Application.Tests · CandidateFactServiceTests.EditAsync_*`, `Api.Tests · CandidateFactEditApiTests`. Phase 3 (section 15): merge (`POST facts/{id}/merge`, `CandidateFact.MergeFrom`, audited `FACT_MERGED`), a hint for facts that may say the same (`GET facts/similar`, `SimilarFacts`), and a deletion that keeps in the audit trail what the fact said and where it came from. `Domain.Tests · CandidateFactTests.MergeFrom_*`, `Application.Tests · CandidateFactServiceTests.MergeAsync_*`, `SimilarFactsTests` | Two facts can have the same type and name until the user merges them; the hint names only facts whose words are the same once case, a plural, a full stop, a version or a note in brackets are set aside. |
 | Only verified facts reach matching, discovery, tailoring and form answers | Implemented | `CandidateFactService.ListVerifiedAsync` is the only source used by `Agents/AgentOrchestrator.cs`, `JobDiscoveryService.cs` and `ApplicationSubmissionService.cs`. PR 1: it returns only facts for which `CandidateFact.IsTrusted()` holds, so a document fact that a file marks verified without naming a user is left out as well (`Application.Tests · CandidateFactServiceTests.ADocumentFactMarkedVerifiedWithoutAUser_IsNotUsed_WhetherOrNotTheMigrationHasRun`). `Api.Tests · ResumeImportApiTests.ImportedFacts_StayOutOfMatchingDiscoveryAndFormAnswers_UntilTheUserVerifiesThem`; `Application.Tests · FactVerificationGuardTests` fails the build if any code outside `CandidateFactService` verifies a fact. | |
-| CV import from DOCX and PDF | Implemented (PR 1; was **Risky**) | `Application/Features/ResumeAnalysisService.cs` (`PreviewAsync`, `ConfirmAsync`), `ResumeTextExtractor.cs`, `ResumeEvidenceLocator.cs`, `Api/Endpoints/ResumeImportEndpoints.cs`. `Application.Tests · ResumeAnalysisServiceTests`, `ResumeTextExtractorTests`, `ResumeEvidenceLocatorTests`; `Api.Tests · ResumeImportApiTests` (Word and PDF) | A PDF is read as text lines, so a resume laid out in columns can give lines in an odd order and coarser proposals. A proposed item cannot be edited before it is accepted. |
+| CV import from DOCX and PDF | Implemented (PR 1; was **Risky**) | `Application/Features/ResumeAnalysisService.cs` (`PreviewAsync`, `ConfirmAsync`), `ResumeTextExtractor.cs`, `ResumeEvidenceLocator.cs`, `Api/Endpoints/ResumeImportEndpoints.cs`. `Application.Tests · ResumeAnalysisServiceTests`, `ResumeTextExtractorTests`, `ResumeEvidenceLocatorTests`; `Api.Tests · ResumeImportApiTests` (Word and PDF) | A PDF is read as text lines, so a resume laid out in columns can give lines in an odd order and coarser proposals. Phase 3: a new proposed fact can be put in the user's own words before it is accepted; it is stored unverified with the resume's line as its evidence (`EditedItems`). |
 | Provenance for each fact | Implemented (PR 1; was Partial) | `Domain/Entities/FactProvenance.cs`; `CandidateFact.Provenance` keeps the last 10 source documents. `Domain.Tests · CandidateFactTests` | Facts typed in by hand and facts imported by earlier versions have none. |
-| Import preview, duplicate detection, conflict handling | Implemented (PR 1; was Missing) | `ResumeAnalysisService.cs`, `Web/src/app/features/profile/resume-import.component.ts` | A duplicate is the same fact type and name (ignoring case and spacing). Near-duplicates such as "ASP.NET" and "ASP.NET Core" are not merged. |
+| Import preview, duplicate detection, conflict handling | Implemented (PR 1; was Missing) | `ResumeAnalysisService.cs`, `Web/src/app/features/profile/resume-import.component.ts` | A duplicate is the same fact type and name (ignoring case and spacing). Phase 3: facts that may say the same are pointed out on the Profile page and can be merged; "ASP.NET" and "ASP.NET Core" are not pointed out, because they name two frameworks. |
 | Review of facts imported by earlier versions | Implemented (PR 1) | `Application/Features/AutoVerifiedFactMigration.cs`. `Application.Tests · AutoVerifiedFactMigrationTests`, `IntegrationTests · CandidateFactStoreCompatibilityTests`, `Api.Tests · ResumeImportApiTests.Start_PutsFactsVerifiedWithoutTheUserBackToUnverified_AndLeavesEverythingElseAlone` and `WhenTheStoredFactsCannotBeTidiedUp_TheApplicationStillStarts_AndUsesNoFactTheUserDidNotVerify` | Decision D1 was applied as recommended; confirm it. |
-| LinkedIn content as a profile source | Missing | Only a profile URL is stored (`JobSearchPreferences.LinkedInProfileUrl`); it is used as a form answer. Since PR 1, a URL found in the CV is stored only when the user accepts it in the import review. | |
-| GitHub and portfolio as a profile source | Missing | | |
+| LinkedIn content as a profile source | Implemented (Phase 3; was Missing) | The LinkedIn review reads pasted sections or LinkedIn's export (section 15). It scores and suggests; it adds no fact. | |
+| GitHub and portfolio as a profile source | Partial (Phase 3; was Missing) | The GitHub review proposes skills from public repositories; each becomes an unverified fact only when the user adds it (section 15). | A portfolio website is not read. |
 | Neutral first run | Implemented | No seeding code. `Api.Tests · ApprovalFirstWorkflowTests.FirstRun_StartsWithoutProfileOrVerifiedFacts`. Phase 1 (section 11.3): the author's name, employer and LinkedIn address are gone from tests, scripts and docs, and sample data exists only as `scripts/load-sample-workspace.ps1`, which the user runs. | No button in the app loads the sample workspace (decision D3). |
 
 ### 4.2 Job discovery (plan 4.2)
@@ -185,7 +185,7 @@ Status after Phase 1. Rows marked PR 1 or Phase 1 changed since the baseline; se
 
 ### 4.4 LinkedIn audit and 4.5 GitHub and portfolio review (plan 4.4, 4.5)
 
-Both are **Missing**. There is no code that reads, scores or rewrites LinkedIn profile content, and none that reads GitHub or a portfolio site. Nothing in the repository logs in to LinkedIn or edits a profile. LinkedIn appears only as a stored profile URL, an outbound search link in interview prep, a site adapter for application forms and a possible saved-search target (R10).
+At the baseline both were **Missing**. Phase 3 builds the LinkedIn review (**Implemented**) and the GitHub review (**Partial**: no portfolio website, no case-study drafts); section 15 has the details. Neither signs in anywhere or changes anything outside the app: the LinkedIn review reads only what the user pastes or uploads, and the GitHub review reads public data from GitHub's API without a token. Elsewhere LinkedIn still appears as a stored profile URL, an outbound search link in interview prep, a site adapter for application forms and a possible saved-search target (R10).
 
 ### 4.6 Resume tailoring and ATS (plan 4.6)
 
@@ -1198,7 +1198,7 @@ Every removed test has a replacement that tests what the new behaviour promises.
 
 ## 14. Phase 3: file-level plan
 
-**Not started.** The proposal to review before any of it is written. Phase 3 is the plan's "candidate profile, LinkedIn and portfolio intelligence" (plan sections 4.1, 4.4, 4.5 and 6). Its acceptance rule: every suggestion traces to content the user supplied or to public source evidence, and no achievement that is not supported is stated as a fact. It builds on what Phase 1 made trustworthy: facts are verified only by the user (`CandidateFactService`), each fact keeps its provenance (`FactProvenance`), and generated text must rest on verified facts (`ResumeEvidenceCheck`, section 11.1).
+**Built** (section 15). This was the proposal reviewed before any of it was written. Phase 3 is the plan's "candidate profile, LinkedIn and portfolio intelligence" (plan sections 4.1, 4.4, 4.5 and 6). Its acceptance rule: every suggestion traces to content the user supplied or to public source evidence, and no achievement that is not supported is stated as a fact. It builds on what Phase 1 made trustworthy: facts are verified only by the user (`CandidateFactService`), each fact keeps its provenance (`FactProvenance`), and generated text must rest on verified facts (`ResumeEvidenceCheck`, section 11.1).
 
 ### 14.1 What exists, and what is missing
 
@@ -1257,3 +1257,233 @@ Four steps, each with its tests and documentation, in this order.
 | Q3 | Keep reviews in new data files, or only in memory? | Keep them (the plan asks for versioning), and export them like the other files. |
 | Q4 | Scores of sections and repositories: rules or a model? | Rules, as for the fit score. The model only writes suggestions, under the evidence rule. |
 | Q5 | D2, the branch `Arvind/external-templates` | Decide before Phase 3: it adds two pages and changes the profile pages. |
+
+## 15. Phase 3: as built
+
+Built as the four steps of section 14.2, each with its tests and documentation before the next began, in the order 3.1, 3.4, 3.2, 3.3: the profile history came second because the import of step 3.1 is one of the two ways the profile changes. An independent code review read the whole phase, the app ran in a browser against GitHub's real API, and a list of deliberate defects was run (section 15.7). **Not committed**: committing waits for the user (section 15.9).
+
+The acceptance rule of the phase holds as follows. A suggestion of the LinkedIn review is a statement only when verified facts support it, and otherwise a question; a skill of the GitHub review rests on a file or a language count that GitHub reports, and is a proposal until the user adds it, unverified. Nothing in the phase verifies a fact, and nothing in it signs in to LinkedIn or GitHub or changes anything there.
+
+### 15.1 What each step does
+
+| Step | What it does | Main files |
+|---|---|---|
+| 3.1 The fact inbox | Two facts of the same type can be merged. The fact kept keeps its words and its own verification and gains the sources of the other (none twice, at most ten, the oldest dropped first); the other is deleted. The merge is audited (`FACT_MERGED`) with what both facts said. The Profile page points out facts that may say the same thing: the same words once case, spacing, a plural, a full stop at the end, a version number ("C# 12") or a note in brackets are set aside. When a fact is deleted, its audit event (`FACT_DELETED`) keeps what it said and where it came from. A new item of a resume preview can be put in the user's own words before it is accepted (**Reword**); it is stored unverified with the resume's line as its evidence, and the audit says that it is in the user's words. | `Domain/Entities/CandidateFact.cs` (`MergeFrom`), `Application/Features/CandidateFactService.cs` (`MergeAsync`, `ListSimilarAsync`, `SimilarFacts`, `DeleteAsync`), `ResumeAnalysisService.cs` (`EditedItems`), `Api/Endpoints/CandidateFactEndpoints.cs`, `Web/src/app/features/profile/profile.component.ts`, `resume-import.component.ts` |
+| 3.4 Profile history | The profile (name, current role, current company) has the time it was created and last changed, a revision, and the history of each field change: from what, to what, when, and whether the user typed it or accepted it from a resume, with the resume's name. Saving the same values records nothing. Every change is audited (`PROFILE_UPDATED`, or `PROFILE_UPDATED_FROM_IMPORT`) with each field's value before and after. The Profile page lists the changes. | `Domain/Entities/CandidateProfile.cs`, `Application/Features/CandidateProfileService.cs`, `Infrastructure/Persistence/CandidateProfileDocument.cs`, `Api/Endpoints/CandidateProfileEndpoints.cs`, `profile.component.ts` |
+| 3.2 LinkedIn review (plan 4.4) | The user pastes the sections of their LinkedIn profile, or uploads the archive LinkedIn sends its members; the archive is read in memory and its sections are shown in the form to be checked before anything is reviewed. Each section gets a score by fixed rules, with a reason for each rule it does not meet, and the review suggests text. With the user's consent the AI provider drafts more. A suggestion is a statement only when verified facts support it, and otherwise a question to the user. The user marks a suggestion as used or dismisses it; a question cannot be marked as used. Section 15.2 has the rules. | `Domain/Entities/ProfileReview.cs`, `Application/Features/LinkedInProfileReviewService.cs`, `LinkedInExportReader.cs`, `ProfileReviewMapper.cs`, `Api/Endpoints/ProfileReviewEndpoints.cs`, `Web/src/app/features/linkedin-review/linkedin-review.component.ts` |
+| 3.3 GitHub review (plan 4.5) | The user names a GitHub account, or up to ten repositories. The app reads their public data from GitHub's REST API without a token. Each repository gets a scorecard by fixed rules, each check with the path or text that shows it, and a list of what is missing; the review suggests an order to pin them in. Skills are proposed only from the languages GitHub counts and from file names, never from what a README says. A proposed skill becomes a fact only when the user adds it, and then it is unverified, with the repository and the file as its evidence. Section 15.3 has the rules. | `Domain/Entities/PortfolioReview.cs`, `Application/Abstractions/IPortfolioSource.cs`, `Application/Features/PortfolioReviewService.cs`, `PortfolioReviewMapper.cs`, `Infrastructure/Portfolio/GitHubPublicSource.cs`, `Api/Endpoints/PortfolioReviewEndpoints.cs`, `Web/src/app/features/portfolio-review/portfolio-review.component.ts` |
+
+### 15.2 The LinkedIn review
+
+**What it reads.** Pasted sections, or LinkedIn's export ("Get a copy of your data"). Of the export only `Profile.csv` (headline, summary, websites), `Positions.csv` (at most 50 positions) and `Skills.csv` are read. An archive over 20 MB or with more than 5,000 entries is refused, and so is a file in it over 2 MB, by its declared and by its actual size. The archive is not stored. The sections may hold at most: headline 220 characters and About 2,600 (LinkedIn's own limits), experience 20,000, featured 4,000, and 100 skills of up to 80 characters each.
+
+**Scores.** Rules version 1. Headline 20 points, About 20, experience 20, skills 15, featured 10. The rules look at length, the words of the target roles, the verified facts and the skills that the postings in the app ask for (the skill demand of Phase 2). A rule that cannot apply, for example because no target role was given, is left out of the section's maximum. Each section lists what it lacks.
+
+**Suggestions from the rules.** A headline from the profile's current role and the verified skills that postings ask for; "Open to … roles" for target roles that the current role does not already name; an About text and experience lines made of verified facts; the verified skills missing from the skills list. Questions, not statements: a skill that postings ask for and that the user has not verified, and an empty Featured section.
+
+**Drafts from the AI provider.** Only when the user ticks **Draft with AI**, never with the offline provider, and never while no fact is verified. The provider receives the sections, the profile's current role, the target roles and at most 60 verified facts (`docs/llm-provider.md` lists what is sent). The LinkedIn text is put between markers. Every kind of line break in what is sent becomes a plain one, and a run of three or more `#` anywhere becomes two, so the text cannot write the marker that ends it. At most eight drafts are kept.
+
+**The evidence check** (`LinkedInProfileReviewService.CheckDraft`, `ClaimEvidence`). A draft is a statement only when it cites at least one of the facts that were sent, and everything it claims stands in those facts or in the profile's current role. A claim is a number, in digits or in words ("twelve", "a dozen"), compared by its value; a capitalised name that is not one of a fixed list of ordinary words ("Google", "Jenkins"); a word shaped like a technology (with a digit, `#`, `+`, `/` or `.`, or a capital after its first letter: "k8s", "TensorFlow"); a term of the technology vocabulary; and, in any case, a word of a job title, a seniority, a qualification or an award, or a vague quantity ("senior", "certified", "hundreds"). A target role counts only where the draft says that the user looks for it ("Open to … roles"); the other names of a role in the job search never count. Any other draft is shown as a question to the user, with what it claims that its facts do not state. When the user marks a statement as used, the check of its facts runs again: if one of them has been withdrawn since, the decision is refused (409). The check reads words, not meaning: a claim in ordinary words ("led the team") passes when the draft cites a fact, which is why the facts a draft cites are shown beside it.
+
+### 15.3 The GitHub review
+
+**What it reads.** Only `api.github.com`, without a token: the account's own public repositories, most recently changed first, the ones the user named before them, six in all unless more are named. For each repository: its languages, its file tree (at most 5,000 paths), its README (at most 20,000 characters) and whether it has a release. Three repositories are read at a time, each answer up to 8 MB and 20 seconds. Once GitHub refuses a request (403 or 429: without signing in it allows 60 requests an hour), nothing more is asked, and the review says so once. The notes also name a repository that is not found or has moved, a part that could not be read, and the repositories left out because they are empty. README text is shown as text, never as markup, and no AI provider is asked anything in this review.
+
+**The scorecard.** Rules version 1. Up to twelve checks, each with the path or text that shows it: a README, a README that says what the project is for (300 characters of prose), setup or usage instructions (a heading that says how to install or start it), tests, an automated build, a licence, documentation beyond the README, container or deployment files, a demo or homepage address, a description, topics, and published releases when GitHub says. A check whose part of the repository GitHub did not answer for (the file list or the README) is marked as not checked, not as missing. The score is the share of the checks made that pass. A repository not changed for a year, a fork and an archived repository are noted, with the plan's caveat that little recent activity says nothing about skill. The pinning order lists own, active repositories whose every check was made, best scorecard first.
+
+**Proposed skills.** From a language that makes up at least 10% of a repository's code by GitHub's count (not `Dockerfile`, `Makefile` and other file types that are counted by name instead), and from 15 file-name rules: a .NET project file, `angular.json`, a Dockerfile or compose file, a GitHub Actions workflow, Terraform, Kubernetes, Bicep, Azure Pipelines, GitLab CI, Maven, Gradle, Next.js, Playwright, Jest and Flutter. A skill already among the facts is shown as such. **Add to profile** stores an unverified fact of source type `GITHUB`; each repository that shows the skill is a source with `github.com/owner/name` as the document, the file as the section and what shows the skill as the excerpt. The audit records the review (`PORTFOLIO_REVIEW_CREATED`, "no fact was added") and the fact (`FACT_CREATED`, `FACT_SOURCE_ADDED`).
+
+### 15.4 API
+
+| Endpoint | Change |
+|---|---|
+| `GET /api/candidate-profile/facts/similar` | New. Groups of facts that may say the same thing. |
+| `POST /api/candidate-profile/facts/{id}/merge` | New. Merges the fact named in the request into `{id}`: 200 with the fact kept, 400 when the two are one fact or of different types, 404. |
+| `DELETE /api/candidate-profile/facts/{id}` | Unchanged; the audit event now says what the fact said and where it came from. |
+| `POST /api/candidate-profile/import/confirm` | Takes `editedItems`: the user's own name and value for new items. A reworded item must also be accepted; an unknown item, an item reworded twice or wording over 1,000 characters is a validation problem, and nothing is written. |
+| `GET` and `PUT /api/candidate-profile` | The response adds `createdAt`, `updatedAt` (null for a profile an earlier version wrote), `revision` and `history`. |
+| `/api/profile-reviews` | New. `GET` (list), `GET /{id}`, `POST` (review pasted text), `POST /linkedin-export` (reads the archive, stores nothing), `POST /{id}/suggestions/{suggestionId}/decision` (404, 400, or 409 when its facts are no longer verified or it is a question), `DELETE /{id}`. |
+| `/api/portfolio-reviews` | New. `GET` (list), `GET /{id}`, `POST` (account or repositories; 400 for a name that is not a GitHub name), `POST /{id}/skills/{proposalId}/add` (returns the review and the unverified fact; 409 when it is a fact already), `DELETE /{id}`. |
+
+### 15.5 Stored data and compatibility
+
+| File | This version reading an earlier file | An earlier build reading this version's file |
+|---|---|---|
+| `candidate.json` | Loads unchanged: no times, revision 0 and no history until the profile next changes. `IntegrationTests · CandidateProfileStoreCompatibilityTests`. | Reads the name, role and company and passes over the four new properties. If it saves the profile, it drops them, and the history starts again with the next change. |
+| `candidate-facts.json` | No change of format. A merged fact is a fact with more sources; a fact added from GitHub has the source type `GITHUB` and its provenance in the existing fields. | Reads both as it reads any unverified fact. |
+| `profile-reviews.json`, `portfolio-reviews.json` | New, and part of a backup. | Not read. An earlier build that imports a backup holding them skips them and names them as skipped. |
+| `audit.json` | New event names: `FACT_MERGED`, `PROFILE_REVIEW_CREATED`, `PROFILE_REVIEW_DELETED`, `PROFILE_SUGGESTION_ACCEPTED`, `PROFILE_SUGGESTION_DISMISSED`, `PROFILE_SUGGESTION_REOPENED`, `PORTFOLIO_REVIEW_CREATED`, `PORTFOLIO_REVIEW_DELETED`. `PROFILE_UPDATED` and `PROFILE_UPDATED_FROM_IMPORT` are now written by the profile service, with each field's value before and after. | Events are text; an earlier build lists them. |
+
+### 15.6 Behaviour a user will notice
+
+- The Profile page points out facts that may say the same thing and offers to merge them; any two facts of one type can be merged with **Merge with another fact**. The page warns before an unverified fact absorbs a verified one, because the fact kept keeps its own status.
+- Deleting a fact asks for confirmation and names what is lost; the audit trail keeps what the fact said.
+- A new item of a resume import can be reworded before it is accepted, and is marked "your wording".
+- The Profile page lists the changes of the name, role and company, with where each came from.
+- Two new pages: **LinkedIn review** and **GitHub review**. Copying a suggestion and marking it as used are separate: nothing is sent to LinkedIn. A skill from GitHub appears on the Profile page as unverified, with GitHub as its evidence, until the user verifies it.
+- When GitHub refuses requests because its hourly limit is used up, the GitHub review stops asking, says so once, and marks the checks it could not make as **not checked**.
+
+### 15.7 Verification
+
+An independent code review read the whole phase, the app ran in a browser against GitHub's real API, and a list of deliberate defects was run before and after the review. Verified on 30 November 2026.
+
+**The review.** The reviewer read every change and ran parts of the code against the built assemblies with fakes. It found no path that makes a fact verified without the user: a merge keeps the verification of the fact kept, a reworded import item and a skill added from GitHub are stored unverified, and a LinkedIn decision changes no fact and checks again that the facts it rests on are verified. It reported five findings. Each was fixed with tests.
+
+| # | Severity | Finding | Fix | Tests |
+|---|---|---|---|---|
+| R1 | High | The other names of a role family counted as evidence for an AI draft. A role family ".NET Developer" with the other names "ASP.NET Core" and "Blazor Developer" let the draft ".NET Developer \| C#, ASP.NET Core, Azure, Blazor", citing only the verified fact "C#", be shown as a statement resting on verified facts. These are roles the user wants, not skills they have. | Only the facts a draft cites and the profile's current role are evidence. A target role counts only where the draft says that the user looks for it ("Open to … roles"), and the other names of a role never. | `Application.Tests · LinkedInProfileReviewTests.ATargetRole_SupportsADraftOnlyAsARoleTheUserLooksFor_AndItsOtherNamesNever` |
+| R2 | Medium | Numbers in words, technologies the vocabulary does not know, employers and titles were not checked. "Led a team of twelve engineers for five years…", "Built Go services with Jenkins pipelines and TensorFlow models in C#" and "Staff Engineer at Google \| C#", each citing only "C#", were statements. | `ClaimEvidence` (section 15.2). | `LinkedInProfileReviewTests.ADraftThatSaysMoreThanItsFacts_InWordsOrInNames_IsAQuestion` |
+| R3 | Medium | A part of a repository that GitHub did not answer for (its limit, a time-out) was scored as missing: "No README", "No tests" and a low score, which also decided the order to pin. Every later request was still sent, and failed the same way. | The source says whether it read the file list and the README. A check that needs what was not read is marked as not checked, the score counts the checks made, and such a repository is left out of the order to pin. After a 403 or a 429 nothing more is asked, and one note says why. | `PortfolioReviewTests.WhatGitHubDidNotAnswerFor_IsNotChecked_IsNotCountedAsMissing_AndKeepsTheRepositoryOutOfTheOrderToPin`, `IntegrationTests · GitHubPublicSourceTests.AfterGitHubRefusesARequest_NothingMoreIsAsked_AndWhatWasNotReadIsMarkedAsNotRead`, `AListOfFilesInAnotherForm_IsNotTakenForAnEmptyRepository`, Vitest `portfolio-review.component.spec.ts` |
+| R4 | Low | Without a saved role, the About text of the rules called the user an "Engineer". | Without a role it names no title ("Verified experience in …"). | `LinkedInProfileReviewTests.WithoutASavedRole_NoSuggestionGivesTheUserATitle` |
+| R5 | Low | The marker that ends the LinkedIn text could still be written in it: after a lone carriage return, U+2028 or U+0085, or inside a line. | Every line break becomes a plain one, and three or more `#` anywhere become two. | `LinkedInProfileReviewTests.TheEndMarker_CannotBeWrittenInTheText_AfterAnyLineBreakOrInsideALine` (four cases) |
+
+The reviewer also noted that a repository name with a line break before its slash ("owner\n/name") passed the check of GitHub names, because `$` matches before a final line break; GitHub's host could not change. The patterns now end with `\z` (`PortfolioReviewTests.OnlyGitHubNames_AreAskedFor`). Two texts of the pages were corrected with the fixes: the notice of the LinkedIn page promised that a draft stating "anything" unsupported becomes a question, and did not say that the current role is sent.
+
+**Found in the browser run.** Against GitHub's real API with the account `tatpudiarvind`, before the review:
+
+| # | Finding | Fix |
+|---|---|---|
+| B1 | A repository without a commit made GitHub answer 409 for its files, and got a note and a scorecard of nothing. | It is left out with one note, by the size GitHub reports (`GitHubPublicSourceTests`). |
+| B2 | A README written on Windows starts with a byte-order mark, which kept "# " in the text shown as the project's purpose. | The mark is removed when the README is read (`GitHubPublicSourceTests`, `PortfolioReviewTests.SetupInstructions_…`). |
+| B3 | Setup instructions were found in any heading with "running" or "build" ("Build status", "Optional: scripted end-to-end check against a running API"). | A heading must say how to install, start or use the project (`PortfolioReviewTests.SetupInstructions_AreAHeadingThatSaysHowToInstallOrStartTheProject`, eight cases). |
+| B4 | The headline finding "It is short" spoke of the skills postings ask for when no posting was stored. | The wording follows whether postings are stored (`LinkedInProfileReviewTests.WithoutStoredPostings_NoFindingSpeaksOfWhatPostingsAskFor`). |
+| B5 | On a narrow screen the text box of a long headline suggestion cut its text. | Its height follows its text. Checked in the browser. |
+| B6 | On a narrow screen the lines of a fact on the Profile page were spread apart, by an earlier rule of the page (`flex: 1 1 16rem` in a column). | Corrected in the rule for narrow screens that the new hints use. Checked in the browser. |
+
+**Deliberate defects.** A list of changes to the production code, each put into a copy of the code on its own, with the tests that should notice run after it. On the first run the list held 48 changes, and 45 made a test fail. Of the other three, two were closed with sharper tests: the tests of the reviews kept counted with the limit itself, so a changed limit changed what they expected, and no test of the order to pin had a fork in it. One was taken out with its reason: the bound of three characters in the plural rule of the similar-facts hint narrows only a hint that the user decides on, and no name of one or two letters was found for which either reading misleads. After the review the list held 62 entries: the entries of changed code were rewritten, and 15 were added for the claim check, the markers, the invented title and the GitHub fixes. The 38 entries of the LinkedIn and GitHub groups, which hold every changed and new entry, were run again, and each made a test fail. The other 24 had each made a test fail on the first run, and neither their code nor their tests changed afterwards.
+
+**Results.** The build, the tests, the smoke test and the design detector ran on the final working tree.
+
+| Command | Result |
+|---|---|
+| `dotnet build ArvindJobHunter.slnx --no-restore --no-incremental` | Passed. 0 errors. The only compiler warnings are the two from the baseline (`CS8604`, `CA1416`). |
+| `dotnet test ArvindJobHunter.slnx --no-build` | **2,784 passed**, 0 failed, 0 skipped (2,667 after Phase 2). Domain 349, Application 1,928, Agents 98, Integration 167, Logging 49, Api 161, Worker 32. The whole suite ran on the final production code; the last test (B4), added after it, ran with the whole Application suite. |
+| The same with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` | **2,784 passed**, in the same way. |
+| `npm test -- --watch=false` | **232 passed** in 22 spec files (217 in 20 after Phase 2). |
+| `npm run build` | Passed. Initial bundle 789.86 kB, 182.34 kB transferred (789.64 kB after Phase 2). |
+| `scripts/smoke-test.ps1` against an empty data directory | Passed: it ends with "smoke test passed", which it prints only when every check held. Its audit list shows `PROFILE_UPDATED_FROM_IMPORT`, now written by the profile service. |
+| A review against GitHub's real API | The account `tatpudiarvind`: six repositories read and scored; an empty one left out with a note (B1); **Add to profile** on the proposed skill Docker made an unverified fact with the repository as its source, shown so on the Profile page. |
+| Run in a browser | The app's built-in browser, at 1280 pixels and in a frame of 390 pixels: merging facts from the hint, the profile history, the LinkedIn review with **I used this**, the GitHub review, and after the review fixes a check that was not made with the note under the score. Nothing ran over the width of the page. Deleting a fact and rewording an import item rest on the automated tests. |
+| Design detector (`impeccable`) | No findings in the changed components. |
+
+Not run against a live service: an AI provider drafting LinkedIn suggestions, LinkedIn's export of a real member, and GitHub's hourly limit running out. These rest on the automated tests.
+
+### 15.8 Tests changed or removed, with the reason
+
+No test was removed or renamed, and no assertion was weakened. Phase 3 adds 117 .NET tests and 15 Vitest tests.
+
+| Test | Change | Reason |
+|---|---|---|
+| `Application.Tests · CandidateProfileServiceTests`, `ResumeAnalysisServiceTests`, `JobDiscoveryServiceTests`, `ResumeImportTestKit` | The profile service is built with the audit service, and `UpdateAsync` names the user. | The profile service audits every change of the profile (3.4). |
+| `Api.Tests · DataHandlingApiTests`, the backup flow | It also makes a LinkedIn review, and expects `profile-reviews.json` in the backup. | The test fails for a data file that is written but neither exported nor secret; the new file must be in a backup. |
+| Vitest `profile.component.spec.ts`, `resume-import.component.spec.ts` | Mocks for the hint, the merge, the history and the rewording. | 3.1 and 3.4 call new API methods from these pages. |
+
+### 15.9 Decisions, and where the build differs from section 14
+
+| Item | As built |
+|---|---|
+| Q1 LinkedIn input | Both pasting and LinkedIn's export, as recommended. |
+| Q2 GitHub | The public API without a token, as recommended. No token can be configured. |
+| Q3 Reviews | Stored (`profile-reviews.json`, the latest 20; `portfolio-reviews.json`, the latest 10) and exported, as recommended. |
+| Q4 Scores | Fixed rules with a version; the model only drafts LinkedIn suggestions, under the evidence check. |
+| Q5 / D2 branch order | Not decided. `Arvind/external-templates` is not merged. |
+| Merging | Section 14.2 proposed that a merged fact be verified only when both were. As built, the fact kept keeps its own status: what the user verified is the claim in its words, and a merge adds sources, as adding a source to a fact did before. The page warns when an unverified fact would absorb a verified one. |
+| Near-duplicates | Section 14.2 proposed the whole-word matcher of Phase 2. It would pair "Azure" with "Azure DevOps", "SQL" with "SQL Server" and "ASP.NET" with "ASP.NET Core", which name different things; the hint uses the stricter rule of section 15.1. |
+| Rejecting a fact | Deleting it, with the audit event that keeps what it said (no separate "rejected" state). |
+| Portfolio | GitHub only. A portfolio website is not read: fetching any address the user gives needs the network safety of plan section 7 (resolved addresses, private ranges) first. No case study or README draft is written. |
+| Provenance of a GitHub fact | The existing fields (document `github.com/owner/name`, section the file); no address field was added. |
+| The profile's audit | Moved from the import into the profile service, so that a typed change and an accepted change are audited by one rule. |
+
+### 15.10 Open risks
+
+| Risk | Detail |
+|---|---|
+| Scores are rules | They measure what can be counted (length, words of the target roles, files present), not quality. Each finding says what it rests on. |
+| GitHub's limit | Without a token GitHub allows 60 requests an hour from one address, and one review of six repositories takes about 25. A second review within the hour can run out; the notes say so. |
+| The LinkedIn export | Its format is not documented by LinkedIn. The reader finds a file's header within its first five rows and names what it could not find, but a changed format can leave sections empty, for the user to paste instead. |
+| Skills from file names | A Dockerfile shows that a repository has one, not that the user wrote it; the review says so, and every proposal stays a proposal until the user adds and verifies it. |
+| Wording of the AI drafts | The evidence check reads words, not meaning (section 15.2). A claim made only of ordinary words ("led the team") passes when it cites a fact, so the facts it cites are shown beside it and the user decides. The check is strict the other way: a draft that names a word the app takes for a name, such as a capitalised word it does not know, becomes a question even when it is harmless. |
+| Markers in the prompts of Phase 1 | The job posting (`Agents/Tools/Tools.cs`, `Data`) and the resume text of an import (`ResumeAnalysisService`) are put between markers that a line break other than a plain one (a lone carriage return, U+2028) or a marker inside a line can still write. The LinkedIn review no longer has this weakness (section 15.7). The same fix belongs to Phase 4, which changes those prompts (section 16). |
+
+## 16. Phase 4: file-level plan
+
+**Not started.** The proposal to review before any of it is written. Phase 4 is the plan's "resume studio and ATS estimate" (plan sections 4.6 and 6). Its acceptance rule: the master resume is never changed, every generated claim maps to verified evidence, and the user can accept or reject edits one by one. It builds on the approval kernel (an approval is bound to the hash of its payload, its action, its mode and an expiry, is used once, and every execution goes through `ExecuteApprovedActionCommand` and `ExternalActionGuard`), on the evidence rule of Phase 1 (`ResumeEvidenceCheck`) and on the claim check of Phase 3 (`ClaimEvidence`).
+
+### 16.1 What exists, and what is missing
+
+| Plan item | Today | Missing |
+|---|---|---|
+| Keyword map of a posting | `JobAnalysis` (`Domain/Entities/Job.cs`) holds required skills, nice-to-have skills, responsibilities and seniority, read by the AI provider (`AnalyzeJobTool`) or the offline provider. `JobFitScoring` lists matched and missing skills by whole words (`RoleMatcher.ContainsPhraseOrItsPlural`). | A map of the terms with their variants ("CI/CD" and "CI CD"), and where each stands in a resume. |
+| ATS estimate | Nothing. `OpenXmlTemplateFidelityChecker` compares the copy with the master (styles, fonts, headings, order, page estimate), not with a posting. | Coverage of required and preferred terms, before and after tailoring; structure checks (headings, dates, contact details, tables and columns, file type); the label "estimate"; "do not add unless true" for a missing term that no verified fact supports. |
+| Evidence for each edit | `CustomizeResumeTool` (`Agents/Tools/Tools.cs`) keeps a change only when it quotes a paragraph of the resume and names a verified fact; `ResumeEvidenceCheck` checks the names again when approval is requested, given and used (section 11.1). | The new text is not checked claim by claim: a change that names a verified fact can still add a number or a technology that the fact does not state. |
+| Accept or reject each edit | `ResumeChange(Section, OldText, NewText, Evidence)` in `Domain/Entities/ResumeVersion.cs` has no id. The payload of the approval (`ResumeVersion.PayloadForApproval()`) is every change as `Section|OldText|NewText`, so one approval covers the whole version. | A stable id and a decision for each change; an approval of the accepted changes only; the document written from them only. |
+| Before and after | The job page shows each change's old and new text; `ResumeService.PreviewAsync` returns the paragraphs of a temporary tailored copy with the fidelity report. | The master and the copy side by side, with the estimate before and after. |
+| Cover letter and e-mail | `GenerateCoverLetterTool` writes nothing without a verified fact (section 11.1). Its output is checked only for a subject and a body. | The claim check of the letter and the recruiter e-mail. |
+| Country guidance | `CountryProfile` (11 countries) has `PhotoExpected`, `IncludeDateOfBirth` and `IncludeNationality`, and notes such as Germany "Include date of birth, nationality…" and the UAE "Photo, nationality and visa status are commonly included"; `CountryResumeAdvisor` checks headings, length, a date of birth and spelling. | Guidance that is configurable and not prescriptive: optional fields shown with a warning and left out unless the user chooses them; work authorisation stated only from a verified fact. |
+| PDF | `OfficeDocumentExporter` (`ResumeAutomation/Word`) converts with Word on Windows or LibreOffice (`soffice --headless`), opens the source read-only and records the SHA-256 of the result; without either, the export says so and the DOCX stays. | Nothing new is needed for safety; the preview of a PDF is what is missing. |
+| Golden-file tests | The document tests build their fixtures in code; no document is stored under `tests/`. | Stored documents with the expected result of each change. |
+| Prompt markers | Section 15.10: `Tools.Data` and `ResumeAnalysisService` escape a marker only at the start of a line. | The fix of the LinkedIn review. |
+
+### 16.2 Steps and files
+
+Six steps, each with its tests and documentation, in this order.
+
+**4.1 Keyword map and ATS estimate**
+
+| Layer | Files |
+|---|---|
+| Domain | New `Entities/AtsEstimate.cs`: each term (required or preferred, the variants found, where in the resume, the verified facts that support it or none), the coverage of required and of preferred terms, the structure checks with what each rests on, the version of the rules and the label "estimate". |
+| Application | New `Features/AtsKeywordMap.cs`: the terms of a posting from its `JobAnalysis` and the technology vocabulary, with variants by fixed rules (case, plural, punctuation, and a small table of known pairs such as "JS" and "JavaScript"). New `Features/AtsEstimator.cs`: the coverage of a resume's text by whole words; a term counted once, so that repeating it does not raise the estimate and a copy that repeats one is flagged; structure checks (the headings the country expects, dates in one format, an e-mail address and a telephone number, tables, text boxes and columns, the file type), each with what it rests on and without any claim about a particular employer's system. A missing term that no verified fact supports is labelled "do not add unless true". |
+| API, Web | `GET /api/jobs/{id}/ats-estimate` for the master and for a tailored version. A panel on the job page, titled as an estimate. |
+| Tests | Postings and resume texts made in the tests, with the terms each must find and miss; variants; a term found only as a variant; "do not add unless true"; each structure check; repeated terms counted once. |
+
+**4.2 Claim check for generated text**
+
+| Layer | Files |
+|---|---|
+| Application | `ClaimEvidence` (section 15.2) checks the new text of each resume change against the facts it cites and the old text it replaces, in `ResumeEvidenceCheck` and so at each of its three points; the same for cover letters and recruiter e-mails against the facts they were written from. A change that states more is not proposed: it is shown as a question, as in the LinkedIn review. |
+| Agents | `Tools/Tools.cs`: `CustomizeResumeTool` and `GenerateCoverLetterTool` use the check; `Data` gets the marker fix of section 15.7, and `ResumeAnalysisService` too. |
+| Tests | Each kind of claim (number, name, technology, title) in a change, a letter and an e-mail; what the old text already said may stay; markers after any line break and inside a line. |
+
+**4.3 Accept or reject each change**
+
+| Layer | Files |
+|---|---|
+| Domain | `ResumeChange` gains an id and a decision (proposed, accepted, rejected, with its time). `ResumeVersion.PayloadForApproval()` holds the accepted changes only, with their ids; a version without an accepted change cannot be sent for approval. A version stored by an earlier build has no decisions: its changes count as accepted, as its approval covered them all, and ids are given when it is read. |
+| Application | `ResumeService`: a decision on a change, audited. A decision after approval was requested changes the payload, so `ExternalActionGuard` refuses the old approval, and the page says that approval must be requested again. `ExecuteApprovedActionCommand.ApplyResumeAsync` writes only the accepted changes. |
+| API, Web | `POST /api/resumes/{id}/changes/{changeId}/decision`. `Web/src/app/features/jobs/job-detail.component.ts`: accept or reject each change; the approval asks for the accepted ones and says how many. `features/approvals/approvals.component.ts` shows the changes an approval covers. |
+| Tests | The hash covers exactly the accepted changes; a decision after approval makes the approval unusable; a rejected change never reaches the document; a `resumes.json` of an earlier build loads, and its approvals stay valid. |
+
+**4.4 Side by side, with the estimate before and after**
+
+| Layer | Files |
+|---|---|
+| Application | `ResumeService.PreviewAsync` returns the master's paragraphs and the copy's, aligned, each changed paragraph with its change and evidence, and a change that found no paragraph named as such; the estimate of both. |
+| Web | `job-detail.component.ts`: the two columns (one on a narrow screen), changed paragraphs marked, the estimate before and after. |
+| Tests | Alignment for a changed, an unchanged and a skipped paragraph; Vitest for the view. |
+
+**4.5 Country guidance**
+
+| Layer | Files |
+|---|---|
+| Domain | `CountryProfile`: a photo, a date of birth, nationality and marital status become optional fields, each with a neutral note of the custom, left out unless the user chooses them. Wording about the right to work or sponsorship only from a verified fact. |
+| Application, API | Guidance from configuration (`CountryGuidance`), with today's table as the starting values, as for `Discovery:Defaults`; the user's choice for each optional field in the settings. `CountryResumeAdvisor` reports, and adds nothing. |
+| Tests | No default advice to add a photo, a date of birth or nationality; the user's choice is kept; no work authorisation wording without a verified fact. |
+
+**4.6 Documents**
+
+| Layer | Files |
+|---|---|
+| Infrastructure | PDF as today, through `OfficeDocumentExporter` where Word or LibreOffice is installed; otherwise the DOCX, and the page says why. |
+| Tests | Golden documents under `tests/ArvindJobHunter.IntegrationTests/Golden/`, made once from code and kept: each change of the fixtures applied and compared with the expected document part by part (styles, runs, numbering, sections), ids and times set aside; the master's SHA-256 unchanged after every output; a check that an unsupported keyword is never written. |
+
+### 16.3 Decisions needed before Phase 4
+
+| # | Question | Recommendation |
+|---|---|---|
+| Q1 | The estimate: one number, or the coverage of required and preferred terms apart? | Both coverages shown apart, and one estimate of 75% required and 25% preferred, labelled as an estimate, as the plan asks for a score before and after. |
+| Q2 | May a change keep what the text it replaces already says, though no verified fact states it? | Yes: the master is the user's own text. A change may keep a claim of the old text, never add one. |
+| Q3 | One approval for the accepted changes, or one for each change? | One for the accepted set: the document is written once. A decision changed afterwards voids the approval. |
+| Q4 | Country guidance in configuration, in the user's settings, or both? | The customs in configuration, as starting values; the user's choice of optional fields in the settings. |
+| Q5 | PDF where no office suite is installed? | No new library: DOCX first, PDF where Word or LibreOffice exists, as today. |
+| Q6 | D2, the branch `Arvind/external-templates` | Decide before Phase 4: it changes the resume template pages that Phase 4 changes too. |
