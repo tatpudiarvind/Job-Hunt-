@@ -68,6 +68,8 @@ The mode decides only what executing an approved action does. It does not decide
 
 Open **Profile**. The app only uses facts that are marked **verified** for matching, resumes and forms. A fact becomes verified in one way only: you click **Mark verified** on it.
 
+Under the profile form the page lists the latest changes of your name, current role and current company, newest first: what each field was before and after, when, and whether you typed it or accepted it from a resume. **Show all** lists every change kept (the last 50). A profile saved by an earlier version of the app starts with an empty list, because those versions recorded no changes.
+
 ### Add facts from your resume
 
 1. Upload your master resume in **Settings**, then open **Profile** and click **Add facts from resume**.

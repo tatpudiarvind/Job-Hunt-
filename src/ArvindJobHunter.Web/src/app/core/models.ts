@@ -13,7 +13,16 @@ export interface Dashboard {
   factsNeedingReview: number;
 }
 
-export interface CandidateProfile { id: string; name: string; currentRole: string; currentCompany: string | null; updatedAt: string; version: string; }
+/**
+ * The times are null for a profile an earlier version wrote, which recorded none. `history` lists each change the
+ * user made or accepted, oldest first; `revision` counts them.
+ */
+export interface CandidateProfile {
+  id: string; name: string; currentRole: string; currentCompany: string | null; createdAt?: string | null; updatedAt: string | null; version: string;
+  revision?: number; history?: ProfileChange[];
+}
+/** `source` is MANUAL (typed by the user) or RESUME_IMPORT (accepted from the document in `sourceReference`). */
+export interface ProfileChange { at: string; revision: number; field: string; from: string | null; to: string | null; source: string; sourceReference: string | null; }
 
 /** Where an imported fact was found. It is evidence only and does not say the fact is true. */
 export interface FactProvenance {

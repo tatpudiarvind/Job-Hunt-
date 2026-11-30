@@ -20,7 +20,7 @@ internal sealed class ResumeImportTestKit : IDisposable
         Preferences = new InMemoryPreferences(searchPreferences ?? new JobSearchPreferences());
         Audit = new AuditService(AuditStore, NullLogger<AuditService>.Instance);
         FactService = new CandidateFactService(Facts, Audit, NullLogger<CandidateFactService>.Instance);
-        ProfileService = new CandidateProfileService(Profiles, NullLogger<CandidateProfileService>.Instance);
+        ProfileService = new CandidateProfileService(Profiles, Audit, NullLogger<CandidateProfileService>.Instance);
         Previews = new ResumeImportPreviewStore(Clock);
         Service = new ResumeAnalysisService(Documents, new FixedLlmResolver(Llm), ProfileService, FactService, Preferences, Previews, Audit, NullLogger<ResumeAnalysisService>.Instance);
     }

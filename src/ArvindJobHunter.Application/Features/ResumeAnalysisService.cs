@@ -252,11 +252,15 @@ public sealed partial class ResumeAnalysisService(
             if (fields.Contains(NameField) && !SameText(profile?.Name, name)) updatedFields.Add(NameField);
             if (fields.Contains(CurrentRoleField) && !SameText(profile?.CurrentRole, role)) updatedFields.Add(CurrentRoleField);
             if (fields.Contains(CurrentCompanyField) && !SameText(profile?.CurrentCompany, company)) updatedFields.Add(CurrentCompanyField);
+            // Only the fields that differ are taken from the resume, so that the profile's history and the audit
+            // trail (both written by the profile service) record what the user accepted and nothing else.
             if (updatedFields.Count > 0)
             {
-                await profiles.UpdateAsync(CandidateProfileService.LocalCandidateId, name!, role!, company, cancellationToken);
-                await audit.RecordAsync(userId, "PROFILE_UPDATED_FROM_IMPORT", "CandidateProfile", CandidateProfileService.LocalCandidateId.ToString(), "SUCCESS",
-                    $"{string.Join(", ", updatedFields)} accepted from {session.DocumentName}", cancellationToken);
+                await profiles.UpdateAsync(CandidateProfileService.LocalCandidateId,
+                    updatedFields.Contains(NameField) ? name! : profile!.Name,
+                    updatedFields.Contains(CurrentRoleField) ? role! : profile!.CurrentRole,
+                    updatedFields.Contains(CurrentCompanyField) ? company : profile?.CurrentCompany,
+                    userId, cancellationToken, ProfileChange.ResumeImport, session.DocumentName);
             }
         }
 

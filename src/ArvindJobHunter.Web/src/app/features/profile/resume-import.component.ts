@@ -12,9 +12,7 @@ import { ResumeImportItem, ResumeImportItemStatus, ResumeImportPreview, ResumeIm
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { LoadingSkeletonComponent } from '../../shared/loading-skeleton.component';
 import { usesRemoteModel } from '../../shared/llm-notice.component';
-import { evidenceLocation, readBy } from './fact-evidence';
-
-const FIELD_LABELS: Record<string, string> = { NAME: 'Name', CURRENT_ROLE: 'Current role', CURRENT_COMPANY: 'Current company' };
+import { PROFILE_FIELD_LABELS as FIELD_LABELS, evidenceLocation, readBy } from './fact-evidence';
 
 /**
  * Two steps: read the master resume and show what it says (nothing is saved), then save only what the user ticked.

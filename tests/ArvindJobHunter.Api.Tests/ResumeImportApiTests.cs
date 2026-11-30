@@ -169,6 +169,10 @@ public sealed class ResumeImportApiTests
         Assert.Equal("Asha Verma", profile.GetProperty("name").GetString());
         Assert.Equal("Senior Backend Engineer", profile.GetProperty("currentRole").GetString());
         Assert.Equal(JsonValueKind.Null, profile.GetProperty("currentCompany").ValueKind);
+        // The profile's history says that the two fields were accepted from the resume.
+        Assert.All(profile.GetProperty("history").EnumerateArray(), change =>
+            Assert.Equal(("RESUME_IMPORT", "master-Resume.docx"), (change.GetProperty("source").GetString(), change.GetProperty("sourceReference").GetString())));
+        Assert.Equal(["NAME", "CURRENT_ROLE"], profile.GetProperty("history").EnumerateArray().Select(change => change.GetProperty("field").GetString()!));
         var preferences = await client.GetFromJsonAsync<JsonElement>("/api/settings/job-search-preferences");
         Assert.Equal(JsonValueKind.Null, preferences.GetProperty("resumeLinkedInProfileUrl").ValueKind);
 

@@ -29,7 +29,7 @@ public sealed class JobDiscoveryServiceTests
         var jobService = new JobService(jobs, applications, audit, NullLogger<JobService>.Instance);
         var profileService = new CandidateProfileService(new InMemoryCandidateProfileRepository(
             new CandidateProfile(CandidateProfileService.LocalCandidateId, "Jordan", "Senior .NET Engineer", null)),
-            NullLogger<CandidateProfileService>.Instance);
+            audit, NullLogger<CandidateProfileService>.Instance);
         var factService = new CandidateFactService(facts, audit, NullLogger<CandidateFactService>.Instance);
 
         await facts.UpsertAsync(CandidateFact.Create("SKILL", "C#", "C#", "seed").SetVerification(true), CancellationToken.None);
@@ -152,7 +152,7 @@ public sealed class JobDiscoveryServiceTests
         await facts.UpsertAsync(CandidateFact.Create("SKILL", "C#", "C#", "seed").SetVerification(true), CancellationToken.None);
         await facts.UpsertAsync(CandidateFact.Create("SKILL", "Azure", "Azure", "seed").SetVerification(true), CancellationToken.None);
         var service = new JobDiscoveryService([], new CandidateProfileService(new InMemoryCandidateProfileRepository(
-            new CandidateProfile(CandidateProfileService.LocalCandidateId, "Jordan", "Engineer", null)), NullLogger<CandidateProfileService>.Instance),
+            new CandidateProfile(CandidateProfileService.LocalCandidateId, "Jordan", "Engineer", null)), audit, NullLogger<CandidateProfileService>.Instance),
             new CandidateFactService(facts, audit, NullLogger<CandidateFactService>.Instance),
             new StubJobSearchPreferencesProvider(preferences ?? new JobSearchPreferences { SponsorshipMode = mode }), jobService, audit, NullLogger<JobDiscoveryService>.Instance,
             defaults: new JobDiscoveryDefaults { Countries = StartingCountries });
@@ -1468,7 +1468,7 @@ public sealed class JobDiscoveryServiceTests
         foreach (var skill in skills ?? ["C#", ".NET", "Azure"])
             await facts.UpsertAsync(CandidateFact.Create("SKILL", skill, skill, "seed").SetVerification(true), CancellationToken.None);
         var service = new JobDiscoveryService(sources ?? [new FakeSource(postings)], new CandidateProfileService(new InMemoryCandidateProfileRepository(
-            new CandidateProfile(CandidateProfileService.LocalCandidateId, "Jordan", currentRole, null)), NullLogger<CandidateProfileService>.Instance),
+            new CandidateProfile(CandidateProfileService.LocalCandidateId, "Jordan", currentRole, null)), audit, NullLogger<CandidateProfileService>.Instance),
             new CandidateFactService(facts, audit, NullLogger<CandidateFactService>.Instance),
             new StubJobSearchPreferencesProvider(preferences), jobService, audit, NullLogger<JobDiscoveryService>.Instance, clock, defaults, memory);
         return new Discovery(service, jobService, jobs, auditStore);

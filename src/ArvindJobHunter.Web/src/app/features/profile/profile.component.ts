@@ -7,7 +7,7 @@ import { ActivatedRoute, RouterLink } from '@angular/router';
 import { SelectModule } from 'primeng/select';
 import { SelectButtonModule } from 'primeng/selectbutton';
 import { ApiService } from '../../core/api.service';
-import { CandidateFact, CandidateProfile, FactProvenance, SimilarFacts } from '../../core/models';
+import { CandidateFact, CandidateProfile, FactProvenance, ProfileChange, SimilarFacts } from '../../core/models';
 import { describeError } from '../../core/auth.interceptor';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { LoadingSkeletonComponent } from '../../shared/loading-skeleton.component';
@@ -16,14 +16,14 @@ import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { TooltipModule } from 'primeng/tooltip';
 import { ProgressBarModule } from 'primeng/progressbar';
-import { evidenceLocation, readBy } from './fact-evidence';
+import { PROFILE_FIELD_LABELS, evidenceLocation, readBy } from './fact-evidence';
 
 const FACT_TYPES = ['SKILL', 'EXPERIENCE', 'EDUCATION', 'CERTIFICATION', 'LANGUAGE', 'ACHIEVEMENT'];
 
 type FactFilter = 'ALL' | 'VERIFIED' | 'UNVERIFIED' | 'REVIEW';
 
 function blankProfile(): CandidateProfile {
-  return { id: '', name: '', currentRole: '', currentCompany: null, updatedAt: '', version: '' };
+  return { id: '', name: '', currentRole: '', currentCompany: null, updatedAt: null, version: '' };
 }
 
 @Component({
@@ -63,6 +63,22 @@ function blankProfile(): CandidateProfile {
                 <div class="field"><label class="field-label" for="f-company">Current company</label><input id="f-company" pInputText name="company" [(ngModel)]="p.currentCompany" /></div>
                 <div class="row end"><button pButton type="submit" [disabled]="busy()">Save profile</button></div>
               </form>
+              @if (p.history?.length) {
+                <div class="history" data-testid="profile-history">
+                  <div class="field-label">Changes you made or accepted</div>
+                  <ol class="changes">
+                    @for (c of shownChanges(); track $index) {
+                      <li>
+                        <span>{{ describeChange(c) }}</span>
+                        <span class="muted small">{{ c.at | date:'medium' }} · {{ c.source === 'RESUME_IMPORT' ? 'accepted from ' + (c.sourceReference || 'a resume') : 'typed by you' }}</span>
+                      </li>
+                    }
+                  </ol>
+                  @if (!allChanges() && p.history!.length > recentChanges) {
+                    <button pButton text type="button" (click)="allChanges.set(true)">Show all {{ p.history!.length }} changes</button>
+                  }
+                </div>
+              }
             </section>
           } @else if (!loaded()) {
             <app-loading-skeleton variant="form" [rows]="3" label="Loading profile" />
@@ -160,6 +176,9 @@ function blankProfile(): CandidateProfile {
     .similar { display: flex; flex-wrap: wrap; align-items: center; gap: .15rem .5rem; padding: .2rem .25rem .2rem .6rem; border-radius: 8px; background: var(--ajh-primary-soft); font-size: .875rem; }
     .similar > .material-symbols-rounded { font-size: 1.1rem; color: var(--ajh-primary); }
     .banner { display: grid; gap: .35rem; justify-items: start; }
+    .history { display: grid; gap: .5rem; justify-items: start; margin-top: 1rem; padding-top: .75rem; border-top: 1px solid var(--ajh-border); }
+    .changes { margin: 0; padding: 0; list-style: none; display: grid; gap: .6rem; }
+    .changes li { display: grid; gap: .1rem; overflow-wrap: anywhere; }
     @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
     @media (max-width: 640px) { .fact { flex-direction: column; } }
   `]
@@ -191,6 +210,13 @@ export class ProfileComponent {
     return this.facts().filter(x => f === 'ALL' || (f === 'REVIEW' ? x.needsReview : (f === 'VERIFIED') === x.isVerified));
   });
   fact = { factType: 'SKILL', name: '', value: '', sourceReference: '' };
+  /** The latest changes of the profile are shown; the rest on request. */
+  readonly recentChanges = 5;
+  readonly allChanges = signal(false);
+  readonly shownChanges = computed(() => {
+    const newestFirst = [...(this.profile()?.history ?? [])].reverse();
+    return this.allChanges() ? newestFirst : newestFirst.slice(0, this.recentChanges);
+  });
   /** Pairs of facts that may say the same thing, as the API finds them. */
   readonly similarPairs = signal<SimilarFacts[]>([]);
   /** For each fact, the facts it may duplicate. A fact appears on both sides, so the user picks the one to keep. */
@@ -222,6 +248,12 @@ export class ProfileComponent {
   where(source: FactProvenance): string { return evidenceLocation(source.documentName, source.section, source.paragraph); }
   reader(source: FactProvenance): string { return readBy(source.method, source.llmProvider, source.llmModel); }
   similarTo(fact: CandidateFact): CandidateFact[] { return this.similarById().get(fact.id) ?? []; }
+  describeChange(change: ProfileChange): string {
+    const label = PROFILE_FIELD_LABELS[change.field] ?? change.field;
+    if (change.from === null) return `${label} set to “${change.to}”`;
+    if (change.to === null) return `${label} cleared (was “${change.from}”)`;
+    return `${label}: “${change.from}” → “${change.to}”`;
+  }
   /** The facts that can be merged into this one: only a fact of the same type can say the same thing. */
   sameType(fact: CandidateFact): CandidateFact[] { return this.facts().filter(other => other.id !== fact.id && other.factType === fact.factType); }
 

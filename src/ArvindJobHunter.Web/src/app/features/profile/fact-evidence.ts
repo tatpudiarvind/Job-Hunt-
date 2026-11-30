@@ -4,6 +4,8 @@ export function evidenceLocation(documentName: string, section: string | null, p
   return [section, paragraph === null ? null : `${unit} ${paragraph + 1}`].filter(part => !!part).join(' · ');
 }
 
+export const PROFILE_FIELD_LABELS: Record<string, string> = { NAME: 'Name', CURRENT_ROLE: 'Current role', CURRENT_COMPANY: 'Current company' };
+
 /** Who read the document: the built-in rules or a named model. */
 export function readBy(method: string, llmProvider: string | null, llmModel: string | null): string {
   if (method !== 'LLM') return 'built-in rules on this computer';

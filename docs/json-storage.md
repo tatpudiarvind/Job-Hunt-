@@ -44,6 +44,18 @@ Before the first change the file is copied to `backups/pre-fact-review-<time>/ca
 
 If the check fails, for example because the copy cannot be written, the error is logged and the API starts all the same. The facts in question stay unused, and the check runs again at the next start.
 
+## Candidate profile
+
+`candidate.json` holds the name, current role and current company. Four properties were added in Phase 3 without changing the schema version; a file written earlier has none of them and loads unchanged:
+
+| Property | Meaning |
+|---|---|
+| `createdAt`, `updatedAt` | When the profile was created and when a field last changed. Absent (and `null` in the API) for a profile an earlier version wrote: those versions recorded no times, and none is made up. `updatedAt` is set at the next change. |
+| `revision` | How many times the profile changed since this version recorded changes. `0` for a profile an earlier version wrote. |
+| `history` | The field changes, oldest first, at most 50. Each has `at`, `revision`, `field` (`NAME`, `CURRENT_ROLE` or `CURRENT_COMPANY`), `from`, `to`, `source` (`MANUAL` when the user typed it on the Profile page, `RESUME_IMPORT` when the user accepted it from a resume) and `sourceReference` (the resume's file name). |
+
+Saving the values that are already stored changes nothing and writes nothing. Every change is also written to the audit trail with the values before and after: `PROFILE_UPDATED` or `PROFILE_UPDATED_FROM_IMPORT`.
+
 ## Jobs
 
 `jobs.json` holds one entry per job. These properties were added without changing the schema version. All are optional, so files written before them load unchanged:

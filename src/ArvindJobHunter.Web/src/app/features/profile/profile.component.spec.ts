@@ -3,11 +3,15 @@ import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import { providePrimeNG } from 'primeng/config';
 import { ApiService } from '../../core/api.service';
-import { CandidateFact, CandidateProfile } from '../../core/models';
+import { CandidateFact, CandidateProfile, ProfileChange } from '../../core/models';
 import { NotifyService } from '../../shared/notify.service';
 import { ProfileComponent } from './profile.component';
 
 const profile: CandidateProfile = { id: 'candidate-1', name: 'Asha Verma', currentRole: 'Senior Backend Engineer', currentCompany: null, updatedAt: '2026-11-23T09:00:00Z', version: '' };
+
+function change(revision: number, field: string, from: string | null, to: string | null, source = 'MANUAL', sourceReference: string | null = null): ProfileChange {
+  return { at: `2026-11-${String(10 + revision).padStart(2, '0')}T09:00:00Z`, revision, field, from, to, source, sourceReference };
+}
 
 function fact(id: string, name: string, extra: Partial<CandidateFact>): CandidateFact {
   return {
@@ -184,6 +188,39 @@ describe('ProfileComponent', () => {
     expect(api.mergeFacts).toHaveBeenCalledTimes(1);
     expect(api.mergeFacts).toHaveBeenCalledWith('earlier', 'imported');
     expect(page.querySelector('[data-testid="fact-merge"]')).toBeNull();
+  });
+
+  it('lists the latest changes of the profile, newest first, with how each was made', async () => {
+    const history = [
+      change(1, 'NAME', null, 'Asha Verma', 'RESUME_IMPORT', 'master-Resume.docx'),
+      change(1, 'CURRENT_ROLE', null, 'Backend Engineer', 'RESUME_IMPORT', 'master-Resume.docx'),
+      change(2, 'CURRENT_COMPANY', null, 'Fabrikam'),
+      change(3, 'CURRENT_ROLE', 'Backend Engineer', 'Staff Engineer'),
+      change(4, 'CURRENT_COMPANY', 'Fabrikam', null),
+      change(5, 'CURRENT_ROLE', 'Staff Engineer', 'Senior Backend Engineer'),
+      change(6, 'NAME', 'Asha Verma', 'Asha R. Verma')
+    ];
+    api.profile.mockResolvedValue({ ...profile, revision: 6, history });
+    const { harness, page } = await open('/profile');
+
+    const lines = () => Array.from(page.querySelectorAll('[data-testid="profile-history"] li')).map(li => li.textContent!.replace(/\s+/g, ' ').trim());
+    expect(lines().length).toBe(5);
+    expect(lines()[0]).toContain('Name: “Asha Verma” → “Asha R. Verma”');
+    expect(lines()[0]).toContain('typed by you');
+    expect(lines()[2]).toContain('Current company cleared (was “Fabrikam”)');
+
+    Array.from(page.querySelectorAll<HTMLButtonElement>('[data-testid="profile-history"] button')).find(b => b.textContent!.includes('Show all 7 changes'))!.click();
+    harness.detectChanges();
+
+    expect(lines().length).toBe(7);
+    expect(lines()[6]).toContain('Name set to “Asha Verma”');
+    expect(lines()[6]).toContain('accepted from master-Resume.docx');
+  });
+
+  it('shows no history for a profile an earlier version saved', async () => {
+    const { page } = await open('/profile');
+
+    expect(page.querySelector('[data-testid="profile-history"]')).toBeNull();
   });
 
   it('shows the facts without hints when the hints cannot be read', async () => {

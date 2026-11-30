@@ -595,7 +595,7 @@ public sealed class ResumeAnalysisServiceTests : IDisposable
     public async Task Preview_ShowsProfileFieldsBesideTheSavedProfile_WithoutChangingIt()
     {
         var kit = Kit();
-        await kit.ProfileService.UpdateAsync(CandidateProfileService.LocalCandidateId, "Jordan Avery", "Staff Engineer", null, CancellationToken.None);
+        await kit.ProfileService.UpdateAsync(CandidateProfileService.LocalCandidateId, "Jordan Avery", "Staff Engineer", null, ResumeImportTestKit.User, CancellationToken.None);
         var savesBefore = kit.Profiles.Saves;
         kit.WriteResume(SampleResume);
 
@@ -892,7 +892,7 @@ public sealed class ResumeAnalysisServiceTests : IDisposable
     public async Task Confirm_DoesNotChangeTheProfile_UnlessAFieldIsAccepted()
     {
         var kit = Kit();
-        await kit.ProfileService.UpdateAsync(CandidateProfileService.LocalCandidateId, "J. Avery", "Staff Engineer", "Fabrikam", CancellationToken.None);
+        await kit.ProfileService.UpdateAsync(CandidateProfileService.LocalCandidateId, "J. Avery", "Staff Engineer", "Fabrikam", ResumeImportTestKit.User, CancellationToken.None);
         kit.WriteResume(SampleResume);
         var preview = await PreviewAsync(kit);
 
@@ -906,6 +906,10 @@ public sealed class ResumeAnalysisServiceTests : IDisposable
         Assert.Equal([ResumeAnalysisService.CurrentRoleField], roleOnly.UpdatedProfileFields);
         Assert.Equal(("J. Avery", "Senior Backend Engineer", "Fabrikam"), (kit.Profiles.Current.Name, kit.Profiles.Current.CurrentRole, kit.Profiles.Current.CurrentCompany));
         Assert.Contains("PROFILE_UPDATED_FROM_IMPORT", kit.AuditActions);
+        // The profile's history holds the one field the user accepted, with the resume it came from.
+        var accepted = Assert.Single(kit.Profiles.Current.History, change => change.Revision == kit.Profiles.Current.Revision);
+        Assert.Equal((CandidateProfile.CurrentRoleField, "Staff Engineer", "Senior Backend Engineer", ProfileChange.ResumeImport, "master-resume.docx"),
+            (accepted.Field, accepted.From, accepted.To, accepted.Source, accepted.SourceReference));
     }
 
     [Fact]
