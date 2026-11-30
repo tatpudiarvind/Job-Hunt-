@@ -22,6 +22,7 @@ export const routes: Routes = [
       { path: 'help', loadComponent: () => import('./features/help/help.component').then(m => m.HelpComponent) },
       { path: 'profile', loadComponent: () => import('./features/profile/profile.component').then(m => m.ProfileComponent) },
       { path: 'profile/import', loadComponent: () => import('./features/profile/resume-import.component').then(m => m.ResumeImportComponent) },
+      { path: 'linkedin-review', loadComponent: () => import('./features/linkedin-review/linkedin-review.component').then(m => m.LinkedInReviewComponent) },
       { path: 'activity', loadComponent: () => import('./features/activity/activity.component').then(m => m.ActivityComponent) },
       { path: 'settings', loadComponent: () => import('./features/settings/settings.component').then(m => m.SettingsComponent) }
     ]

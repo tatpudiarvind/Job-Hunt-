@@ -236,6 +236,7 @@ public sealed class DataHandlingApiTests
         };
         (await client.PutAsJsonAsync("/api/settings/job-search-preferences", preferences)).EnsureSuccessStatusCode();
         (await client.PutAsJsonAsync("/api/settings/google-oauth", new { clientId = "client-id.apps.googleusercontent.com", clientSecret = GoogleSecret, redirectUri = "http://localhost:5228/api/integrations/google/callback" })).EnsureSuccessStatusCode();
+        (await client.PostAsJsonAsync("/api/profile-reviews", new { headline = "Backend Engineer", skills = "C#" })).EnsureSuccessStatusCode();
         // Last, so that nothing above is sent anywhere: from here on a provider with a key is selected.
         (await SaveProviderAsync(client, "https://llm.example.com/v1/")).EnsureSuccessStatusCode();
 
@@ -260,6 +261,7 @@ public sealed class DataHandlingApiTests
         Assert.Contains("secrets.json", written);
         Assert.Contains("submissions.json", written);
         Assert.Contains("job-search-preferences.json", written);
+        Assert.Contains("profile-reviews.json", written);
         Assert.Equal(written.Except(secretFiles, StringComparer.OrdinalIgnoreCase), exported.Keys.Where(name => name != "manifest.json").Order(StringComparer.Ordinal));
         Assert.DoesNotContain(secretFiles, exported.ContainsKey);
 

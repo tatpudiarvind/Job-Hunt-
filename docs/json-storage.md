@@ -4,7 +4,7 @@
 
 `Storage:DataDirectory` is `data` in `appsettings.json` and is resolved against the API's working directory, which is `src/ArvindJobHunter.Api/data` when the API is started with `dotnet run`. The store creates it as needed.
 
-The data files are `account.json`, `candidate.json`, `candidate-facts.json`, `jobs.json`, `applications.json`, `application-packages.json`, `submissions.json`, `approvals.json`, `receipts.json`, `resumes.json`, `emails.json`, `agent-runs.json`, `audit.json`, `settings.json`, `job-search-preferences.json`, `google-oauth.json`, `google-token.json` and `secrets.json`. The same directory holds the folders `keys/` (the Data Protection key ring), `logs/`, `resumes/` (uploaded master resumes and the resume library) and `backups/`. `backups/` holds copies taken before a data import (`pre-import-<time>`) and the facts file as it was before automatically verified facts were reset (`pre-fact-review-<time>`, see "Candidate facts" below).
+The data files are `account.json`, `candidate.json`, `candidate-facts.json`, `jobs.json`, `applications.json`, `application-packages.json`, `submissions.json`, `approvals.json`, `receipts.json`, `resumes.json`, `emails.json`, `agent-runs.json`, `audit.json`, `settings.json`, `job-search-preferences.json`, `profile-reviews.json`, `google-oauth.json`, `google-token.json` and `secrets.json`. The same directory holds the folders `keys/` (the Data Protection key ring), `logs/`, `resumes/` (uploaded master resumes and the resume library) and `backups/`. `backups/` holds copies taken before a data import (`pre-import-<time>`) and the facts file as it was before automatically verified facts were reset (`pre-fact-review-<time>`, see "Candidate facts" below).
 
 Each document is a UTF-8 JSON envelope:
 
@@ -56,6 +56,10 @@ If the check fails, for example because the copy cannot be written, the error is
 
 Saving the values that are already stored changes nothing and writes nothing. Every change is also written to the audit trail with the values before and after: `PROFILE_UPDATED` or `PROFILE_UPDATED_FROM_IMPORT`.
 
+## Profile reviews
+
+`profile-reviews.json` (new in Phase 3) holds the LinkedIn reviews, at most the 20 most recent. Each has the sections the user supplied, the target roles, the score of each section with its findings, the version of the scoring rules, notes, the AI provider and model that drafted suggestions (or none), and the suggestions. A suggestion has its section, `kind` (`STATEMENT` resting on the verified facts in `supportingFactIds`, or `QUESTION`), the text the section had, the suggested text, `draftedBy` (`RULES` or `LLM`), `status` (`PROPOSED`, `ACCEPTED` when the user used it, or `DISMISSED`) and `decidedAt`. LinkedIn's export itself is never stored. The file is part of a backup.
+
 ## Jobs
 
 `jobs.json` holds one entry per job. These properties were added without changing the schema version. All are optional, so files written before them load unchanged:
@@ -83,7 +87,7 @@ Saving the values that are already stored changes nothing and writes nothing. Ev
 
 ## Backup and restore
 
-`GET /api/data/export` returns a .zip of these files: `agent-runs.json`, `application-packages.json`, `applications.json`, `approvals.json`, `audit.json`, `candidate-facts.json`, `candidate.json`, `emails.json`, `google-oauth.json`, `job-search-preferences.json`, `jobs.json`, `receipts.json`, `resumes.json`, `settings.json` and `submissions.json`, plus a `manifest.json`.
+`GET /api/data/export` returns a .zip of these files: `agent-runs.json`, `application-packages.json`, `applications.json`, `approvals.json`, `audit.json`, `candidate-facts.json`, `candidate.json`, `emails.json`, `google-oauth.json`, `job-search-preferences.json`, `jobs.json`, `profile-reviews.json`, `receipts.json`, `resumes.json`, `settings.json` and `submissions.json`, plus a `manifest.json`.
 
 Never exported: `account.json`, `google-token.json`, `secrets.json` and the `keys/` folder. The LLM API key inside `settings.json` is blanked in the export. `google-oauth.json` holds the client id and the redirect address; the client secret is in `secrets.json`. The documents under `resumes/`, the logs and the backups are not part of the export either. A test fails when the application writes a data file that is neither exported nor one of the three secret files (`Api.Tests · DataHandlingApiTests`).
 

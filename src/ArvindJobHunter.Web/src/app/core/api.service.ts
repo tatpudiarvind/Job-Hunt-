@@ -5,6 +5,7 @@ import { environment } from '../../environments/environment';
 import {
   AgentRun, ApplicationPackage, ApplicationReview, ApprovalRequest, AuditEvent, CandidateFact, CandidateProfile, ConfirmResumeImportRequest, Dashboard, DataImportResult, EmailDraft, ExecutionReceipt,
   GoogleOAuthSettings, GoogleStatus, InterviewPrepPlan, Job, JobApplication, JobDiscoveryResult, JobPipelineResult, JobPostingDraft, JobSearchPreferences, JobSearchPreferencesUpdate, MasterResumeUploadResult,
+  LinkedInExport, LinkedInReviewRequest, ProfileReview, ProfileReviewSummary, SuggestionStatus,
   ResumeImportPreview, ResumeImportResult, ResumePreview, ResumeVersion, Settings, SimilarFacts, SkillDemandReport, CountryProfile, SubmissionPackage, SiteSetting, SponsorshipStatus
 } from './models';
 
@@ -31,6 +32,14 @@ export class ApiService {
   deleteFact(id: string) { return this.delete(`/candidate-profile/facts/${id}`); }
   /** Pairs of facts that may say the same thing. A hint for the user; nothing is merged. */
   similarFacts() { return this.get<SimilarFacts[]>('/candidate-profile/facts/similar'); }
+  profileReviews() { return this.get<ProfileReviewSummary[]>('/profile-reviews'); }
+  profileReview(id: string) { return this.get<ProfileReview>(`/profile-reviews/${id}`); }
+  /** Scores the LinkedIn text and stores the review. With `draftWithAi` the text, verified facts and target roles go to the AI provider. */
+  reviewLinkedIn(body: LinkedInReviewRequest) { return this.post<ProfileReview>('/profile-reviews', body); }
+  /** Reads LinkedIn's export on the server, in memory, for the user to check. Nothing is stored. */
+  readLinkedInExport(file: File) { const form = new FormData(); form.append('file', file, file.name); return this.post<LinkedInExport>('/profile-reviews/linkedin-export', form); }
+  decideSuggestion(reviewId: string, suggestionId: string, status: SuggestionStatus) { return this.post<ProfileReview>(`/profile-reviews/${reviewId}/suggestions/${suggestionId}/decision`, { status }); }
+  deleteProfileReview(id: string) { return this.delete(`/profile-reviews/${id}`); }
   /** Removes `mergeFactId` and keeps its documents with `keptId`, whose wording and verification do not change. */
   mergeFacts(keptId: string, mergeFactId: string) { return this.post<CandidateFact>(`/candidate-profile/facts/${keptId}/merge`, { mergeFactId }); }
 

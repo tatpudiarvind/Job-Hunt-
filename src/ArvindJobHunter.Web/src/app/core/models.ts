@@ -41,6 +41,32 @@ export interface CandidateFact {
 /** Two facts of one type whose names may say the same thing. Only a hint: nothing has been merged. */
 export interface SimilarFacts { firstId: string; secondId: string; }
 
+/** The LinkedIn sections as the user supplied them. */
+export interface LinkedInSections { headline: string | null; about: string | null; experience: string | null; skills: string[]; featured: string | null; }
+/** A section's points by the fixed rules, out of `maxPoints`, with a sentence for each rule it does not meet. */
+export interface SectionScore { section: string; points: number; maxPoints: number; findings: string[]; }
+/** A verified fact a suggestion rests on, as it is now. `name` is null when the fact was deleted. */
+export interface SupportingFact { id: string; name: string | null; stillVerified: boolean; }
+export type SuggestionKind = 'STATEMENT' | 'QUESTION';
+export type SuggestionStatus = 'PROPOSED' | 'ACCEPTED' | 'DISMISSED';
+/** A STATEMENT rests on the verified facts it lists; a QUESTION asks about something no verified fact supports. */
+export interface ProfileSuggestion {
+  id: string; section: string; kind: SuggestionKind; existing: string | null; suggested: string;
+  supportingFacts: SupportingFact[]; supportingText: string[]; reason: string; draftedBy: 'RULES' | 'LLM'; status: SuggestionStatus; decidedAt: string | null;
+}
+export interface ProfileReview {
+  id: string; createdAt: string; origin: 'PASTED' | 'LINKEDIN_EXPORT'; originReference: string | null; overallScore: number;
+  profile: LinkedInSections; targetRoles: string[]; scores: SectionScore[]; suggestions: ProfileSuggestion[]; notes: string[];
+  rulesVersion: number; llmProvider: string | null; llmModel: string | null;
+}
+export interface ProfileReviewSummary { id: string; createdAt: string; origin: 'PASTED' | 'LINKEDIN_EXPORT'; overallScore: number; suggestions: number; accepted: number; }
+/** What was read from LinkedIn's export for the user to check. Nothing of it was stored. */
+export interface LinkedInExport { fileName: string; headline: string | null; about: string | null; experience: string | null; skills: string | null; featured: string | null; notes: string[]; }
+export interface LinkedInReviewRequest {
+  headline: string | null; about: string | null; experience: string | null; skills: string | null; featured: string | null;
+  targetRoles: string[]; draftWithAi: boolean; exportFileName: string | null;
+}
+
 export type ResumeImportItemStatus = 'NEW' | 'DUPLICATE' | 'CONFLICT';
 export type ResumeImportFieldStatus = 'NONE' | 'SAME' | 'NEW' | 'CONFLICT';
 

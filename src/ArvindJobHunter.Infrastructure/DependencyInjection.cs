@@ -46,6 +46,7 @@ public static class DependencyInjection
         AddListRepository<ExecutionReceipt>(services, dataDirectory, "receipts.json", r => r.Id);
         AddListRepository<ApplicationPackage>(services, dataDirectory, "application-packages.json", p => p.Id);
         AddListRepository<SubmissionPackage>(services, dataDirectory, "submissions.json", s => s.Id);
+        AddListRepository<ProfileReview>(services, dataDirectory, "profile-reviews.json", r => r.Id);
 
         services.AddSingleton<ICandidateProfileRepository, CandidateProfileRepository>();
         services.AddSingleton<ICacheInvalidatable>(sp => (ICacheInvalidatable)sp.GetRequiredService<ICandidateProfileRepository>());

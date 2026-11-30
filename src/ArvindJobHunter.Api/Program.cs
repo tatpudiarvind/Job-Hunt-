@@ -139,6 +139,7 @@ app.MapGet("/health", () => Results.Ok(new { status = "ok", phase = "phase-3-app
 app.MapAuthEndpoints();
 app.MapCandidateProfileEndpoints();
 app.MapCandidateFactEndpoints();
+app.MapProfileReviewEndpoints();
 app.MapResumeImportEndpoints();
 app.MapJobEndpoints();
 app.MapApprovalEndpoints();

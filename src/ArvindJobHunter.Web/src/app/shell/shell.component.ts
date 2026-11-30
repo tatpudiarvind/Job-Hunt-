@@ -134,6 +134,7 @@ export class ShellComponent {
   ];
   readonly secondary: NavItem[] = [
     { path: '/profile', label: 'Profile', icon: 'person' },
+    { path: '/linkedin-review', label: 'LinkedIn review', icon: 'rate_review' },
     { path: '/activity', label: 'Activity', icon: 'history' },
     { path: '/help', label: 'Help', icon: 'help' },
     { path: '/settings', label: 'Settings', icon: 'settings' }

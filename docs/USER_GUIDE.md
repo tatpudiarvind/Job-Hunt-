@@ -114,6 +114,20 @@ Click the bin on a fact that is wrong. It is removed and no longer used. The act
 
 The more verified facts you add, the better the matching and tailoring.
 
+### Review your LinkedIn profile
+
+Open **LinkedIn review**. The app never signs in to LinkedIn, reads it or changes it: you give it your text, and you copy what you choose back to LinkedIn yourself.
+
+1. Paste your headline, About text, Experience, skills and Featured items. Or click **Load LinkedIn export (.zip)** and choose the archive LinkedIn gives you under *Settings › Data privacy › Get a copy of your data*. The archive is read on this computer and not kept; only your headline, summary, websites, positions and skill names are taken from it, never your birth date, address, messages or connections. Check the fields it fills.
+2. Enter target roles, or leave the field empty to use the roles of your job search.
+3. Click **Review my profile**.
+
+Each section gets points by fixed rules, with a sentence for each rule it does not meet: whether the headline names a target role and the verified skills that postings ask for, whether the About text states figures that no verified fact states, whether the Experience mentions your current role, which verified skills the skills list leaves out, and whether Featured items have web addresses. The skills postings ask for come from the jobs you have found (section 6).
+
+The suggestions are of two kinds. One that **rests on verified facts** names them; you can edit its text, click **Copy**, paste it into LinkedIn, and click **I used this**. A **question** asks about something no verified fact supports, such as a skill postings ask for that you have not verified: it is never offered as text to use. If it is true, add the fact on the Profile page, verify it, and review again. If a fact a suggestion rests on is withdrawn later, the suggestion says so and can no longer be marked as used.
+
+With an AI provider set up, you can tick **Also ask … to draft rewrites**. The page says what is sent. Each draft is checked against the verified facts it cites: one that names a figure or a technology those facts do not state is shown as a question, whatever it says. The last 20 reviews are kept under **Earlier reviews**.
+
 ## 6. Add jobs
 
 Open **Jobs**. There are five ways to add a job:

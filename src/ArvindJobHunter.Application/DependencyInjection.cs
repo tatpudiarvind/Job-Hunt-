@@ -20,6 +20,8 @@ public static class DependencyInjection
         // What the sources answered a short while ago is kept for the whole process, so that a repeated search does not ask them again.
         services.AddSingleton<JobSourceMemory>();
         services.AddScoped<JobDiscoveryService>();
+        services.AddScoped<ISkillDemandSource>(sp => sp.GetRequiredService<JobDiscoveryService>());
+        services.AddScoped<LinkedInProfileReviewService>();
         services.AddSingleton<InterviewPrepService>();
         services.AddScoped<ApplicationService>();
         services.AddScoped<ApplicationPackageService>();

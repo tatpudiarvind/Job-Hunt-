@@ -165,6 +165,12 @@ public interface IJobDiscoverySource
     Task<JobSourceResult> SearchAsync(JobDiscoveryRequest request, CancellationToken cancellationToken);
 }
 
+/// <summary>Which skills the stored postings in scope ask for. <c>JobDiscoveryService</c> answers it.</summary>
+public interface ISkillDemandSource
+{
+    Task<SkillDemandReport> SkillDemandAsync(CancellationToken cancellationToken);
+}
+
 public sealed record SkillDemand(string Skill, int Postings, int PercentOfPostings, bool OnResume);
 
 public sealed record CountrySkillDemand(string Country, int Postings, IReadOnlyList<SkillDemand> TopSkills);

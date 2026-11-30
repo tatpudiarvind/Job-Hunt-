@@ -15,7 +15,7 @@ public sealed class JobDiscoveryService(
     ILogger<JobDiscoveryService> logger,
     TimeProvider? clock = null,
     JobDiscoveryDefaults? defaults = null,
-    JobSourceMemory? memory = null)
+    JobSourceMemory? memory = null) : ISkillDemandSource
 {
     /// <summary>A posting that names fewer skills the application knows than this gives no share to measure.</summary>
     public const int MinimumRequiredSkillsDetected = 3;
@@ -28,8 +28,9 @@ public sealed class JobDiscoveryService(
     // Which roles and countries a search covers while the user has saved none. They come from configuration; this class names none.
     private readonly JobDiscoveryDefaults starting = (defaults ?? JobDiscoveryDefaults.None).Normalized();
 
-    // Technical terms used to detect what a posting actually requires, so skill coverage can be measured.
-    private static readonly string[] TechVocabulary =
+    // Technical terms used to detect what a posting actually requires, so skill coverage can be measured. The LinkedIn
+    // review uses them too, to find a technology that a drafted sentence names.
+    internal static readonly string[] TechVocabulary =
     [
         "C#", ".NET", ".NET Core", "ASP.NET", "ASP.NET Core", "Entity Framework", "Blazor", "WPF", "Java", "Spring Boot", "Kotlin", "Scala",
         "Python", "Django", "Flask", "FastAPI", "Golang", "Rust", "C++", "Ruby", "Ruby on Rails", "PHP", "Laravel", "Elixir",
