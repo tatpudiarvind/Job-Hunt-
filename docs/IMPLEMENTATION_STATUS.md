@@ -7,7 +7,7 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 | Baseline commit | `808da83` on `main` ("Arvind/analyze all jobs (#14)") |
 | Measured | 21–23 November 2026 on Windows 11, .NET SDK 10.0.402, Node 24.18.1, npm 11.16.0 |
 | Scope | 10 source projects, 7 test projects, the Angular app, scripts and docs |
-| Since the baseline | Phase 1 is implemented, has been reviewed and verified (sections 10.5 and 11.6), and is committed on the branch `arvind-tatpudi-global-career-agent`, one commit per step. It consists of PR 1, candidate facts and resume import trust ([section 10](#10-phase-1-pr-1-candidate-facts-and-resume-import-trust)), and the rest of the phase ([section 11](#11-phase-1-the-rest-of-the-phase)). [Section 12](#12-phase-2-file-level-plan) was the plan for Phase 2. Phase 2 is built, reviewed and verified ([section 13](#13-phase-2-as-built)) and is committed on the same branch, one commit per step. [Section 14](#14-phase-3-file-level-plan) was the plan for Phase 3. Phase 3 is built, reviewed and verified ([section 15](#15-phase-3-as-built)), and is not committed yet. [Section 16](#16-phase-4-file-level-plan) is the plan for Phase 4. No phase is pushed yet: this computer has no GitHub login for the repository. Sections 2 to 9 describe the baseline unless a line says otherwise. |
+| Since the baseline | Phase 1 is implemented, has been reviewed and verified (sections 10.5 and 11.6), and is committed on the branch `arvind-tatpudi-global-career-agent`, one commit per step. It consists of PR 1, candidate facts and resume import trust ([section 10](#10-phase-1-pr-1-candidate-facts-and-resume-import-trust)), and the rest of the phase ([section 11](#11-phase-1-the-rest-of-the-phase)). [Section 12](#12-phase-2-file-level-plan) was the plan for Phase 2. Phase 2 is built, reviewed and verified ([section 13](#13-phase-2-as-built)) and is committed on the same branch, one commit per step. [Section 14](#14-phase-3-file-level-plan) was the plan for Phase 3. Phase 3 is built, reviewed and verified ([section 15](#15-phase-3-as-built)) and is committed on the same branch, one commit per step. [Section 16](#16-phase-4-file-level-plan) is the plan for Phase 4. No phase is pushed yet: this computer has no GitHub login for the repository. Sections 2 to 9 describe the baseline unless a line says otherwise. |
 
 **Reading the references.** Code paths are relative to `src/ArvindJobHunter.<Project>/`, so `Application/Features/JobService.cs` means `src/ArvindJobHunter.Application/Features/JobService.cs`. Tests are written `Suite · Class.Method`, where the suite is a project under `tests/` (`Api.Tests` is `tests/ArvindJobHunter.Api.Tests`). Line numbers (`L92`) refer to the baseline commit.
 
@@ -1260,7 +1260,17 @@ Four steps, each with its tests and documentation, in this order.
 
 ## 15. Phase 3: as built
 
-Built as the four steps of section 14.2, each with its tests and documentation before the next began, in the order 3.1, 3.4, 3.2, 3.3: the profile history came second because the import of step 3.1 is one of the two ways the profile changes. An independent code review read the whole phase, the app ran in a browser against GitHub's real API, and a list of deliberate defects was run (section 15.7). **Not committed**: committing waits for the user (section 15.9).
+Built as the four steps of section 14.2, each with its tests and documentation before the next began, in the order 3.1, 3.4, 3.2, 3.3: the profile history came second because the import of step 3.1 is one of the two ways the profile changes. An independent code review read the whole phase, the app ran in a browser against GitHub's real API, and a list of deliberate defects was run (section 15.7). **Committed** on 30 November 2026 on the branch `arvind-tatpudi-global-career-agent`, on top of the Phase 2 commits, one commit per step. Each step commit holds the working tree as it was tested when the step was finished. Not pushed: the computer's credential helper gives no GitHub login.
+
+| Commit | Content |
+|---|---|
+| `2058ffb` | The note on the per-commit check of Phase 2 (section 13) |
+| `5d9cb9e` | Step 3.1, the fact inbox |
+| `0a0ded3` | Step 3.4, profile history |
+| `f1a0586` | Step 3.2, the LinkedIn review |
+| `93a1d0c` | Step 3.3, the GitHub review |
+| `c5d480b` | The fixes of the review and the browser run, with the user documentation they change |
+| `d9143a6` | This record (section 15), the plan for Phase 4 (section 16), README and roadmap |
 
 The acceptance rule of the phase holds as follows. A suggestion of the LinkedIn review is a statement only when verified facts support it, and otherwise a question; a skill of the GitHub review rests on a file or a language count that GitHub reports, and is a proposal until the user adds it, unverified. Nothing in the phase verifies a fact, and nothing in it signs in to LinkedIn or GitHub or changes anything there.
 
