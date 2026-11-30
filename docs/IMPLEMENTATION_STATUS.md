@@ -7,7 +7,7 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 | Baseline commit | `808da83` on `main` ("Arvind/analyze all jobs (#14)") |
 | Measured | 21–23 November 2026 on Windows 11, .NET SDK 10.0.402, Node 24.18.1, npm 11.16.0 |
 | Scope | 10 source projects, 7 test projects, the Angular app, scripts and docs |
-| Since the baseline | Phase 1 is implemented, has been reviewed and verified (sections 10.5 and 11.6), and is committed on the branch `arvind-tatpudi-global-career-agent`, one commit per step. It consists of PR 1, candidate facts and resume import trust ([section 10](#10-phase-1-pr-1-candidate-facts-and-resume-import-trust)), and the rest of the phase ([section 11](#11-phase-1-the-rest-of-the-phase)). [Section 12](#12-phase-2-file-level-plan) was the plan for Phase 2. Phase 2 is built, reviewed and verified ([section 13](#13-phase-2-as-built)) and is committed on the same branch, one commit per step. [Section 14](#14-phase-3-file-level-plan) was the plan for Phase 3. Phase 3 is built, reviewed and verified ([section 15](#15-phase-3-as-built)) and is committed on the same branch, one commit per step. [Section 16](#16-phase-4-file-level-plan) is the plan for Phase 4. No phase is pushed yet: this computer has no GitHub login for the repository. Sections 2 to 9 describe the baseline unless a line says otherwise. |
+| Since the baseline | Phase 1 is implemented, has been reviewed and verified (sections 10.5 and 11.6), and is committed on the branch `arvind-tatpudi-global-career-agent`, one commit per step. It consists of PR 1, candidate facts and resume import trust ([section 10](#10-phase-1-pr-1-candidate-facts-and-resume-import-trust)), and the rest of the phase ([section 11](#11-phase-1-the-rest-of-the-phase)). [Section 12](#12-phase-2-file-level-plan) was the plan for Phase 2. Phase 2 is built, reviewed and verified ([section 13](#13-phase-2-as-built)) and is committed on the same branch, one commit per step. [Section 14](#14-phase-3-file-level-plan) was the plan for Phase 3. Phase 3 is built, reviewed and verified ([section 15](#15-phase-3-as-built)) and is committed on the same branch, one commit per step. [Section 16](#16-phase-4-file-level-plan) was the plan for Phase 4. Phase 4 is built, reviewed and verified ([section 17](#17-phase-4-as-built)) and is committed on the same branch, as two commits. [Section 18](#18-phase-5-file-level-plan) is the plan for Phase 5. No phase is pushed yet: this computer has no GitHub login for the repository. Sections 2 to 9 describe the baseline unless a line says otherwise. |
 
 **Reading the references.** Code paths are relative to `src/ArvindJobHunter.<Project>/`, so `Application/Features/JobService.cs` means `src/ArvindJobHunter.Application/Features/JobService.cs`. Tests are written `Suite · Class.Method`, where the suite is a project under `tests/` (`Api.Tests` is `tests/ArvindJobHunter.Api.Tests`). Line numbers (`L92`) refer to the baseline commit.
 
@@ -25,7 +25,7 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 3. **The trust gap named in the plan is real, and wider than one line.** CV import marks extracted facts verified, overwrites the profile, deletes earlier CV facts, and turns keywords found in the CV into verified preferences. A nine-line sample CV produced ten verified facts, two of them certifications the CV does not contain (section 6). **Closed by Phase 1, PR 1 (section 10).**
 4. **Generated resume text is not required to carry evidence.** On a fresh install with no verified facts, "Prepare application" proposed a resume change with an empty evidence list and the invented phrase "verified experience in modern .NET technologies", and requested approval for it (R3). **Closed by Phase 1 (section 11.1).**
 5. **Job discovery and browser apply exist.** The README and roadmap said they did not. Discovery is hard-wired for a sponsorship-required search: sponsorship is always required, the 60% skill threshold is a constant, and the default Jobs list hides every job that does not mention sponsorship, including jobs the user adds by hand (R5). The sponsorship check itself can read a refusal as an offer (R6). **Closed by Phase 2 (section 13).**
-6. **Missing entirely:** LinkedIn profile audit, GitHub and portfolio review, ATS keyword estimate, per-edit accept/reject, Kanban board, offer tracker, funnel analytics. **The LinkedIn and GitHub reviews are built in Phase 3 (section 15); a portfolio website is not read. The ATS estimate and per-edit accept/reject are planned for Phase 4 (section 16).**
+6. **Missing entirely:** LinkedIn profile audit, GitHub and portfolio review, ATS keyword estimate, per-edit accept/reject, Kanban board, offer tracker, funnel analytics. **The LinkedIn and GitHub reviews are built in Phase 3 (section 15); a portfolio website is not read. The keyword estimate and per-edit accept/reject are built in Phase 4 (section 17). The board, the offer notes and the rest of the pipeline are planned for Phase 5 (section 18).**
 7. **First-run seeding of the author's profile is already gone** and has a regression test. Some author-specific strings remain (R21). **Removed in Phase 1 (section 11.3).**
 8. **Security has improved since the October review.** Secrets are in a protected store and password reset needs the current password. Still open: host filtering is off (R4), account setup is not rate limited and authentication changes are not audited (R12). **All three closed by Phase 1 (section 11.4).**
 9. **There was no CI.** Phase 0 adds a workflow and a pull-request template (section 7).
@@ -192,16 +192,16 @@ At the baseline both were **Missing**. Phase 3 builds the LinkedIn review (**Imp
 | Capability | Status | Evidence | Gap |
 |---|---|---|---|
 | Master resume is read-only; tailored output is a copy | Implemented | `ResumeAutomation/Word/OpenXmlResumeDocumentService.cs`, `ExecuteApprovedActionCommand.ApplyResumeAsync`. `IntegrationTests · OpenXmlResumeDocumentServiceTests`, `Application.Tests · ExecuteApprovedActionCommandTests.Live_WithAnExistingMaster_WritesTheTailoredCopy` | |
-| Proposed edits linked to evidence | Implemented (Phase 1; was **Risky**) | `Agents/Tools/Tools.cs` `CustomizeResumeTool`: a change is kept only when it quotes a paragraph of the resume and its evidence names a verified fact; `Agents/AgentOrchestrator.cs`: no resume version and no approval without a surviving change; `Application/Features/ResumeEvidenceCheck.cs`: the evidence is checked again when approval is requested, when the user approves and when the change is applied, so a change whose fact was withdrawn since cannot go ahead. `Agents.Tests · EvidenceGuardTests`, `Application.Tests · ResumeEvidenceCheckTests`, `ExecuteApprovedActionCommandTests.ApprovedResumeChanges_AreNotApplied_OnceTheFactTheyNameAsEvidenceIsNoLongerVerified`, `Api.Tests · GeneratedContentEvidenceApiTests` (section 11.1) | The evidence names a fact; the new text is not checked against it claim by claim (Phase 4). |
-| Accept or reject each edit | Missing | The approval covers the whole version. | |
-| Before and after preview | Partial | Per-change before and after on the job page; text preview of the tailored copy with a template check (`ResumeService.PreviewAsync`). `IntegrationTests · OpenXmlTemplateFidelityCheckerTests` | No side-by-side document comparison. |
-| Cover letter from verified facts | Partial | `Tools.cs` `GenerateCoverLetterTool` lists the type and name of up to 40 verified facts. Phase 1: without a verified fact no letter and no recruiter email is written (`Agents.Tests · EvidenceGuardTests.ALetterOrAnEmail_IsNotWritten_AndNoModelIsAsked_WhenNoFactIsVerified`). | The output is not checked against the facts. |
+| Proposed edits linked to evidence | Implemented (Phase 1; was **Risky**; claim by claim since Phase 4) | `Agents/Tools/Tools.cs` `CustomizeResumeTool`: a change is kept only when it quotes a paragraph of the resume, its evidence names a verified fact, and its new text states nothing that those facts or the text it replaces do not state (`Application/Features/ClaimEvidence.cs`); `Agents/AgentOrchestrator.cs`: no resume version without a surviving change; `Application/Features/ResumeEvidenceCheck.cs`: evidence and claims are checked again when a change is accepted, when approval is requested, when the user approves and when the change is applied. `Agents.Tests · EvidenceGuardTests`, `Application.Tests · ResumeEvidenceCheckTests`, `ClaimEvidenceTests`, `ExecuteApprovedActionCommandTests`, `Api.Tests · GeneratedContentEvidenceApiTests` (sections 11.1, 17) | The check reads words, not meaning (section 17.12). |
+| Accept or reject each edit | Implemented (Phase 4) | `Domain/Entities/ResumeVersion.cs` (`WithDecision`, `AcceptedChanges`, `PayloadForApproval`), `ResumeService.DecideAsync`, `POST /api/resumes/{id}/changes/{changeId}/decision`, the job page. `Domain.Tests · ResumeChangeDecisionTests`, `Api.Tests · GeneratedContentEvidenceApiTests`, `Application.Tests · ExecuteApprovedActionCommandTests.Live_WritesOnlyTheChangesTheUserAccepted` | |
+| Before and after preview | Implemented (Phase 4) | `Application/Features/ResumeReviewService.cs`, `TailoredText.cs`, `GET /api/resumes/{id}/review`: master and copy side by side with the estimate before and after; `ResumeService.PreviewAsync` as before. `Api.Tests · GeneratedContentEvidenceApiTests.TheReview_*`, `Application.Tests · TailoredTextTests`, Vitest `resume-review.component.spec.ts` | |
+| Cover letter from verified facts | Implemented (Phase 4; was **Partial**) | `Tools.cs` `GenerateCoverLetterTool` with `Application/Features/LetterEvidence.cs`: a sentence that no verified fact supports is left out and named. `Agents.Tests · EvidenceGuardTests`, `Application.Tests · LetterEvidenceTests` | |
 | Cover letter as a document, approval-gated | Implemented | `GENERATE_COVER_LETTER` in `ExecuteApprovedActionCommand`. `IntegrationTests · CoverLetterWriterTests` | |
-| ATS keyword estimate | Missing | | |
-| Country conventions | Partial | `Domain/Entities/CountryProfile.cs` (11 countries), `CountryResumeAdvisor.cs`. `Domain.Tests · CountryProfileTests`, `CountryResumeAdvisorTests` | Built in, not configurable, and prescriptive about photo, date of birth and nationality. |
+| ATS keyword estimate | Implemented (Phase 4) | `Application/Features/AtsKeywordMap.cs`, `AtsEstimator.cs`, `AtsService.cs`, `ResumeAutomation/Word/OpenXmlResumeLayoutInspector.cs`, `GET /api/jobs/{id}/ats-estimate`. `Application.Tests · AtsEstimatorTests`, `IntegrationTests · OpenXmlResumeLayoutInspectorTests` | An estimate by fixed rules, labelled so (section 17.4). |
+| Country conventions | Implemented (Phase 4; was **Partial**) | `Domain/Entities/CountryProfile.cs` (11 countries, neutral notes, optional personal details), `CountryResumeAdvisor.cs`, `Application/Features/CountryGuidance.cs` (configuration `CountryGuidance:Countries`), the user's choice in the job search preferences. `Domain.Tests · CountryProfileTests`, `CountryResumeAdvisorTests`, `Application.Tests · CountryGuidanceTests` | |
 | Choice of resume file for a job | Implemented | `Application/Features/ResumeSelector.cs`. `Application.Tests · CoverLetterSelectionTests` | `RoleResumePaths` cannot be set from the app. |
 | PDF export | Implemented | `ResumeAutomation/Word/OfficeDocumentExporter.cs` (needs Word or LibreOffice). `IntegrationTests · OfficeDocumentExporterTests` | |
-| Golden-file tests | Partial | Formatting tests build their fixtures in code. | No stored golden documents. |
+| Golden-file tests | Implemented (Phase 4) | `tests/ArvindJobHunter.IntegrationTests/Golden/`: a stored master and the expected document of six cases. `IntegrationTests · GoldenDocumentTests` | |
 
 ### 4.7 Applications, outreach and interviews (plan 4.7)
 
@@ -1272,6 +1272,8 @@ Built as the four steps of section 14.2, each with its tests and documentation b
 | `c5d480b` | The fixes of the review and the browser run, with the user documentation they change |
 | `d9143a6` | This record (section 15), the plan for Phase 4 (section 16), README and roadmap |
 
+Each commit was then checked out on its own into an empty folder, restored, built and tested there (30 November 2026). Every one builds, and on every one all .NET tests, all Vitest tests and the Angular build pass: from 2,705 .NET and 223 Vitest tests at `5d9cb9e` to 2,784 and 232 at `c5d480b`. `2058ffb`, `d9143a6` and the commit after them, `f087abb`, change only documentation.
+
 The acceptance rule of the phase holds as follows. A suggestion of the LinkedIn review is a statement only when verified facts support it, and otherwise a question; a skill of the GitHub review rests on a file or a language count that GitHub reports, and is a proposal until the user adds it, unverified. Nothing in the phase verifies a fact, and nothing in it signs in to LinkedIn or GitHub or changes anything there.
 
 ### 15.1 What each step does
@@ -1413,11 +1415,11 @@ No test was removed or renamed, and no assertion was weakened. Phase 3 adds 117 
 | The LinkedIn export | Its format is not documented by LinkedIn. The reader finds a file's header within its first five rows and names what it could not find, but a changed format can leave sections empty, for the user to paste instead. |
 | Skills from file names | A Dockerfile shows that a repository has one, not that the user wrote it; the review says so, and every proposal stays a proposal until the user adds and verifies it. |
 | Wording of the AI drafts | The evidence check reads words, not meaning (section 15.2). A claim made only of ordinary words ("led the team") passes when it cites a fact, so the facts it cites are shown beside it and the user decides. The check is strict the other way: a draft that names a word the app takes for a name, such as a capitalised word it does not know, becomes a question even when it is harmless. |
-| Markers in the prompts of Phase 1 | The job posting (`Agents/Tools/Tools.cs`, `Data`) and the resume text of an import (`ResumeAnalysisService`) are put between markers that a line break other than a plain one (a lone carriage return, U+2028) or a marker inside a line can still write. The LinkedIn review no longer has this weakness (section 15.7). The same fix belongs to Phase 4, which changes those prompts (section 16). |
+| Markers in the prompts of Phase 1 | The job posting (`Agents/Tools/Tools.cs`, `Data`) and the resume text of an import (`ResumeAnalysisService`) are put between markers that a line break other than a plain one (a lone carriage return, U+2028) or a marker inside a line can still write. The LinkedIn review no longer has this weakness (section 15.7). The same fix belongs to Phase 4, which changes those prompts (section 16). **Corrected in Phase 4 (section 17.11):** only the import was open to it. `Tools.Data` already turned every run of three or more `#` into one, inside a line too, so no marker could be written there; the import now uses the rule of the LinkedIn review (`PromptText`). |
 
 ## 16. Phase 4: file-level plan
 
-**Not started.** The proposal to review before any of it is written. Phase 4 is the plan's "resume studio and ATS estimate" (plan sections 4.6 and 6). Its acceptance rule: the master resume is never changed, every generated claim maps to verified evidence, and the user can accept or reject edits one by one. It builds on the approval kernel (an approval is bound to the hash of its payload, its action, its mode and an expiry, is used once, and every execution goes through `ExecuteApprovedActionCommand` and `ExternalActionGuard`), on the evidence rule of Phase 1 (`ResumeEvidenceCheck`) and on the claim check of Phase 3 (`ClaimEvidence`).
+**Built (section 17).** The proposal as it was reviewed before any of it was written. Phase 4 is the plan's "resume studio and ATS estimate" (plan sections 4.6 and 6). Its acceptance rule: the master resume is never changed, every generated claim maps to verified evidence, and the user can accept or reject edits one by one. It builds on the approval kernel (an approval is bound to the hash of its payload, its action, its mode and an expiry, is used once, and every execution goes through `ExecuteApprovedActionCommand` and `ExternalActionGuard`), on the evidence rule of Phase 1 (`ResumeEvidenceCheck`) and on the claim check of Phase 3 (`ClaimEvidence`).
 
 ### 16.1 What exists, and what is missing
 
@@ -1497,3 +1499,303 @@ Six steps, each with its tests and documentation, in this order.
 | Q4 | Country guidance in configuration, in the user's settings, or both? | The customs in configuration, as starting values; the user's choice of optional fields in the settings. |
 | Q5 | PDF where no office suite is installed? | No new library: DOCX first, PDF where Word or LibreOffice exists, as today. |
 | Q6 | D2, the branch `Arvind/external-templates` | Decide before Phase 4: it changes the resume template pages that Phase 4 changes too. |
+
+## 17. Phase 4: as built
+
+Built as the six steps of section 16.2, each with its tests. An independent code review read the whole phase, the app ran in a browser, and a list of deliberate defects was run (section 17.9). **Committed** on 30 November 2026 on the branch `arvind-tatpudi-global-career-agent`, on top of the Phase 3 commits, as two commits: the code with its tests and the user documentation, then this record. Unlike the earlier phases it is not one commit per step: the steps share files (`ResumeService`, `ClaimEvidence`, the job page), and the working tree was not kept as it stood at the end of each step, so a commit for a step would be a state that was never tested. Not pushed: the computer's credential helper gives no GitHub login. The decisions of section 16.3 were not answered before the build; it follows the recommendation of each, and section 17.11 says where.
+
+The acceptance rule of the phase holds as follows. The master resume is only read: the writer makes a copy, the estimate and the side-by-side view apply the accepted changes in memory, the layout of a Word file is read with the file opened read-only, and the golden tests compare the master's SHA-256 before and after every output. Every claim in the new text of a resume change must stand in the verified facts it cites or in the text it replaces; that is checked when the model proposes the change, when the user accepts it, when approval is asked for, when the user approves and when the copy is written. A sentence of a cover letter or a recruiter e-mail that its facts do not support is left out and named. The user accepts or rejects each change on its own, and only accepted changes are approved and written.
+
+### 17.1 What each step does
+
+| Step | What it does | Main files |
+|---|---|---|
+| 4.1 Keyword map and estimate | The terms of a posting are the skills its analysis read, each with the other ways it is written. The estimate counts the terms a resume has, each once however often it stands, and checks the resume's structure; each check says what it reads. It is labelled as an estimate wherever it is shown. Section 17.4 has the rules. The job page shows the estimate of the master on the analysis tab. | `Domain/Entities/AtsEstimate.cs`, `Application/Features/AtsKeywordMap.cs`, `AtsEstimator.cs`, `AtsService.cs`, `Application/Abstractions/IResumeLayoutInspector.cs`, `ResumeAutomation/Word/OpenXmlResumeLayoutInspector.cs`, `Api/Endpoints/JobEndpoints.cs`, `Web/src/app/features/jobs/ats-estimate.component.ts` |
+| 4.2 Claim check of generated text | The new text of a resume change may state only what the facts it cites and the text it replaces state. A cover letter or a recruiter e-mail may state only what the facts sent to the model, the candidate's name and the profile's current role state; the employer may be named beside the role applied for or as the one to join. A change that states more is not proposed, and the run's note names what it stated; a sentence of a letter that states more is left out and named. Section 17.3 has the rules. The resume text of an import is put between markers that it cannot write (`PromptText`). | `Application/Features/ClaimEvidence.cs`, `LetterEvidence.cs`, `ResumeEvidenceCheck.cs`, `PromptText.cs`, `ResumeAnalysisService.cs`, `Agents/Tools/Tools.cs`, `Agents/AgentOrchestrator.cs` |
+| 4.3 Accept or reject each change | Each change has an id (`c1`, `c2`…) and the user's decision. Only accepted changes are put up for approval, are in the hash of the approval, and are written. "Prepare application" no longer asks for approval: the user decides on each change first, then asks for approval of the accepted ones. Section 17.2 has the rules. | `Domain/Entities/ResumeVersion.cs`, `Application/Features/ResumeService.cs` (`DecideAsync`, `RequestApprovalAsync`), `ExecuteApprovedActionCommand.cs`, `Api/Endpoints/ResumeAndEmailEndpoints.cs`, `Web/src/app/features/jobs/job-detail.component.ts`, `resume-decisions.ts`, `prepared-result.ts` |
+| 4.4 Side by side | **Compare with master** shows each paragraph of the master beside the same paragraph of the copy, marks the changed ones, says what became of each change (in the copy; accepted, but its original text not found; not accepted), and shows the estimate before and after. It is worked out in memory, as the writer would apply the accepted changes: each replaces the first place its original text stands (`TailoredText`). No copy is written. | `Application/Features/TailoredText.cs`, `ResumeReviewService.cs`, `Api/Endpoints/ResumeAndEmailEndpoints.cs`, `Web/src/app/features/jobs/resume-review.component.ts` |
+| 4.5 Country guidance | The conventions of the 11 countries describe what is usual and prescribe nothing. A photo, a date of birth, nationality and marital status are optional details, each with a neutral note of the custom. The app never adds one; the user chooses in Settings which ones their resume carries. Configuration can change each country's conventions. Section 17.5 has the rules. | `Domain/Entities/CountryProfile.cs`, `CountryResumeAdvisor.cs`, `Application/Features/CountryGuidance.cs`, `JobSearchPreferencesService.cs`, `Api/CountryGuidanceConfiguration.cs`, `Web/src/app/features/settings/job-search-preferences.component.ts` |
+| 4.6 Documents | Golden documents: a stored master and the expected main part of six cases, each compared part by part with what the writer makes, the master's SHA-256 compared before and after. PDF as before (Q5). | `tests/ArvindJobHunter.IntegrationTests/Golden/`, `GoldenDocumentTests.cs` |
+
+### 17.2 Accepting and rejecting changes
+
+**The rule.** A change that "Prepare application" proposes is `PROPOSED` until the user decides: `ACCEPTED`, `REJECTED`, or `PROPOSED` again (**Undo**). Only accepted changes are in the payload of the approval (`ResumeVersion.PayloadForApproval`), and so in its hash, and only they are written (`ExecuteApprovedActionCommand.ApplyResumeAsync`). Approval is refused while no change is accepted. One approval covers the accepted set (Q3). Its summary, which the Approvals page shows, lists each accepted change with its id, its section and its old and new text (each shortened to 120 characters), and says how many were rejected or left undecided.
+
+**Accepting checks the evidence again.** A change is accepted only while every fact it names is verified and it states nothing that those facts or the text it replaces do not (`ResumeEvidenceCheck`); otherwise the decision is refused with the reason. Rejecting and undoing are never refused. Repeating the decision a change already has changes nothing.
+
+**A decision after approval was asked for.** When a decision changes which changes are accepted, the payload is no longer the one approval was asked for: the pending approval is withdrawn (`ApprovalService.InvalidateForTargetAsync`, as when the template changes), the version goes back to `PROPOSED`, an application awaiting approval goes back to `RESUME_PREPARED`, and the page says that approval must be asked for again. An approval already given is refused at execution for the same reason: its hash no longer matches. A decision that leaves the accepted set as it was, such as undoing a rejection, withdraws nothing. Once the tailored resume is written (`GENERATED`) decisions are refused. Each decision is audited: `RESUME_CHANGE_ACCEPTED`, `RESUME_CHANGE_REJECTED` or `RESUME_CHANGE_REOPENED`, with the change's id and section.
+
+**A version stored by an earlier build** has no ids and no decisions. Its changes get ids when it is read, worked out the same way each time, and a change without a decision counts as accepted, since the approval of its time covered every change. Its payload is what it was, so an approval it holds keeps its hash.
+
+### 17.3 The claim check
+
+**Resume changes.** The check of Phase 3 (`ClaimEvidence`, section 15.2) compares the new text of each change with the name and value of each fact it cites and with the text it replaces. A change may keep what the replaced text says, but adds nothing (Q2). A claim is a number, in digits or in words; a capitalised name that is not an ordinary word; a word shaped like a technology; a term of the technology vocabulary (the app's own, the verified skills and the skills of the posting); and a word of a job title, a seniority, a qualification, an award, a vague quantity or, new in Phase 4, the right to work ("visa", "sponsorship", "citizen", "permit", "clearance"). `CustomizeResumeTool` leaves out a change that states more, and the run's note names what it stated; `ResumeEvidenceCheck` applies the same check when a change is accepted, when approval is asked for, when the user approves and when the copy is written.
+
+**Naming the job.** The job a text is written for may be named as that job, never as one the user held. Its title is set aside after words of looking or applying ("targeting", "applying for", "open to"), as the employer's posting ("your Backend Engineer opening", "this … role"), or after words about the job ("excited about", "regarding", "noticed", "a strong fit for", "bring C# to the … role"), each with "at" and the employer after it. After any other word, among them the words of holding a job ("held the … position", "worked in a … role", "promoted to the … role"), it is a claim. The employer is set aside only there and after "join", "applying to" or "interview with" ("join Contoso"); "I joined Contoso" and "I worked at Contoso" are claims.
+
+**Where a change stands.** A capitalised word at the start of a sentence, a line or a bullet is not a claim by that alone. The new text of a change stands where the text it replaces stands, so its first word starts a sentence only when the replaced text does: `CustomizeResumeTool` records this from the resume's paragraph (`ResumeChange.StartsSentence`), and a change stored without it is read as standing inside a sentence. A change of "Fabrikam" to "Microsoft" in the middle of a line names an employer.
+
+**Cover letters and recruiter e-mails** (`LetterEvidence`). Sentence by sentence, against the facts sent to the model (at most as many as the prompt holds), the candidate's name and the profile's current role, with the job and its employer named as above. A sentence that states more is left out, and a note names it, with the advice to add and verify the fact and draft again. The greeting and the line of the sign-off ("Kind regards,") are not checked; a greeting is the greeting word with at most a title and five words without a digit after it ("Dear Ms. Smith,", "Dear Hiring Manager at Contoso,"), so "Hi Jane, senior engineer here with 12 years at Google!" is checked like any other line. The lines under the sign-off are checked, each as a whole, as a title there would be a claim. A subject may name the job and its employer; one that states more is replaced by a plain one ("Application: Backend Engineer"). When no sentence is left, there is no letter, and the reason quotes the draft.
+
+**Markers.** The resume text of an import is put between its markers with the rule of the LinkedIn review: every line break becomes a plain one, and three or more `#` anywhere become two (`PromptText`).
+
+### 17.4 The estimate
+
+**Terms** (`AtsKeywordMap`). The required skills that the job's analysis read in the posting, then the nice-to-have ones that are not also required. A term's variants follow fixed rules: any case and a plural "s" (`RoleMatcher`); its inner punctuation as a space or left out ("CI/CD": "CI CD", "CICD"; a leading mark stays, so ".NET" is not "NET"); and a table of 26 groups of names that mean the same ("JS" and "JavaScript", "K8s" and "Kubernetes"). A posting that writes two names of one group has one term. A related technology is never a variant: "ASP.NET" does not stand for "ASP.NET Core". Names that are also words of the language ("REST", "Go", "Spark", "Swift", "Rust", "ML" and 12 more) count only as written, so "the rest of the team" is not "REST". The longest form is looked for first and what it covers is set aside, so "REST" inside "REST API" is not counted twice.
+
+**Coverage and the estimate** (`AtsEstimator`, rules version `ats-estimate-1`). The coverage of required and of preferred terms is shown apart, with one estimate of 75% required and 25% preferred (Q1): the one share alone when the posting names one kind, and none when it names neither. A term counts once however often it stands; one that stands six times or more is flagged, with the note that repeating a term raises nothing. Each term shows the forms the resume writes it in, the headings it stands under and the verified facts that state it. A missing term that no verified fact states is marked **Do not add unless true**; a missing term that a verified fact states says so, and that the user may say it in their own words.
+
+**Structure checks.** Each says what it reads, and none claims to know how an employer's system works.
+
+| Check | Reads | Outcome |
+|---|---|---|
+| Section headings | The sections a resume usually has in the job's country | Warning naming the sections without a heading |
+| Dates | Dates of a month and a year: "March 2021", "03/2021", "03.2021", "2021-03" | Warning when they are written more than one way; the country's usual way is mentioned, not required |
+| E-mail address, telephone number | The text, and the page headers and footers; a number has 9 to 15 digits, so "2019 - 2021" is not one | Warning when missing, or only in a header or footer |
+| Tables, text boxes, columns | The structure of a Word document, read with the file opened read-only; a text box Word stores twice (a drawing and its fallback) counts once | Warning for each; for a PDF a single note that the layout was not checked |
+| File type | The extension | Word: fine; PDF: a note that it should have selectable text; anything else: a warning |
+| Repeated terms | How often each term stands | A note from six times |
+
+**What it reads and writes.** It reads the master on this computer, or the master with a version's accepted changes applied in memory; a tailored copy is always a Word document, so its file type is checked as one. Nothing is written and nothing is sent anywhere. It needs an analyzed job and a readable master; otherwise it says which is missing.
+
+### 17.5 Country guidance
+
+**The table** (`CountryProfiles`). The notes describe and do not prescribe. Germany: "A photo, date of birth and nationality are common on a German CV; each is your choice." India no longer expects a "Personal Details" section. Where employers often ask about the right to work (Canada, the United Kingdom, Ireland, the Netherlands, Australia, New Zealand, the United Arab Emirates, Singapore): "Nothing about it is added to your resume; say it in your own words if you choose to." The four optional details each say whether they are usual in the country: "Common in Germany, and still your choice", or "Usually left out in the United States".
+
+**The user's choice.** Settings, under the job search preferences, has a box for each detail; none is chosen until the user chooses (`resumePersonalDetails`). The country check of a resume (`CountryResumeAdvisor`) reports a date of birth, a nationality or citizenship, or a marital status that the resume states, only when the user has not chosen that detail, and it adds nothing. Wording about the right to work comes only from the user's verified facts: the claim check treats it as a claim (section 17.3).
+
+**Configuration** (`CountryGuidance:Countries:{country}`, Q4). A country is named by its code or its name, as elsewhere in the app ("UK" is the United Kingdom). For each: the document's name, the most pages (1 to 10), the spelling (US or UK), the date format (`MM/yyyy` or `MMM yyyy`), the sections, the notes, and whether each optional detail is common. A value left out or not valid keeps the built-in one. The start-up log names the countries changed, and warns about a name that is not a country with conventions here, which changes nothing. The country card of the job page, the estimate, the country check, the spelling of proposed changes and the conventions a letter is drafted in all read the configured conventions.
+
+### 17.6 API
+
+| Endpoint | Change |
+|---|---|
+| `POST /api/resumes/{id}/changes/{changeId}/decision` | New. `status` is `ACCEPTED`, `REJECTED` or `PROPOSED`; 200 with the version. 404 for no such version or change; 400 for another status; 409 "Change not accepted" when its evidence is not verified now or it states more; 409 once the resume is written. |
+| `GET /api/resumes/{id}/review` | New. The paragraphs of the master and of the copy, the outcome of each change, the estimate before and after, or why there is none. 404; 409 "No review" when the master cannot be read. |
+| `GET /api/jobs/{id}/ats-estimate?resumeVersionId=` | New. The estimate of the master, or of a version of this job. 404 for no such job, or a version of another job; 409 "No estimate" when the job is not analyzed or the master cannot be read. |
+| `POST /api/resumes/{id}/request-approval` | 409 "Approval not requested" while no change is accepted, when an accepted change states more than its facts, or when a decision changed the accepted changes while approval was being asked for (the approval just made is withdrawn). The approval covers the accepted changes only. |
+| `GET /api/resumes`, `GET /api/resumes/{id}` | Each change adds `id`, `decision`, `decidedAt` and `startsSentence`. |
+| `POST /api/jobs/{id}/prepare` | No longer asks for approval: `resumeApproval` is null, and the changes are `PROPOSED`. A client that read the approval from here finds it on the version once the user asks for it. |
+| `POST /api/jobs/{id}/recruiter-email` | The response adds `notes`: what was left out of the draft, and why. |
+| `GET /api/jobs/{id}/country-profile` | Reads the configured conventions, and adds `optionalDetails`. |
+| `GET` and `PUT /api/settings/job-search-preferences` | `resumePersonalDetails`. Left out of a `PUT`, the saved choice stays; an unknown detail is a validation problem. |
+
+The API has 116 endpoints (113 before).
+
+### 17.7 Stored data and compatibility
+
+| File | This version reading an earlier file | An earlier build reading this version's file |
+|---|---|---|
+| `resumes.json` | Loads unchanged: ids are worked out when it is read and changes without a decision count as accepted, so payloads and the hashes of approvals are unchanged (`Domain.Tests · ResumeChangeDecisionTests`). A change without `startsSentence` is checked as text inside a sentence. | Passes over `id`, `decision`, `decidedAt` and `startsSentence`, and so counts a rejected or undecided change as part of the version: an approval it asks for would cover it, and the copy would have it. An approval this version asked for while a change was not accepted does not match there and is refused. `docs/json-storage.md` warns before going back. |
+| `job-search-preferences.json` | Without `resumePersonalDetails`, no detail is chosen. | Passes over it; if it saves the preferences, it drops it. |
+| `approvals.json` | No change of format. | — |
+| `audit.json` | New event names: `RESUME_CHANGE_ACCEPTED`, `RESUME_CHANGE_REJECTED`, `RESUME_CHANGE_REOPENED`. | Events are text; an earlier build lists them. |
+| `appsettings.json` | `CountryGuidance:Countries` is new and optional. | Not read. |
+
+No new data file: the estimate and the side-by-side view are worked out each time they are asked for.
+
+### 17.8 Behaviour a user will notice
+
+- "Prepare application" proposes resume changes and stops there. On the job page, under **Resume & emails**, each change is accepted or rejected (**Accept**, **Reject**, **Undo**, and **Accept the N undecided** for the rest), and **Ask for approval** asks for the accepted ones. Before, it asked for approval of every change at once. A change stored before decisions existed says that it counts as accepted.
+- A change whose fact is no longer verified, or that states more than its facts, cannot be accepted; the page says why.
+- Changing a decision after asking for approval withdraws that approval, and the page says so.
+- The Approvals page lists the changes an approval covers.
+- **Compare with master** shows the master and the copy side by side, with the estimate before and after.
+- The analysis tab of a job shows the keyword estimate of the master, labelled as an estimate, with **Do not add unless true** beside the missing terms that no verified fact states.
+- Fewer resume changes may be proposed: one that states what its facts do not is left out, and the note says what it stated.
+- A cover letter or recruiter e-mail may be shorter than the model wrote it, with a note naming the sentences left out.
+- The country card lists the optional personal details and what is usual; Settings has a box for each. No advice to add a photo, a date of birth or nationality remains.
+
+### 17.9 Verification
+
+An independent code review read the whole phase, the smoke test and a browser run used the built app, and a list of deliberate defects was run before and after the review. Verified on 30 November 2026.
+
+**The review.** The reviewer read every change and ran the claim checks against the built assemblies. It found no way around the approval: the payload, the preview, the template check and the country check all use the accepted changes, execution works the hash out again, and a version stored before decisions keeps its payload, so its approvals stay valid. It reported four findings. Each was fixed with tests.
+
+| # | Severity | Finding | Fix | Tests |
+|---|---|---|---|---|
+| R1 | High | The rule that sets aside a mention of the job applied for ("the … role at …") matched anywhere, so a text that said the user held that job passed. "Held the Backend Engineer position at Contoso, building payment services in C#", citing only C#, could be accepted, approved and written; a letter kept "I have worked in a Backend Engineer role at Fabrikam…". Letters also counted the employer as evidence everywhere ("I previously worked at Contoso GmbH…" was kept). In the LinkedIn review, which uses the same check, "I currently work in a Solutions Architect role" became a statement again. | The job is set aside only after words of looking or applying, as the employer's posting, or after words about the job; never after other words, among them the words of holding a job. The employer is no longer evidence for a letter: it may be named beside the role or as the one to join (section 17.3). | `Application.Tests · ClaimEvidenceTests.TheJobAText_IsWrittenFor_IsAClaim_WhereTheTextSaysTheUserHeldIt` (3 cases), `TheEmployerOfTheJob_IsAClaim_WhereTheTextSaysTheUserWorkedThere` (3), `ARoleTheUserLooksFor_IsAClaim_WhereTheDraftSaysTheyHoldIt`, five new cases of `TheJobAText_IsWrittenFor_MayBeNamedAsThatJob_WithItsEmployer`, `LetterEvidenceTests.TheEmployer_MayBeNamedAsTheOneToJoin_NotAsOneTheCandidateWorkedFor`, `ResumeEvidenceCheckTests.AChange_ThatSaysTheUserHeldTheJob_IsRefused_HoweverItNamesIt`, `Agents.Tests · EvidenceGuardTests.ALetter_NamesTheEmployerAsTheOneToJoin_NotAsOneTheCandidateWorkedFor` |
+| R2 | Medium | The first word of a change's new text counted as the start of a sentence, so a name there was never a claim: "Fabrikam" changed to "Microsoft" in the middle of a line, citing only C#, passed every check. | The tool records whether the replaced text begins a sentence (`ResumeChange.StartsSentence`), the later checks read it, and a change stored without it is read as standing inside a sentence. | `ResumeEvidenceCheckTests.ACapitalAtTheStartOfAChange_SaysNothingByItself_OnlyWhereTheTextItReplacesBeginsASentence`, `EvidenceGuardTests.ANameAtTheStartOfAChange_IsAClaim_UnlessTheTextItReplacesBeginsASentence` |
+| R3 | Medium | The greeting took the whole first line, up to 80 characters without a full stop, so "Hi Jane, Senior Backend Engineer here with 12 years at Google!" was kept without a check. | A greeting is the greeting word, at most a title and five words without a digit, and its closing mark. | `LetterEvidenceTests.AFirstLineThatGreetsAndGoesOn_IsCheckedLikeAnyOther_WithOrWithoutAFullStop` (3), `AGreeting_IsKeptAsWritten` (5) |
+| R4 | Low | Asking for approval read the version, did slow work and saved what it had read. A decision made meanwhile in another window was undone, so an approval could cover a change the user had just rejected; two decisions at once could also undo each other. | Both save onto the version as it is stored now (`IRepository.UpdateAsync`). When the accepted changes changed while approval was being asked for, the new approval is withdrawn and the request answers 409. | `Application.Tests · ResumeServiceTests` (4) |
+
+**Found while writing this record.**
+
+| # | Finding | Fix |
+|---|---|---|
+| W1 | The cover letter tool read the built-in country table, not the configured one, so a configured spelling did not reach letters. | It reads the configured conventions (`EvidenceGuardTests.ALetter_FollowsTheCountryConventionsInUse_WithWhatConfigurationChanges`). |
+| W2 | Configuration named a country by its exact code only: `UK` or `Germany` changed nothing, without a word. The start-up log that the code was written for was never written. | A country is named as anywhere else in the app ("UK" is the United Kingdom), and the start-up log names the countries changed and warns about a name that is none of them (`CountryGuidanceTests.ACountry_IsNamedAsAnywhereElseInTheApp_AndWhatIsNoCountryWithConventionsChangesNothing`). |
+
+**Found in the smoke test and the browser run.**
+
+| # | Finding | Fix |
+|---|---|---|
+| B1 | After the fix of R1 the offline provider's letter lost its greeting, "Dear Hiring Team at Demo Software GmbH,": with the employer no longer evidence, a greeting of six words was checked as a sentence. | In a greeting the job and its employer count as one word each (`AGreeting_IsKeptAsWritten`). |
+| B2 | At 390 pixels the job page was wider than the screen, so the side-by-side view and the estimate were cut at the right. The row of tabs, 486 pixels of labels, set the width of the page's one column, which predates Phase 4; the new **Compare with master** button made the title of the resume card 463 pixels wide too. | On the job page the column is never wider than the screen (the tabs scroll by themselves), and the title of the resume card wraps. Checked in the browser. |
+
+Seen, and left as they are because they predate the phase: PrimeNG 22 shows an "Invalid PrimeUI License" banner on every page, from a closed shadow root, because no PrimeUI licence key is configured (`providePrimeNG({ license })`, since the PrimeNG migration `1af0f93`); and nothing moves an application to `APPROVED` when its approval is given, which section 18 takes up (Q1).
+
+**Deliberate defects.** A list of changes to the production code, each put into a copy of the code on its own, with the tests that should notice run after it. On the first run the list held 62 changes, and 60 made a test fail. One did not compile and was corrected (S4: an empty statement after an `if` without braces). One was not noticed: `RoleMatcher.Occurrences` without its rule against overlaps (A14), because no case had a phrase that overlaps itself; the case "peer to peer" in "peer to peer to peer" was added. After the review the list held 79 entries: 17 were added for the fixes, and five were rewritten for code that moved. The 59 entries of the changed code were run again. 57 made a test fail at once, and one (T11) did after its replacement was corrected to compile. The one that was not noticed, the early refusal of a decision on a written resume (S5), had become a second line of defence behind the check added for R4; a test now shows that it gives the right reason when the evidence is withdrawn as well, and the entry makes that test fail. The other 20 entries made a test fail on the first run, and their code did not change afterwards.
+
+**Results.** The build, the tests, the smoke test and the design detector ran on the final working tree.
+
+| Command | Result |
+|---|---|
+| `dotnet build ArvindJobHunter.slnx --no-restore --no-incremental` | Passed. 0 errors. The only compiler warnings are the two from the baseline (`CS8604`, `CA1416`). |
+| `dotnet test ArvindJobHunter.slnx --no-build` | **2,900 passed**, 0 failed, 0 skipped (2,784 after Phase 3). Domain 367, Application 2,023, Agents 110, Integration 178, Logging 49, Api 171, Worker 32. |
+| The same with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` | **2,900 passed**. |
+| `npm test -- --watch=false` | **254 passed** in 25 spec files (232 in 22 after Phase 3). |
+| `npm run build` | Passed. Initial bundle 789.86 kB, 182.38 kB transferred (789.86 kB after Phase 3): the new views are in the job page's chunk, which is loaded with the page. |
+| `scripts/smoke-test.ps1` against an empty data directory, `DEMO` mode, offline provider | Passed: it ends with "smoke test passed", which it prints only when every check held. "Prepare application" asks for no approval; asking before a change is accepted is refused (409); after the change is accepted, approval is asked for, given and executed once. |
+| Run in a browser | The app's built-in browser, 818 pixels wide, and a frame of 390 pixels: the country card with the personal details; the estimate, with **Do not add unless true** beside the missing term; accepting a change, asking for approval, and **Undo**, which withdrew the approval; **Compare with master** before and after accepting; the personal details in Settings. After B2 nothing ran over the width of the page. |
+| Design detector (`impeccable`) | No findings in the changed components. |
+
+Not run against a live service: an AI provider proposing changes or drafting letters, Word or LibreOffice converting a tailored copy to PDF, and a resume written in `LIVE` mode. These rest on the automated tests and the golden documents.
+
+### 17.10 Tests changed or removed, with the reason
+
+No test was removed, and no assertion was weakened. One Vitest test was renamed (below). Phase 4 adds 116 .NET tests and 22 Vitest tests.
+
+| Test | Change | Reason |
+|---|---|---|
+| `Agents.Tests · EvidenceGuardTests`, one case | The new text of a change that cites only "Azure" is "C#, Azure (in production)" instead of "C#, Azure (in production since 2019)". | The case checks that a change citing a verified fact is kept. "2019" is a number that the fact does not state, so the claim check now leaves the change out; the case keeps its purpose with a text that states only what its fact states. |
+| `Domain.Tests · ResumeTemplateChoiceTests`, `Application.Tests · ExecuteApprovedActionCommandTests` (the helper `ProposedResumeAsync`) | The version accepts its change (`WithDecision("c1", ACCEPTED)`). | Only accepted changes are in the payload and written (4.3); a proposed change is undecided. |
+| `Application.Tests · ResumeAnalysisServiceTests`, the marker case | Expects "## END_RESUME_TEXT" where it expected "# END_RESUME_TEXT". | The import uses `PromptText`, which turns three or more `#` into two, as the LinkedIn review does (4.2). The marker is still not written. |
+| `Application.Tests · LetterEvidenceTests`, its evidence | The employer's name is no longer among the evidence the cases pass. | It mirrors what the cover letter tool sends, and since the review the employer is not evidence (section 17.9, R1). Every case keeps its assertion. |
+| `Api.Tests · ApprovalFirstWorkflowTests`, `GeneratedContentEvidenceApiTests` (the flows through "Prepare application") | They accept the changes and ask for approval themselves, where they read the approval from the result of "Prepare application". One flow no longer takes the application back from awaiting approval by hand. | "Prepare application" no longer asks for approval (4.3). |
+| Vitest `prepared-result.spec.ts` | "names what was prepared and points to the approval" is renamed "…, as an earlier API asked for one at once"; its assertion is unchanged. | It now describes the answer of an earlier API; a new case covers the answer without an approval. |
+| Vitest `job-search-preferences.component.spec.ts` | The list of fields the form sends adds `resumePersonalDetails`. | The form sends the user's choice of details (4.5). |
+| `scripts/smoke-test.ps1` | Accepts each proposed change, then asks for approval, and expects `AWAITING_APPROVAL`. | As above. |
+
+### 17.11 Decisions, and where the build differs from section 16
+
+| Item | As built |
+|---|---|
+| Q1 The estimate | Both coverages apart, and one estimate of 75% and 25%, labelled as an estimate, as recommended. |
+| Q2 Text of the replaced paragraph | May stay; nothing may be added, as recommended. |
+| Q3 Approval | One for the accepted set; a decision that changes the set withdraws it, as recommended. |
+| Q4 Country guidance | Customs in configuration, the user's choice in the settings, as recommended. |
+| Q5 PDF | No new library, as recommended. Nothing new was built for PDF; the estimate does not check the layout of a PDF and says so. |
+| Q6 / D2 branch | Not decided. `Arvind/external-templates` is not merged. |
+| A change that states more | Section 16.2 proposed to show it as a question, as the LinkedIn review does. A resume change is text to be written into the copy, not a suggestion to copy by hand, so it is left out, and the run's note names what it stated, as for a change without evidence. |
+| Asking for approval | Section 16.2 kept "Prepare application" asking for approval. With a decision on each change, an approval asked for before the user decides would cover changes the user had not seen, so the user asks for it. |
+| Before and after | Section 16.2 proposed to extend `ResumeService.PreviewAsync`. The side-by-side view is a new endpoint that works in memory (`TailoredText`), so it writes no temporary copy; the preview is as it was. |
+| Approvals page | Section 16.2 proposed a list of the changes on the Approvals page. The approval's summary lists them, and the page shows the summary, so the page did not change. |
+| Markers | Section 15.10 named the job posting (`Tools.Data`) as open too. It was not: `Data` already turned every run of three or more `#` into one, inside a line as well. Only the import changed. |
+
+### 17.12 Open risks
+
+| Risk | Detail |
+|---|---|
+| The claim check reads words | It cannot tell what a sentence means. A claim made of ordinary words ("led the migration") passes when the change cites a fact, so the facts a change cites are shown beside it and the user decides. A name as the first word of a sentence is not a claim by its capital alone ("Stripe was a client."); in a resume change this holds only where the replaced text begins a sentence. It is strict the other way: a harmless capitalised word it does not know makes a change a claim, and a sentence that names the employer in another way than the ones it knows ("I admire Contoso's work") is left out of a letter. |
+| The estimate is not an applicant tracking system | It counts the posting's skills as the analysis read them, by fixed rules, and says nothing about how any employer's system reads or ranks a resume. A term the analysis missed is not counted, and a synonym outside the table is not found. Headings are recognised by style or by short lines that name a section. |
+| Formatting across runs | When a change replaces text that spans runs of different formatting, the new text takes the formatting of the first run (the golden case "summary across runs" pins this). A word in italics in the middle of a replaced text loses its italics. |
+| Going back to an earlier build | It counts rejected changes as part of a version (section 17.7). |
+| Letters | A greeting of at most five words after the greeting word is not checked ("Hello Jane I led engineers" would pass as one), and a letter's claims are checked against the facts sent, not against everything verified. |
+| Contrast of the status chips | The shared chip colours for success and warning are about 3.8:1 and 3.3:1 for small text, under the 4.5:1 of WCAG AA. They predate Phase 4 and were not changed. |
+
+## 18. Phase 5: file-level plan
+
+The proposal, for review before any of it is written. Phase 5 is the plan's "pipeline, communication and interview readiness" (plan sections 4.7 and 6). Its acceptance rule: all state transitions are valid and audited, and no e-mail or other external action bypasses approval. It builds on the state machine of applications (`JobApplication`), the e-mail drafts and their approvals (`EmailDraftService`, `ExecuteApprovedActionCommand`), the follow-up reminders (`JobApplication.ScheduleFollowUp`, `FollowUpDraftService`) and the claim check (`ClaimEvidence`, section 17.3).
+
+### 18.1 What exists, and what is missing
+
+| Plan item | Today | Missing |
+|---|---|---|
+| Board over the state machine | `JobApplication` has 16 statuses and a table of allowed moves (`Allowed`); `TransitionTo` refuses any other move, and `ApplicationService.TransitionAsync` audits each move (`APPLICATION_TRANSITION`). `POST /api/applications/{id}/transition` answers 409 for a move the table does not allow. The Applications page is a list of panels whose status selector offers every status but the current one, so most choices end in a 409. `@angular/cdk` is already a dependency. | A board with a column for each stage, where a card can be moved only as the table allows; the table served by the API, so that the page keeps no copy of it. |
+| Follow-up proposals | A reminder is a due time and a note on the application (`FollowUpDueAt`, `FollowUpNote`, seven days by default); `GET /api/applications/follow-ups/due` lists those that are due. `FollowUpDraftService` writes a `FOLLOW_UP` draft from a fixed template (the role, the employer, the date applied and the name) when the user asks (`POST /api/applications/{id}/follow-up-email`). A draft can be edited (`PUT /api/emails/{id}`; an edit withdraws a pending approval) and is sent only through an approval (`SEND_EMAIL`, `CREATE_EMAIL_DRAFT`). Nothing notices that a reminder has fallen due; the API host runs no background task. | A draft proposed once for each reminder that falls due, never sent and never put up for approval by the app; shown where the user works. |
+| Interview preparation | `InterviewPrepService` builds links to outside resources for the job's skills (`GET /api/jobs/{id}/interview-prep`). The statuses `INTERVIEW`, `TECHNICAL_INTERVIEW` and `HR_INTERVIEW` exist; no interview date is stored. | Questions for the job, from its analysis, each with an outline of an answer made only of the user's verified facts, or marked as a gap; the user's notes; the dates of the interviews. |
+| Offer notes | The status `OFFER`. No pay, currency or benefit is stored anywhere. | Notes of an offer as the user enters them, without any comparison with a market. |
+| Timeline | The moves of an application (`ApplicationTransition`: from, to, time, reason). Times on the job (`CreatedAt`, `PostedAt`, `LastSeenAt`), its analysis (`AnalyzedAt`) and match (`MatchedAt`), resume versions and their decisions (`DecidedAt`), approvals (`RequestedAt`, `DecidedAt`, `ConsumedAt`), e-mail drafts and receipts (`ExecutedAt`). Audit events are listed for the whole app only (`GET /api/audit-logs`). | One timeline for an application, put together from these records. |
+| Recruiter replies | The status `RECRUITER_REPLIED`; Gmail can be read (`/api/gmail/messages`) but nothing links a message to an application. | See Q6. |
+
+### 18.2 Design
+
+**The state machine stays the only rule.** The board shows every application in the column of its stage; a card can be dropped only on a status that `JobApplication.Allowed` allows from its own, and every move goes through `ApplicationService.TransitionAsync`, so it is checked and audited as today. Asking for approval moves an application to `AWAITING_APPROVAL` already, but nothing moves it to `APPROVED` when the approval is given: today the user does that by hand. Phase 5 moves it there when the user approves its resume changes, as one more audited move, and the board then offers neither status by hand (Q1). A keyboard user moves a card with a menu that lists the same allowed moves. A refused move (409) puts the card back and says why.
+
+| Stage | Statuses |
+|---|---|
+| Found | `DISCOVERED`, `MATCHED`, `SHORTLISTED` |
+| Preparing | `RESUME_PREPARED`, `AWAITING_APPROVAL`, `APPROVED` |
+| Applied | `APPLIED`, `RECRUITER_CONTACTED`, `RECRUITER_REPLIED` |
+| Interviewing | `INTERVIEW`, `TECHNICAL_INTERVIEW`, `HR_INTERVIEW` |
+| Offer | `OFFER` |
+| Closed | `REJECTED`, `WITHDRAWN`, `CLOSED` |
+
+**A due reminder proposes a draft, and does nothing else.** A background task of the API host (Q2) looks for reminders that are due, hourly and at start-up, by the app's clock (`TimeProvider`). For each it writes one `FOLLOW_UP` draft with today's template, unless a draft was already proposed for that due time, and audits `FOLLOW_UP_PROPOSED`. It never asks for approval and never sends; the user edits the draft and asks for approval as today. Moving the reminder to a new time allows one new proposal.
+
+**Interview questions rest on the posting, answers on verified facts.** The questions come from the job's analysis by fixed rules: a technical question for each required skill, a question about experience for each responsibility, and one about the seniority asked for, at most twelve. The outline of an answer lists the verified facts that name the skill or the words of the responsibility, each cited by name; a question that no verified fact supports is marked as a gap, with nothing suggested. With the user's consent the AI provider may word an outline, under the claim check of Phase 3 and 4: an outline that states more than the facts it cites is dropped (Q4). The user's notes on each question and the dates of the interviews are kept.
+
+**Offer notes are what the user enters.** Base pay, currency (an ISO 4217 code), pay period, bonus and equity as text, location, work mode, start date, deadline to answer, benefits and notes. Nothing is converted, estimated or compared with a market; two offers in different currencies are shown side by side in their own currencies (Q5). Audit events say that an offer note was saved or deleted, without amounts.
+
+**The timeline is derived.** It is put together on request from the records that exist, each entry naming the record it comes from, in time order: found, analyzed, matched, resume proposed, changes decided, approval asked for, given and used, documents written, e-mails drafted and sent, moves of the application, reminders, interviews and the offer note. Nothing is stored for it, and nothing is shown that no record holds.
+
+### 18.3 Steps and files
+
+Five steps, each with its tests and documentation, in this order.
+
+**5.1 The board**
+
+| Layer | Files |
+|---|---|
+| Domain | `Entities/JobApplication.cs`: `NextStatuses(status)`, from the existing table; a new `Entities/ApplicationStage.cs` with the stages above. |
+| Application | `Features/ApprovalService.cs`: approving the resume changes of a job moves its application to `APPROVED` through `ApplicationService.TryAdvanceAsync`, audited (Q1). |
+| API | `Endpoints/ApplicationEndpoints.cs`: `GET /api/applications/transitions`, the table of allowed moves and the stages (a separate endpoint, because the application record is also the stored record, and a computed property on it would be written into `applications.json`). |
+| Web | New `features/applications/application-board.component.ts`: columns, cards (role, employer, status, follow-up due, offer noted), drag and drop with `@angular/cdk/drag-drop`, a menu of allowed moves for the keyboard, a narrow-screen layout of one column at a time. `applications.component.ts`: a switch between the list and the board; its status selector offers only the allowed moves. |
+| Tests | Domain: `NextStatuses` is the table, and each status is in exactly one stage. Application: approving resume changes moves the application to `APPROVED`, and rejecting the approval does not. Api: the endpoint; a move the table refuses is 409 and writes no audit event; an allowed move is audited. Vitest: only allowed columns accept a card; the keyboard menu; a 409 puts the card back. |
+
+**5.2 Follow-up proposals**
+
+| Layer | Files |
+|---|---|
+| Domain | `JobApplication`: `FollowUpProposedFor`, the due time a draft was proposed for (optional, so an earlier `applications.json` loads). |
+| Application | New `Features/FollowUpProposalService.cs`: the due reminders, one draft each through `FollowUpDraftService`, audited; no approval, no sending. |
+| API | New `FollowUpProposalHostedService.cs` in the API host: hourly and at start-up, by `TimeProvider`; it logs and carries on when a run fails. |
+| Web | The board card and the dashboard show a proposed draft, with a link to edit it and ask for approval. |
+| Tests | One draft for a due reminder; none a second time for the same due time; one again for a new due time; none for a closed, rejected or withdrawn application; no approval is requested and no e-mail client is called; the hosted service with a fake clock. Api: editing a proposed draft after approval was asked for withdraws the approval, and the old approval cannot be executed. |
+
+**5.3 Offer notes**
+
+| Layer | Files |
+|---|---|
+| Domain | New `Entities/OfferNote.cs`: the fields above, with limits (amount not negative, currency a known code, texts at most 1,000 characters). |
+| Application | New `Features/OfferNoteService.cs`: save and delete, audited without amounts (`OFFER_NOTE_SAVED`, `OFFER_NOTE_DELETED`). Saving does not move the application; the user moves it to `OFFER` on the board. |
+| Infrastructure | `offers.json`, a JSON store like the others, in the export list (`DataPortabilityService`). |
+| API | `GET`, `PUT` and `DELETE /api/applications/{id}/offer`; validation problems as 400. |
+| Web | A form on the application and the board card; offers side by side in their own currencies. |
+| Tests | Validation; audit without amounts; export and import; Vitest for the form. |
+
+**5.4 Interview preparation**
+
+| Layer | Files |
+|---|---|
+| Domain | New `Entities/InterviewPlan.cs`: questions (kind, text, what in the posting it rests on, outline points each with the facts it cites, gap, the user's notes) and interviews (kind, date and time, notes). |
+| Application | New `Features/InterviewPlanService.cs`: questions by fixed rules (rules version), outlines from verified facts, a gap where none supports a question; AI wording only with consent and under `ClaimEvidence`. Building again keeps the user's notes and drops the points of a fact that is no longer verified. `InterviewPrepService` stays, and its links are shown beside the plan. |
+| Infrastructure | `interview-plans.json`, in the export list. |
+| API | `GET` and `POST /api/jobs/{id}/interview-plan` (`POST` builds it, or builds it again); `PUT .../questions/{questionId}/notes`; `POST`, `PUT` and `DELETE .../interviews`. |
+| Web | An **Interview** tab on the job page: questions, outlines with their facts, gaps, notes, the dates of the interviews. |
+| Tests | Questions from an analysis; every outline point cites a verified fact and states nothing more; gaps; a withdrawn fact leaves the outline when it is built again; an AI outline that states more is dropped; notes kept; export. |
+
+**5.5 Timeline**
+
+| Layer | Files |
+|---|---|
+| Application | New `Features/ApplicationTimelineService.cs`: the entries of section 18.2 from the job, its resume versions, approvals, drafts, receipts, the application's moves and reminders, interviews and the offer note. |
+| API | `GET /api/applications/{id}/timeline`. |
+| Web | The **History** tab of the job page and the application panel show the timeline instead of the moves alone. |
+| Tests | Time order; each entry names its record; an application of an earlier build, with moves only, shows them; nothing of another job appears. |
+
+### 18.4 Decisions needed before Phase 5
+
+| # | Question | Recommendation |
+|---|---|---|
+| Q1 | Who moves an application to `AWAITING_APPROVAL` and `APPROVED`? Asking for approval sets the first; nothing sets the second, and the API lets the user set both by hand, although no approval need stand behind them. | The app sets both: `APPROVED` when the user approves the resume changes, audited as any move. The board offers neither by hand; the API keeps accepting what its table allows, so nothing that works today breaks. The other choice, refusing those moves in the API, is safer and breaks scripts that make them. |
+| Q2 | How is a due reminder noticed? | A background task in the API host, which only writes drafts. It would be the host's first background task. The other choice is a button "Draft the due follow-ups" on the board. |
+| Q3 | The text of a follow-up | Today's fixed template, which states only the role, the employer, the date applied and the name. An AI draft can come later, under the check of letters (section 17.3). |
+| Q4 | Interview outlines: fixed rules only, or AI wording too? | Rules first; AI wording only when the user asks for it, never with the offline provider, and under the claim check, as the LinkedIn review does. |
+| Q5 | Offer notes: the fields, and conversion between currencies | The fields of section 18.2. No conversion and no market figures, as the plan forbids unverified salary claims. |
+| Q6 | Recruiter replies in the timeline | The app does not read the inbox for them. The timeline shows the move to `RECRUITER_REPLIED` and the e-mails sent through the app; linking a Gmail message by hand can come later. |
+| Q7 | New data files, or new properties on `applications.json`? | New files for offers and interview plans (part of a backup, and kept when an earlier build saves an application); `applications.json` gains only `FollowUpProposedFor`. |
+| Q8 / D2 | The branch `Arvind/external-templates` | Still not merged. Phase 5 does not change the resume template pages. |
+
+The phase adds endpoints and two data files, and changes no existing response.
