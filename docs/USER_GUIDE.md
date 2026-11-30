@@ -128,6 +128,16 @@ The suggestions are of two kinds. One that **rests on verified facts** names the
 
 With an AI provider set up, you can tick **Also ask … to draft rewrites**. The page says what is sent. Each draft is checked against the verified facts it cites: one that names a figure or a technology those facts do not state is shown as a question, whatever it says. The last 20 reviews are kept under **Earlier reviews**.
 
+### Review your GitHub repositories
+
+Open **GitHub review**, enter your GitHub account and click **Review repositories**. You can also name repositories, one per line (`owner/name` or their github.com address); those are read first. The app reads public data from GitHub's API without signing in and changes nothing on GitHub. Without signing in GitHub allows 60 requests an hour from your address, and a review of six repositories takes about 25; if the limit is used up, the page says so.
+
+- **Scorecard.** Each repository is checked by fixed rules: a README that says what the project is for, setup or usage instructions, tests, an automated build, a licence, documentation, container or deployment files, a demo address, a description, topics and releases. Each point shows the file or text that meets it, and **To improve** lists what is missing. Little recent activity is mentioned, but never counted against you.
+- **Pin these first** lists your own, active repositories with the best scorecard first.
+- **Skills your code shows** come from the languages GitHub counts (from 10% of a repository's code) and from the names of files, such as a `.csproj` file for .NET or a workflow for GitHub Actions. Never from what a README says. Each skill links to the repository or file that shows it. Owning a repository does not show that you wrote all of it, so nothing is added for you: click **Add as unverified fact** for a skill that is yours. The fact records the repository and file as its evidence and is not used until you verify it on the Profile page. A skill that is already a fact says so instead.
+
+The last 10 reviews are kept. Nothing from a repository is sent to an AI provider.
+
 ## 6. Add jobs
 
 Open **Jobs**. There are five ways to add a job:

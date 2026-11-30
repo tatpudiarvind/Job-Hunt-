@@ -22,6 +22,7 @@ public static class DependencyInjection
         services.AddScoped<JobDiscoveryService>();
         services.AddScoped<ISkillDemandSource>(sp => sp.GetRequiredService<JobDiscoveryService>());
         services.AddScoped<LinkedInProfileReviewService>();
+        services.AddScoped<PortfolioReviewService>();
         services.AddSingleton<InterviewPrepService>();
         services.AddScoped<ApplicationService>();
         services.AddScoped<ApplicationPackageService>();

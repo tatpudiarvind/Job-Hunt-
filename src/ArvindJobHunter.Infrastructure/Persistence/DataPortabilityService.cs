@@ -25,7 +25,7 @@ public sealed class DataPortabilityService(string dataDirectory, ILogger<DataPor
     {
         "candidate.json", "candidate-facts.json", "jobs.json", "applications.json", "approvals.json",
         "agent-runs.json", "resumes.json", "emails.json", "receipts.json", "application-packages.json", SubmissionsFile,
-        "audit.json", "google-oauth.json", "job-search-preferences.json", SettingsFile, "profile-reviews.json"
+        "audit.json", "google-oauth.json", "job-search-preferences.json", SettingsFile, "profile-reviews.json", "portfolio-reviews.json"
     };
 
     public sealed record ImportResult(IReadOnlyList<string> ImportedFiles, IReadOnlyList<string> SkippedEntries, string BackupDirectory);

@@ -47,6 +47,7 @@ public static class DependencyInjection
         AddListRepository<ApplicationPackage>(services, dataDirectory, "application-packages.json", p => p.Id);
         AddListRepository<SubmissionPackage>(services, dataDirectory, "submissions.json", s => s.Id);
         AddListRepository<ProfileReview>(services, dataDirectory, "profile-reviews.json", r => r.Id);
+        AddListRepository<PortfolioReview>(services, dataDirectory, "portfolio-reviews.json", r => r.Id);
 
         services.AddSingleton<ICandidateProfileRepository, CandidateProfileRepository>();
         services.AddSingleton<ICacheInvalidatable>(sp => (ICacheInvalidatable)sp.GetRequiredService<ICandidateProfileRepository>());
@@ -86,6 +87,9 @@ public static class DependencyInjection
         services.AddSingleton<IJobDiscoverySource>(sp => sp.GetRequiredService<GreenhouseJobDiscoverySource>());
         services.AddSingleton<IJobDiscoverySource>(sp => sp.GetRequiredService<LeverJobDiscoverySource>());
         services.AddHttpClient<ArbeitnowJobDiscoverySource>(http => http.Timeout = sourceOptions.RequestTimeout).ConfigurePrimaryHttpMessageHandler(SourceHandler);
+        // GitHub's public API, for the portfolio review. No token: only public data is read.
+        services.AddHttpClient<IPortfolioSource, ArvindJobHunter.Infrastructure.Portfolio.GitHubPublicSource>(http => http.Timeout = TimeSpan.FromSeconds(30))
+            .ConfigurePrimaryHttpMessageHandler(SourceHandler);
         services.AddSingleton<IJobDiscoverySource>(sp => sp.GetRequiredService<ArbeitnowJobDiscoverySource>());
         services.AddSingleton(workerOptions);
         services.AddSingleton<OpenXmlResumeDocumentService>();

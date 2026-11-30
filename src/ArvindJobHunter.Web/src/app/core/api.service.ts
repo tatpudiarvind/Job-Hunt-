@@ -5,7 +5,7 @@ import { environment } from '../../environments/environment';
 import {
   AgentRun, ApplicationPackage, ApplicationReview, ApprovalRequest, AuditEvent, CandidateFact, CandidateProfile, ConfirmResumeImportRequest, Dashboard, DataImportResult, EmailDraft, ExecutionReceipt,
   GoogleOAuthSettings, GoogleStatus, InterviewPrepPlan, Job, JobApplication, JobDiscoveryResult, JobPipelineResult, JobPostingDraft, JobSearchPreferences, JobSearchPreferencesUpdate, MasterResumeUploadResult,
-  LinkedInExport, LinkedInReviewRequest, ProfileReview, ProfileReviewSummary, SuggestionStatus,
+  LinkedInExport, LinkedInReviewRequest, PortfolioReview, PortfolioReviewSummary, ProfileReview, ProfileReviewSummary, SuggestionStatus,
   ResumeImportPreview, ResumeImportResult, ResumePreview, ResumeVersion, Settings, SimilarFacts, SkillDemandReport, CountryProfile, SubmissionPackage, SiteSetting, SponsorshipStatus
 } from './models';
 
@@ -40,6 +40,13 @@ export class ApiService {
   readLinkedInExport(file: File) { const form = new FormData(); form.append('file', file, file.name); return this.post<LinkedInExport>('/profile-reviews/linkedin-export', form); }
   decideSuggestion(reviewId: string, suggestionId: string, status: SuggestionStatus) { return this.post<ProfileReview>(`/profile-reviews/${reviewId}/suggestions/${suggestionId}/decision`, { status }); }
   deleteProfileReview(id: string) { return this.delete(`/profile-reviews/${id}`); }
+  portfolioReviews() { return this.get<PortfolioReviewSummary[]>('/portfolio-reviews'); }
+  portfolioReview(id: string) { return this.get<PortfolioReview>(`/portfolio-reviews/${id}`); }
+  /** Reads public repositories from GitHub's API and stores the review. No fact is added. */
+  reviewPortfolio(body: { username: string | null; repositories: string[] }) { return this.post<PortfolioReview>('/portfolio-reviews', body); }
+  /** Adds a proposed skill as an unverified fact, with the repositories that show it as its evidence. */
+  addPortfolioSkill(reviewId: string, proposalId: string) { return this.post<{ review: PortfolioReview; fact: CandidateFact }>(`/portfolio-reviews/${reviewId}/skills/${proposalId}/add`); }
+  deletePortfolioReview(id: string) { return this.delete(`/portfolio-reviews/${id}`); }
   /** Removes `mergeFactId` and keeps its documents with `keptId`, whose wording and verification do not change. */
   mergeFacts(keptId: string, mergeFactId: string) { return this.post<CandidateFact>(`/candidate-profile/facts/${keptId}/merge`, { mergeFactId }); }
 

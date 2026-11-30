@@ -62,6 +62,22 @@ export interface ProfileReview {
 export interface ProfileReviewSummary { id: string; createdAt: string; origin: 'PASTED' | 'LINKEDIN_EXPORT'; overallScore: number; suggestions: number; accepted: number; }
 /** What was read from LinkedIn's export for the user to check. Nothing of it was stored. */
 export interface LinkedInExport { fileName: string; headline: string | null; about: string | null; experience: string | null; skills: string | null; featured: string | null; notes: string[]; }
+/** One rule of a repository's scorecard, with the path, address or text that shows it. */
+export interface RepositoryCheck { key: string; label: string; passed: boolean; evidence: string | null; }
+export interface LanguageShare { language: string; percent: number; }
+export interface RepositoryReview {
+  fullName: string; url: string; defaultBranch: string | null; description: string | null; homepage: string | null; topics: string[];
+  isFork: boolean; isArchived: boolean; pushedAt: string | null; languages: LanguageShare[]; checks: RepositoryCheck[]; score: number; gaps: string[];
+}
+export interface SkillEvidence { repository: string; url: string; what: string; path: string | null; }
+/** PROPOSED until the user adds it (ADDED: an unverified fact now); VERIFIED or ON_PROFILE when it was a fact already. */
+export type SkillProposalStatus = 'PROPOSED' | 'ADDED' | 'VERIFIED' | 'ON_PROFILE';
+export interface SkillProposal { id: string; name: string; evidence: SkillEvidence[]; status: SkillProposalStatus; factId: string | null; }
+export interface PortfolioReview {
+  id: string; createdAt: string; username: string | null; repositories: RepositoryReview[]; skills: SkillProposal[]; pinOrder: string[]; notes: string[]; rulesVersion: number;
+}
+export interface PortfolioReviewSummary { id: string; createdAt: string; username: string | null; repositories: number; skillsProposed: number; }
+
 export interface LinkedInReviewRequest {
   headline: string | null; about: string | null; experience: string | null; skills: string | null; featured: string | null;
   targetRoles: string[]; draftWithAi: boolean; exportFileName: string | null;

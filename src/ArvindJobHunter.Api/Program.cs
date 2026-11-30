@@ -140,6 +140,7 @@ app.MapAuthEndpoints();
 app.MapCandidateProfileEndpoints();
 app.MapCandidateFactEndpoints();
 app.MapProfileReviewEndpoints();
+app.MapPortfolioReviewEndpoints();
 app.MapResumeImportEndpoints();
 app.MapJobEndpoints();
 app.MapApprovalEndpoints();
