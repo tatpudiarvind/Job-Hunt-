@@ -94,7 +94,7 @@ function emptyForm(): LinkedInForm { return { headline: '', about: '', experienc
                   <input id="li-ai" type="checkbox" data-testid="draft-with-ai" [checked]="draftWithAi()" [disabled]="busy()" (change)="draftWithAi.set(isChecked($event))" />
                   <label class="main" for="li-ai">
                     <b>Also ask {{ s.llmDisplayName }} to draft rewrites</b>
-                    <span class="muted small" data-testid="ai-notice">Your LinkedIn text, your verified facts and your target roles are sent to {{ s.llmDisplayName }} ({{ s.llmModel }}). Every draft is checked against the verified facts it cites; one that states anything they do not is shown as a question.</span>
+                    <span class="muted small" data-testid="ai-notice">Your LinkedIn text, your verified facts, your current role and your target roles are sent to {{ s.llmDisplayName }} ({{ s.llmModel }}). Every draft is checked against the verified facts it cites: one that states a number, a name, a technology or a title they do not state is shown as a question.</span>
                   </label>
                 </div>
               } @else {
@@ -220,7 +220,7 @@ function emptyForm(): LinkedInForm { return { headline: '', about: '', experienc
     .suggestion.decided { opacity: .75; }
     .tags { flex-wrap: wrap; gap: .35rem; }
     .question-text, .reason { margin: 0; }
-    .suggested { width: 100%; resize: vertical; }
+    .suggested { width: 100%; resize: vertical; field-sizing: content; min-height: 3.2rem; max-height: 24rem; }
     .now { overflow-wrap: anywhere; }
     .support { flex-wrap: wrap; gap: .35rem .5rem; }
     .actions { flex-wrap: wrap; gap: .25rem; }
@@ -257,7 +257,8 @@ export class LinkedInReviewComponent {
   suggestionsFor(section: string): ProfileSuggestion[] { return this.current()?.suggestions.filter(s => s.section === section) ?? []; }
   textOf(s: ProfileSuggestion): string { return this.edits().get(s.id) ?? s.suggested; }
   edit(s: ProfileSuggestion, text: string): void { this.edits.set(new Map(this.edits()).set(s.id, text)); }
-  rowsFor(s: ProfileSuggestion): number { return s.section === 'ABOUT' ? 6 : s.suggested.length > 120 ? 3 : 2; }
+  /** Enough rows for the text at a phone's width (about 35 characters a line), between 2 and 12. */
+  rowsFor(s: ProfileSuggestion): number { return Math.min(12, Math.max(2, Math.ceil(this.textOf(s).length / 35) + 1)); }
   lostSupport(s: ProfileSuggestion): boolean { return s.supportingFacts.some(f => !f.stillVerified); }
   hasText(): boolean { return [this.form.headline, this.form.about, this.form.experience, this.form.skills, this.form.featured].some(text => text.trim().length > 0); }
   canDraft(s: Settings): boolean { return usesRemoteModel(s); }

@@ -165,6 +165,7 @@ public sealed class PortfolioReviewTests : IDisposable
     [InlineData(null, "https://github.com.example.net/asha/job-hunter")]
     [InlineData(null, "asha/job-hunter/tree/main")]
     [InlineData(null, "asha/..")]
+    [InlineData(null, "asha-verma\n/job-hunter")]
     [InlineData(null, " ")]
     public async Task OnlyGitHubNames_AreAskedFor(string? username, string? repository)
     {
@@ -173,6 +174,28 @@ public sealed class PortfolioReviewTests : IDisposable
         await Assert.ThrowsAsync<ArgumentException>(() => f.Service.ReviewAsync(username, repository is null ? null : [repository], ResumeImportTestKit.User, CancellationToken.None));
 
         Assert.Equal(0, f.Source.Calls);
+    }
+
+    [Theory]
+    [InlineData("## Getting started", "Getting started")]
+    [InlineData("### Installation", "Installation")]
+    [InlineData("## Run it locally", "Run it locally")]
+    [InlineData("## Run the app", "Run the app")]
+    [InlineData("## Prerequisites", "Prerequisites")]
+    // A heading with such a word somewhere in it says nothing about how to start the project.
+    [InlineData("### Optional: scripted end-to-end check against a running API", null)]
+    [InlineData("## Build status", null)]
+    [InlineData("## How it is built", null)]
+    public async Task SetupInstructions_AreAHeadingThatSaysHowToInstallOrStartTheProject(string heading, string? evidence)
+    {
+        var f = await FixtureAsync(JobHunter with { Readme = $"\uFEFF# Job hunter\n{Readme[(Readme.IndexOf('\n') + 1)..].Replace("## Getting started", heading)}" });
+
+        var review = await f.Service.ReviewAsync("asha-verma", null, ResumeImportTestKit.User, CancellationToken.None);
+
+        var checks = review.Repositories[0].Checks.ToDictionary(check => check.Key);
+        Assert.Equal(((bool?)(evidence is not null), evidence), (checks["setup"].Passed, checks["setup"].Evidence));
+        // The byte-order mark of a README written on Windows does not keep its first heading marker in the text.
+        Assert.StartsWith("Job hunter A job hunting assistant", checks["purpose"].Evidence);
     }
 
     [Theory]
@@ -195,13 +218,55 @@ public sealed class PortfolioReviewTests : IDisposable
         var request = Assert.Single(f.Source.Requests);
         Assert.Null(request.Username);
         Assert.Equal(["asha-verma/job-hunter"], request.Repositories.Select(r => r.FullName));
-        for (var i = 0; i < PortfolioReviewService.MaxReviewsKept + 2; i++)
+        // The 10 most recent are kept, as the user guide says.
+        for (var i = 0; i < 12; i++)
         {
             f.Kit.Clock.UtcNow += TimeSpan.FromMinutes(1);
             await f.Service.ReviewAsync("asha-verma", null, ResumeImportTestKit.User, CancellationToken.None);
         }
 
-        Assert.Equal(PortfolioReviewService.MaxReviewsKept, (await f.Service.ListAsync(CancellationToken.None)).Count);
+        Assert.Equal(10, (await f.Service.ListAsync(CancellationToken.None)).Count);
+    }
+
+    [Fact]
+    public async Task WhatGitHubDidNotAnswerFor_IsNotChecked_IsNotCountedAsMissing_AndKeepsTheRepositoryOutOfTheOrderToPin()
+    {
+        // GitHub answered for the repository, but not for its files or its README (its hourly limit, for example).
+        var unread = JobHunter with
+        {
+            Name = "unread", HtmlUrl = "https://github.com/asha-verma/unread", Paths = [], ReadmePath = null, Readme = null, FilesRead = false, ReadmeRead = false
+        };
+        var f = await FixtureAsync(JobHunter, unread);
+
+        var review = await f.Service.ReviewAsync("asha-verma", null, ResumeImportTestKit.User, CancellationToken.None);
+
+        var repo = review.Repositories[1];
+        var checks = repo.Checks.ToDictionary(check => check.Key, check => check.Passed);
+        Assert.All(new[] { "readme", "purpose", "setup", "tests", "ci", "docs", "deploy" }, key => Assert.Null(checks[key]));
+        // What GitHub gave with the repository itself is checked: its licence, address, description, topics and releases.
+        Assert.All(new[] { "licence", "demo", "description", "topics", "releases" }, key => Assert.True(checks[key]));
+        Assert.Equal(100, repo.Score);
+        Assert.False(repo.IsComplete());
+        Assert.DoesNotContain(repo.Gaps, gap => gap.StartsWith("No README") || gap.StartsWith("No tests"));
+        Assert.Contains("Not checked, because GitHub did not answer for that part of the repository: a README, the README says what the project is for, " +
+                        "setup or usage instructions, tests, automated builds (CI), documentation beyond the README, container or deployment files. Review again later to check them.", repo.Gaps);
+        Assert.Equal(["asha-verma/job-hunter"], review.PinOrder);
+        Assert.Contains(review.Notes, note => note.StartsWith("Some checks could not be made, because GitHub did not answer for part of a repository."));
+        // Without its files, no skill is read from its file names.
+        Assert.Equal(["asha-verma/job-hunter"], review.Skills.Single(s => s.Name == "Docker").Evidence.Select(e => e.Repository));
+    }
+
+    [Fact]
+    public async Task TheOrderToPin_HoldsTheAccountsOwnActiveRepositories_BestScorecardFirst()
+    {
+        var fork = JobHunter with { Name = "someone-elses-tool", HtmlUrl = "https://github.com/asha-verma/someone-elses-tool", IsFork = true };
+        var archived = JobHunter with { Name = "retired", HtmlUrl = "https://github.com/asha-verma/retired", IsArchived = true };
+        var f = await FixtureAsync(OldScripts, fork, archived, JobHunter);
+
+        var review = await f.Service.ReviewAsync("asha-verma", null, ResumeImportTestKit.User, CancellationToken.None);
+
+        Assert.Equal([100, 100, 100], review.Repositories.Skip(1).Select(repo => repo.Score));
+        Assert.Equal(["asha-verma/job-hunter", "asha-verma/old-scripts"], review.PinOrder);
     }
 
     internal sealed class FakeSource(IReadOnlyList<RepositorySnapshot> repositories) : IPortfolioSource

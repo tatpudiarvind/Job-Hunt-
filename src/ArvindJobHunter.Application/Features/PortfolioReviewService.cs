@@ -108,6 +108,8 @@ public sealed partial class PortfolioReviewService(
         var notes = read.Notes.ToList();
         if (read.Repositories.Count == 0) notes.Add("No public repository could be read, so there is nothing to review.");
         else notes.Add("Owning a repository does not show that you wrote all of it, and a language in it is not yet a professional skill: each skill below is only a proposal until you add it and verify it.");
+        if (repos.Any(repo => !repo.IsComplete()))
+            notes.Add("Some checks could not be made, because GitHub did not answer for part of a repository. Such a repository is scored on the checks that could be made, and is left out of the order to pin.");
 
         var review = new PortfolioReview(Guid.NewGuid(), Now, account, repos, skills, PinOrder(repos), notes, RulesVersion);
         await reviews.UpsertAsync(review, cancellationToken);
@@ -160,23 +162,31 @@ public sealed partial class PortfolioReviewService(
     {
         var readme = r.Readme ?? "";
         var prose = Prose(readme);
+        var setup = SetupHeading(readme);
+        // A check that needs the file list or the README's text is made only when GitHub answered for it.
+        bool? Files(bool found) => r.FilesRead ? found : null;
+        bool? Text(bool found) => r.ReadmeRead ? found : null;
+        var licence = r.License ?? FirstPath(r, LicencePath());
         var checks = new List<RepositoryCheck>
         {
-            new("readme", "A README", r.ReadmePath is not null, r.ReadmePath),
-            new("purpose", "The README says what the project is for", prose.Length >= 300, prose.Length >= 300 ? Shorten(prose, 120) : null),
-            new("setup", "Setup or usage instructions", SetupHeading(readme) is not null, SetupHeading(readme)),
-            new("tests", "Tests", FirstPath(r, TestPath()) is not null, Count(r, TestPath())),
-            new("ci", "Automated builds (CI)", FirstPath(r, CiPath()) is not null, FirstPath(r, CiPath())),
-            new("licence", "A licence", r.License is not null || FirstPath(r, LicencePath()) is not null, r.License ?? FirstPath(r, LicencePath())),
-            new("docs", "Documentation beyond the README", FirstPath(r, DocsPath()) is not null, FirstPath(r, DocsPath())),
-            new("deploy", "Container or deployment files", FirstPath(r, DeployPath()) is not null, FirstPath(r, DeployPath())),
+            new("readme", "A README", r.ReadmePath is not null ? true : Text(false), r.ReadmePath),
+            new("purpose", "The README says what the project is for", Text(prose.Length >= 300), prose.Length >= 300 ? Shorten(prose, 120) : null),
+            new("setup", "Setup or usage instructions", Text(setup is not null), setup),
+            new("tests", "Tests", Files(FirstPath(r, TestPath()) is not null), Count(r, TestPath())),
+            new("ci", "Automated builds (CI)", Files(FirstPath(r, CiPath()) is not null), FirstPath(r, CiPath())),
+            new("licence", "A licence", licence is not null ? true : Files(false), licence),
+            new("docs", "Documentation beyond the README", Files(FirstPath(r, DocsPath()) is not null), FirstPath(r, DocsPath())),
+            new("deploy", "Container or deployment files", Files(FirstPath(r, DeployPath()) is not null), FirstPath(r, DeployPath())),
             new("demo", "A demo or homepage address", r.Homepage is not null, r.Homepage),
             new("description", "A short description", !string.IsNullOrWhiteSpace(r.Description), r.Description),
             new("topics", "Topics", r.Topics.Count > 0, r.Topics.Count > 0 ? string.Join(", ", r.Topics) : null)
         };
         if (r.Releases is { } releases) checks.Add(new("releases", "Published releases", releases > 0, releases > 0 ? "Has published releases" : null));
 
-        var gaps = checks.Where(check => !check.Passed).Select(check => GapText[check.Key]).ToList();
+        var gaps = checks.Where(check => check.Passed == false).Select(check => GapText[check.Key]).ToList();
+        var notMade = checks.Where(check => check.Passed is null).Select(check => char.ToLowerInvariant(check.Label[0]) + check.Label[1..]).ToList();
+        if (notMade.Count > 0)
+            gaps.Add($"Not checked, because GitHub did not answer for that part of the repository: {string.Join(", ", notMade)}. Review again later to check them.");
         if (r.PathsTruncated) gaps.Add("The repository has more files than were read, so a check may have missed a file.");
         if (r.PushedAt is { } pushed && now - pushed > Quiet)
             gaps.Add($"Last changed on {pushed.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)}. Little recent activity says nothing about skill; if the project is finished, say so in the README.");
@@ -186,7 +196,8 @@ public sealed partial class PortfolioReviewService(
         var total = r.Languages.Values.Sum();
         var languages = total == 0 ? [] : r.Languages.OrderByDescending(pair => pair.Value)
             .Select(pair => new LanguageShare(pair.Key, (int)Math.Round(pair.Value * 100.0 / total))).Where(share => share.Percent > 0).Take(8).ToList();
-        var score = (int)Math.Round(checks.Count(check => check.Passed) * 100.0 / checks.Count);
+        var made = checks.Where(check => check.Passed is not null).ToList();
+        var score = made.Count == 0 ? 0 : (int)Math.Round(made.Count(check => check.Passed == true) * 100.0 / made.Count);
         return new RepositoryReview(r.FullName, r.HtmlUrl, r.DefaultBranch, r.Description, r.Homepage, r.Topics, r.IsFork, r.IsArchived, r.PushedAt, languages, checks, score, gaps);
     }
 
@@ -206,9 +217,12 @@ public sealed partial class PortfolioReviewService(
         ["releases"] = "No release has been published."
     };
 
-    /// <summary>The order to pin: own, active repositories with the best scorecard first.</summary>
+    /// <summary>
+    /// The order to pin: own, active repositories with the best scorecard first. A repository with a check that could
+    /// not be made is left out: its score is not comparable with the others.
+    /// </summary>
     private static IReadOnlyList<string> PinOrder(IReadOnlyList<RepositoryReview> repos) =>
-        repos.Where(repo => !repo.IsFork && !repo.IsArchived)
+        repos.Where(repo => !repo.IsFork && !repo.IsArchived && repo.IsComplete())
             .OrderByDescending(repo => repo.Score).ThenByDescending(repo => repo.PushedAt)
             .Take(6).Select(repo => repo.FullName).ToList();
 
@@ -278,7 +292,7 @@ public sealed partial class PortfolioReviewService(
     /// <summary>The README without code, images, badges and markup: what a reader reads.</summary>
     private static string Prose(string readme)
     {
-        var text = CodeBlock().Replace(readme, " ");
+        var text = CodeBlock().Replace(readme.TrimStart('\uFEFF'), " ");
         text = Image().Replace(text, " ");
         text = Link().Replace(text, "$1");
         text = Markup().Replace(text, " ");
@@ -286,8 +300,8 @@ public sealed partial class PortfolioReviewService(
     }
 
     private static string? SetupHeading(string readme) =>
-        readme.Split('\n').Select(line => line.Trim()).FirstOrDefault(line => line.StartsWith('#') && SetupWords().IsMatch(line)) is { } heading
-            ? Shorten(heading.TrimStart('#').Trim(), 80) : null;
+        readme.Split('\n').Select(line => line.Trim()).Where(line => line.StartsWith('#')).Select(line => line.TrimStart('#').Trim())
+            .FirstOrDefault(heading => SetupWords().IsMatch(heading)) is { } found ? Shorten(found, 80) : null;
 
     private static string Shorten(string text, int max) => text.Length <= max ? text : text[..(max - 1)].TrimEnd() + "…";
 
@@ -295,10 +309,10 @@ public sealed partial class PortfolioReviewService(
 
     private static Regex FileRegex(string pattern) => new(pattern, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
-    [GeneratedRegex(@"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}\z", RegexOptions.CultureInvariant)]
     private static partial Regex Username();
 
-    [GeneratedRegex(@"^[A-Za-z0-9._-]{1,100}$", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"^[A-Za-z0-9._-]{1,100}\z", RegexOptions.CultureInvariant)]
     private static partial Regex RepositoryPart();
 
     [GeneratedRegex(@"(^|/)(tests?|__tests__|specs?)/|\.(spec|test)\.[cm]?[jt]sx?$|(^|/)[^/]*\.Tests?/|Tests?\.cs$|_test\.(go|py)$|(^|/)test_[^/]*\.py$|Test\.(java|kt)$", RegexOptions.IgnoreCase, 1000)]
@@ -316,7 +330,9 @@ public sealed partial class PortfolioReviewService(
     [GeneratedRegex(@"(^|/)(Dockerfile|docker-compose\.ya?ml|compose\.ya?ml|Procfile|Chart\.yaml|vercel\.json|netlify\.toml)$|\.(tf|bicep)$|(^|/)(k8s|kubernetes|helm|charts)/", RegexOptions.IgnoreCase, 1000)]
     private static partial Regex DeployPath();
 
-    [GeneratedRegex(@"\b(install|installation|set ?up|getting started|quick ?start|usage|how to run|running|build|development)\b", RegexOptions.IgnoreCase, 1000)]
+    // A heading that says how to install or start the project: "Getting started", "Installation", "Usage", "Run it locally",
+    // "Run the app", "Build and run". Not any heading that has such a word somewhere in it ("Build status").
+    [GeneratedRegex(@"\b(install|installation|set ?up|getting started|quick ?start|usage|prerequisites|how to (run|use|build)|run(ning)? (it )?locally)\b|^(run|start|build)(\s+(it|the|and|locally|from|with)\b.*)?$", RegexOptions.IgnoreCase, 1000)]
     private static partial Regex SetupWords();
 
     [GeneratedRegex(@"```.*?```|~~~.*?~~~", RegexOptions.Singleline, 1000)]

@@ -106,7 +106,7 @@ describe('LinkedInReviewComponent', () => {
   it('offers the AI provider only when one is set up, says what it is sent, and sends nothing unless ticked', async () => {
     await render(gateway);
 
-    expect(page.querySelector('[data-testid="ai-notice"]')!.textContent).toContain('Your LinkedIn text, your verified facts and your target roles are sent to Gateway (llama3.1:8b).');
+    expect(page.querySelector('[data-testid="ai-notice"]')!.textContent).toContain('Your LinkedIn text, your verified facts, your current role and your target roles are sent to Gateway (llama3.1:8b).');
     await type('#li-headline', 'Engineer');
     await type('#li-roles', 'Backend Engineer, Solutions Architect ,');
     page.querySelector<HTMLFormElement>('form')!.dispatchEvent(new Event('submit'));

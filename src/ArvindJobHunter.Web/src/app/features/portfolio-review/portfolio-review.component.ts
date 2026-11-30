@@ -8,7 +8,7 @@ import { TextareaModule } from 'primeng/textarea';
 import { ProgressBarModule } from 'primeng/progressbar';
 import { ApiService } from '../../core/api.service';
 import { describeError } from '../../core/auth.interceptor';
-import { PortfolioReview, PortfolioReviewSummary, SkillEvidence, SkillProposal } from '../../core/models';
+import { PortfolioReview, PortfolioReviewSummary, RepositoryReview, SkillEvidence, SkillProposal } from '../../core/models';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { LoadingSkeletonComponent } from '../../shared/loading-skeleton.component';
 import { NotifyService } from '../../shared/notify.service';
@@ -82,7 +82,7 @@ import { NotifyService } from '../../shared/notify.service';
             @if (r.pinOrder.length) {
               <section class="card" data-testid="pin-order">
                 <div class="card-title"><span class="material-symbols-rounded">keep</span>Pin these first</div>
-                <p class="muted small">Your own, active repositories, the best scorecard first. Pinned repositories are what visitors see first on your GitHub profile.</p>
+                <p class="muted small">Your own, active repositories that could be checked in full, the best scorecard first. Pinned repositories are what visitors see first on your GitHub profile.</p>
                 <ol class="pins">@for (name of r.pinOrder; track name) { <li>{{ name }}</li> }</ol>
               </section>
             }
@@ -91,7 +91,9 @@ import { NotifyService } from '../../shared/notify.service';
               <section class="card repo" [attr.data-testid]="'repo-' + repo.fullName">
                 <div class="row between">
                   <div class="card-title no-mb"><span class="material-symbols-rounded">folder_code</span><a [href]="repo.url" target="_blank" rel="noopener noreferrer">{{ repo.fullName }}</a></div>
-                  <span class="score"><b>{{ repo.score }}</b><span class="muted"> / 100</span></span>
+                  <span class="score"><b>{{ repo.score }}</b><span class="muted"> / 100</span>
+                    @if (notChecked(repo); as missing) { <span class="muted small partial" data-testid="partial-score">from {{ repo.checks.length - missing }} of {{ repo.checks.length }} checks</span> }
+                  </span>
                 </div>
                 @if (repo.description) { <p class="description">{{ repo.description }}</p> }
                 <div class="row tags">
@@ -101,9 +103,9 @@ import { NotifyService } from '../../shared/notify.service';
                 </div>
                 <ul class="checks">
                   @for (c of repo.checks; track c.key) {
-                    <li [class.passed]="c.passed">
-                      <span class="material-symbols-rounded" [attr.aria-label]="c.passed ? 'met' : 'not met'">{{ c.passed ? 'check_circle' : 'radio_button_unchecked' }}</span>
-                      <span>{{ c.label }}@if (c.evidence) { <span class="muted"> · {{ c.evidence }}</span>}</span>
+                    <li [class.passed]="c.passed === true" [class.unknown]="c.passed === null">
+                      <span class="material-symbols-rounded" [attr.aria-label]="c.passed === null ? 'not checked' : c.passed ? 'met' : 'not met'">{{ c.passed === null ? 'help' : c.passed ? 'check_circle' : 'radio_button_unchecked' }}</span>
+                      <span>{{ c.label }}@if (c.passed === null) { <span class="muted"> · not checked</span> } @else if (c.evidence) { <span class="muted"> · {{ c.evidence }}</span>}</span>
                     </li>
                   }
                 </ul>
@@ -144,6 +146,7 @@ import { NotifyService } from '../../shared/notify.service';
     .no-mb { margin-bottom: 0; }
     .card-title a { color: inherit; overflow-wrap: anywhere; }
     .score b { font-size: 1.4rem; }
+    .score .partial { display: block; text-align: right; }
     .description { margin: .5rem 0; overflow-wrap: anywhere; }
     .tags { flex-wrap: wrap; gap: .35rem; margin: .25rem 0 .5rem; }
     .skill { display: grid; gap: .35rem; }
@@ -177,6 +180,9 @@ export class PortfolioReviewComponent {
 
   canReview(): boolean { return this.username.trim().length > 0 || this.repositoryList().length > 0; }
   repositoryList(): string[] { return this.repositories.split('\n').map(line => line.trim()).filter(line => line.length > 0); }
+
+  /** How many checks of a repository could not be made, because GitHub did not answer for the part they need. */
+  notChecked(repo: RepositoryReview): number { return repo.checks.filter(c => c.passed === null).length; }
 
   /** The file on GitHub when the evidence is a file and the branch is known; the repository otherwise. */
   evidenceLink(review: PortfolioReview, e: SkillEvidence): string {

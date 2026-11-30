@@ -28,6 +28,9 @@ public sealed record PortfolioSourceResult(IReadOnlyList<RepositorySnapshot> Rep
 /// <summary>
 /// What was read of one repository. <see cref="Paths"/> are the files of its default branch, at most a fixed number;
 /// <see cref="PathsTruncated"/> says when there were more. <see cref="Readme"/> is its README text, shortened.
+/// <see cref="FilesRead"/> and <see cref="ReadmeRead"/> say whether GitHub answered for the files and the README: when it
+/// did not, an empty list or a missing README says nothing about the repository, and the checks that need them are
+/// not made. A README that GitHub says does not exist counts as read.
 /// </summary>
 public sealed record RepositorySnapshot(
     string Owner,
@@ -46,7 +49,9 @@ public sealed record RepositorySnapshot(
     bool PathsTruncated,
     string? ReadmePath,
     string? Readme,
-    int? Releases)
+    int? Releases,
+    bool FilesRead = true,
+    bool ReadmeRead = true)
 {
     public string FullName => $"{Owner}/{Name}";
 }

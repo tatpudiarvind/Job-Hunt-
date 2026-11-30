@@ -173,7 +173,7 @@ public sealed partial class LinkedInProfileReviewService(
         if (text is null) return new(ProfileSuggestion.Headline, 0, 20, ["No headline was given. It is what people see beside your name everywhere on LinkedIn."]);
         var (points, max, findings) = (5, 20, new List<string>());
         if (text.Length > LinkedInProfileText.MaxHeadlineLength) findings.Add($"It has {text.Length} characters; LinkedIn allows {LinkedInProfileText.MaxHeadlineLength}.");
-        else if (text.Length < 40) findings.Add($"It is short. LinkedIn allows {LinkedInProfileText.MaxHeadlineLength} characters: room for your role and the skills postings ask for.");
+        else if (text.Length < 40) findings.Add($"It is short. LinkedIn allows {LinkedInProfileText.MaxHeadlineLength} characters: room for your role and {(c.HasDemand ? "the skills postings ask for" : "your skills")}.");
         else points += 5;
         if (c.Roles.Count == 0) { max -= 5; findings.Add("No target role is set, so it was not compared with one."); }
         else if (c.NamesRole(text)) points += 5;
@@ -299,7 +299,11 @@ public sealed partial class LinkedInProfileReviewService(
             var skills = c.VerifiedSkills.Take(6).ToList();
             var stories = c.Verified.Where(fact => fact.FactType is "EXPERIENCE" or "ACHIEVEMENT").Take(3).ToList();
             var sentences = new List<string>();
-            if (skills.Count > 0) sentences.Add($"{role ?? "Engineer"} with verified experience in {JoinWords(skills.Select(skill => skill.Name).ToList())}.");
+            // Without a saved role the sentence names none: a title is not a fact to invent.
+            if (skills.Count > 0)
+                sentences.Add(role is null
+                    ? $"Verified experience in {JoinWords(skills.Select(skill => skill.Name).ToList())}."
+                    : $"{role} with verified experience in {JoinWords(skills.Select(skill => skill.Name).ToList())}.");
             sentences.AddRange(stories.Select(fact => Sentence(fact.Value.Length > 0 ? fact.Value : fact.Name)));
             if (c.Roles.Count > 0) sentences.Add($"Open to {JoinWords(c.Roles.Select(candidate => candidate.Name).Take(3).ToList())} roles.");
             var draft = string.Join(" ", sentences);
@@ -413,16 +417,24 @@ public sealed partial class LinkedInProfileReviewService(
             $"Write at most {MaxSuggestionsFromModel} suggestions that improve the HEADLINE, ABOUT or EXPERIENCE section for the target roles. " +
             "Each suggestion must rest on the verified facts below: put the id of every fact it uses in factIds. " +
             "Do not state any number, employer, title, technology or result that the facts you cite do not state; leave out what would need another fact. " +
+            "Name a target role only as one the user is open to (\"Open to <role> roles\"), never as a role the user holds. " +
             $"A headline has at most {LinkedInProfileText.MaxHeadlineLength} characters, an About text at most {LinkedInProfileText.MaxAboutLength}, an Experience bullet at most 300.\n\n" +
-            $"TARGET_ROLES: {string.Join(", ", c.Roles.Select(role => role.Name))}\n" +
-            $"CURRENT_ROLE: {c.Profile?.CurrentRole}\n" +
-            "VERIFIED_FACTS (one JSON object per line):\n" + factsJson + "\n\n" +
-            "### LINKEDIN_TEXT:\n" + MarkerRegex().Replace(linkedIn, "#") + "\n### END_LINKEDIN_TEXT";
+            $"TARGET_ROLES: {Untrusted(string.Join(", ", c.Roles.Select(role => role.Name)))}\n" +
+            $"CURRENT_ROLE: {Untrusted(c.Profile?.CurrentRole ?? "")}\n" +
+            "VERIFIED_FACTS (one JSON object per line):\n" + Untrusted(factsJson) + "\n\n" +
+            "### LINKEDIN_TEXT:\n" + Untrusted(linkedIn) + "\n### END_LINKEDIN_TEXT";
     }
 
     /// <summary>
-    /// A drafted suggestion as it may be shown: a statement only when it cites verified facts that were sent and every
-    /// number and technology it names stands in those facts (or in the profile's current role or the target roles).
+    /// Text that may not write the markers around the LinkedIn text: every kind of line break becomes a plain one, and
+    /// a run of three or more "#" anywhere becomes two, so that no marker can start inside it.
+    /// </summary>
+    internal static string Untrusted(string text) => Hashes().Replace(LineBreaks().Replace(text, "\n"), "##");
+
+    /// <summary>
+    /// A drafted suggestion as it may be shown: a statement only when it cites verified facts that were sent and
+    /// <see cref="ClaimEvidence"/> finds nothing in it that those facts or the profile's current role do not state. A
+    /// target role counts only where the draft says that the user looks for it, and the other names of a role never.
     /// Otherwise a question, with the reason. Null for a draft of another section, without text, or too long.
     /// </summary>
     private static ProfileSuggestion? CheckDraft(DraftDto draft, ReviewContext c, IReadOnlyList<CandidateFact> sent, string id)
@@ -435,16 +447,12 @@ public sealed partial class LinkedInProfileReviewService(
 
         var cited = (draft.FactIds ?? []).Select(value => Guid.TryParse(value, out var factId) ? factId : Guid.Empty)
             .Distinct().Select(factId => sent.FirstOrDefault(fact => fact.Id == factId)).OfType<CandidateFact>().ToList();
-        var support = string.Join("\n", cited.SelectMany(fact => new[] { fact.Name, fact.Value })
-            .Append(c.Profile?.CurrentRole ?? "").Concat(c.Roles.SelectMany(role => role.Terms)));
         var problems = new List<string>();
         if (cited.Count == 0) problems.Add("It cites no verified fact.");
-        var supportNumbers = Numbers(support);
-        var numbers = Numbers(text).Where(number => !supportNumbers.Contains(number)).ToList();
-        if (numbers.Count > 0) problems.Add($"It states {Quote(numbers)}, which no fact it cites states.");
-        var terms = c.Vocabulary.Where(term => Mentions(text, term) && !Mentions(support, term)).ToList();
-        terms = terms.Where(term => !terms.Any(other => other.Length > term.Length && other.Contains(term, StringComparison.OrdinalIgnoreCase))).ToList();
-        if (terms.Count > 0) problems.Add($"It names {Quote(terms)}, which no fact it cites names.");
+        var claims = ClaimEvidence.Find(text, cited.SelectMany(fact => new[] { fact.Name, fact.Value }).Append(c.Profile?.CurrentRole),
+            c.Vocabulary, c.Roles.Select(role => role.Name));
+        if (claims.Numbers.Count > 0) problems.Add($"It states {Quote(claims.Numbers)}, which no fact it cites states.");
+        if (claims.Names.Count > 0) problems.Add($"It names {Quote(claims.Names)}, which no fact it cites names.");
 
         var existing = section switch { ProfileSuggestion.Headline => c.Text.Headline, ProfileSuggestion.About => c.Text.About, _ => null };
         return problems.Count == 0
@@ -499,7 +507,7 @@ public sealed partial class LinkedInProfileReviewService(
 
     private static string Shorten(string text, int max) => text.Length <= max ? text : text[..(max - 1)] + "…";
 
-    private static string? Blank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Replace("\r\n", "\n").Trim();
+    private static string? Blank(string? text) => string.IsNullOrWhiteSpace(text) ? null : LineBreaks().Replace(text, "\n").Trim();
 
     private sealed record TargetRole(string Name, IReadOnlyList<string> Terms);
 
@@ -560,6 +568,9 @@ public sealed partial class LinkedInProfileReviewService(
     [GeneratedRegex(@"\r?\n|[,;•·|]", RegexOptions.None, 1000)]
     private static partial Regex SkillSeparator();
 
-    [GeneratedRegex(@"^[ \t]*#{3,}", RegexOptions.Multiline)]
-    private static partial Regex MarkerRegex();
+    [GeneratedRegex(@"#{3,}", RegexOptions.None, 1000)]
+    private static partial Regex Hashes();
+
+    [GeneratedRegex("\r\n|[\r\u0085\u2028\u2029]", RegexOptions.None, 1000)]
+    private static partial Regex LineBreaks();
 }

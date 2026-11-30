@@ -24,10 +24,11 @@ public sealed class GitHubPublicSourceTests
     private static HttpResponseMessage Json(string json, HttpStatusCode status = HttpStatusCode.OK) =>
         new(status) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
 
-    private static string Repo(string owner, string name, bool fork = false) =>
-        $$"""{"name":"{{name}}","owner":{"login":"{{owner}}"},"description":"<b>Job</b> hunting assistant","homepage":"https://asha.dev","topics":["dotnet"],"license":{"spdx_id":"MIT"},"fork":{{(fork ? "true" : "false")}},"archived":false,"pushed_at":"2026-11-20T10:00:00Z","default_branch":"main"}""";
+    private static string Repo(string owner, string name, bool fork = false, int size = 120) =>
+        $$"""{"name":"{{name}}","owner":{"login":"{{owner}}"},"description":"<b>Job</b> hunting assistant","homepage":"https://asha.dev","topics":["dotnet"],"license":{"spdx_id":"MIT"},"fork":{{(fork ? "true" : "false")}},"archived":false,"pushed_at":"2026-11-20T10:00:00Z","default_branch":"main","size":{{size}}}""";
 
-    private static readonly string ReadmeBase64 = string.Join("\n", Chunk(Convert.ToBase64String(Encoding.UTF8.GetBytes("# Job hunter\n## Getting started\nRun it."))));
+    // Written by a Windows editor: the README starts with a byte-order mark.
+    private static readonly string ReadmeBase64 = string.Join("\n", Chunk(Convert.ToBase64String(Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes("# Job hunter\n## Getting started\nRun it.")).ToArray())));
 
     private static IEnumerable<string> Chunk(string text)
     {
@@ -40,13 +41,16 @@ public sealed class GitHubPublicSourceTests
         return path switch
         {
             "/users/asha-verma/repos?type=owner&sort=pushed&per_page=100" =>
-                Json($"[{Repo("asha-verma", "forked", fork: true)},{Repo("asha-verma", "job-hunter")},{Repo("bad owner", "x")}]"),
+                Json($"[{Repo("asha-verma", "forked", fork: true)},{Repo("asha-verma", "job-hunter")},{Repo("bad owner", "x")},{Repo("asha-verma", "nothing-yet", size: 0)}]"),
+            // GitHub's answer for the files of a repository without a commit.
+            "/repos/asha-verma/nothing-yet/git/trees/main?recursive=1" => Json("""{"message":"Git Repository is empty."}""", HttpStatusCode.Conflict),
             "/repos/asha-verma/job-hunter/languages" => Json("""{"C#":7000,"TypeScript":2500}"""),
             "/repos/asha-verma/job-hunter/git/trees/main?recursive=1" =>
                 Json("""{"tree":[{"path":"README.md","type":"blob"},{"path":"src","type":"tree"},{"path":"src/App.csproj","type":"blob"}],"truncated":false}"""),
             "/repos/asha-verma/job-hunter/readme" => Json($$"""{"path":"README.md","encoding":"base64","content":"{{ReadmeBase64.Replace("\n", "\\n")}}"}"""),
             "/repos/asha-verma/job-hunter/releases?per_page=1" => Json("[]"),
-            "/repos/asha-verma/forked/languages" => Json("""{"message":"API rate limit exceeded"}""", HttpStatusCode.Forbidden),
+            "/repos/asha-verma/forked/languages" => Json("{}"),
+            "/repos/asha-verma/forked/git/trees/main?recursive=1" => Json("""{"tree":[],"truncated":false}"""),
             "/repos/asha-verma/forked/readme" => Json("""{"message":"Not Found"}""", HttpStatusCode.NotFound),
             "/repos/asha-verma/moved" => new HttpResponseMessage(HttpStatusCode.Found) { Headers = { Location = new Uri("https://elsewhere.example.net/asha-verma/moved") } },
             _ when path.StartsWith("/repos/asha-verma/forked/") => Json("[]"),
@@ -75,6 +79,7 @@ public sealed class GitHubPublicSourceTests
         Assert.Equal(["README.md", "src/App.csproj"], repo.Paths);
         Assert.Equal(("README.md", "# Job hunter\n## Getting started\nRun it."), (repo.ReadmePath, repo.Readme));
         Assert.Equal(0, repo.Releases);
+        Assert.Equal((true, true), (repo.FilesRead, repo.ReadmeRead));
 
         Assert.All(handler.Requests, request =>
         {
@@ -84,10 +89,56 @@ public sealed class GitHubPublicSourceTests
             Assert.Equal("2022-11-28", request.Headers.GetValues("X-GitHub-Api-Version").Single());
             Assert.Null(request.Headers.Authorization);
         });
-        // The fork could be read only in part, and the note says why: without signing in, the hourly limit is small.
-        Assert.Contains(result.Notes, note => note.StartsWith("The languages of asha-verma/forked could not be read: GitHub answered 403.") && note.Contains("60 requests an hour"));
-        Assert.Null(result.Repositories[1].ReadmePath);
-        Assert.DoesNotContain(result.Notes, note => note.Contains("README of asha-verma/forked"));
+        // A README that GitHub says does not exist is read: there is none, and that is no problem of the reading.
+        var fork = result.Repositories[1];
+        Assert.Equal(((string?)null, true, true), (fork.ReadmePath, fork.ReadmeRead, fork.FilesRead));
+        Assert.DoesNotContain(result.Notes, note => note.Contains("asha-verma/forked"));
+        // An empty repository has nothing to review: it is named once, and nothing of it is asked for.
+        Assert.Contains("Left out because they are empty: asha-verma/nothing-yet.", result.Notes);
+        Assert.DoesNotContain(handler.Requests, request => request.RequestUri!.AbsolutePath.StartsWith("/repos/asha-verma/nothing-yet"));
+    }
+
+    [Fact]
+    public async Task AfterGitHubRefusesARequest_NothingMoreIsAsked_AndWhatWasNotReadIsMarkedAsNotRead()
+    {
+        var handler = new GitHub(request => request.RequestUri!.PathAndQuery switch
+        {
+            "/repos/asha-verma/job-hunter" => Json(Repo("asha-verma", "job-hunter")),
+            "/repos/asha-verma/job-hunter/languages" => Json("""{"C#":7000}"""),
+            "/repos/asha-verma/job-hunter/git/trees/main?recursive=1" => Json("""{"message":"API rate limit exceeded"}""", HttpStatusCode.Forbidden),
+            _ => Json("[]")
+        });
+        var source = new GitHubPublicSource(new HttpClient(handler), NullLogger<GitHubPublicSource>.Instance);
+
+        var result = await source.ReadAsync(new PortfolioRequest(null, [new RepositoryName("asha-verma", "job-hunter")], 6), CancellationToken.None);
+
+        Assert.Equal(["/repos/asha-verma/job-hunter", "/repos/asha-verma/job-hunter/languages", "/repos/asha-verma/job-hunter/git/trees/main?recursive=1"],
+            handler.Requests.Select(request => request.RequestUri!.PathAndQuery));
+        var repo = Assert.Single(result.Repositories);
+        Assert.Equal((false, false, (int?)null), (repo.FilesRead, repo.ReadmeRead, repo.Releases));
+        Assert.Equal(7000, repo.Languages["C#"]);
+        // One note for the refusal, not one for each part that was not asked for.
+        var note = Assert.Single(result.Notes);
+        Assert.StartsWith("GitHub answered 403 and refused to answer more. Without signing in it allows 60 requests an hour from one address", note);
+    }
+
+    [Fact]
+    public async Task AListOfFilesInAnotherForm_IsNotTakenForAnEmptyRepository()
+    {
+        var handler = new GitHub(request => request.RequestUri!.PathAndQuery switch
+        {
+            "/repos/asha-verma/job-hunter" => Json(Repo("asha-verma", "job-hunter")),
+            "/repos/asha-verma/job-hunter/git/trees/main?recursive=1" => Json("[]"),
+            "/repos/asha-verma/job-hunter/readme" => Json("""{"message":"Not Found"}""", HttpStatusCode.NotFound),
+            _ => Json("{}")
+        });
+        var source = new GitHubPublicSource(new HttpClient(handler), NullLogger<GitHubPublicSource>.Instance);
+
+        var result = await source.ReadAsync(new PortfolioRequest(null, [new RepositoryName("asha-verma", "job-hunter")], 6), CancellationToken.None);
+
+        var repo = Assert.Single(result.Repositories);
+        Assert.Equal((false, true), (repo.FilesRead, repo.ReadmeRead));
+        Assert.Contains("The files of asha-verma/job-hunter could not be read: GitHub gave an answer that could not be read.", result.Notes);
     }
 
     [Fact]

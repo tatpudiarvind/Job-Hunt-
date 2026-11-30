@@ -63,7 +63,8 @@ export interface ProfileReviewSummary { id: string; createdAt: string; origin: '
 /** What was read from LinkedIn's export for the user to check. Nothing of it was stored. */
 export interface LinkedInExport { fileName: string; headline: string | null; about: string | null; experience: string | null; skills: string | null; featured: string | null; notes: string[]; }
 /** One rule of a repository's scorecard, with the path, address or text that shows it. */
-export interface RepositoryCheck { key: string; label: string; passed: boolean; evidence: string | null; }
+/** One check of the scorecard. `passed` is null when it could not be made: GitHub did not answer for the part it needs. */
+export interface RepositoryCheck { key: string; label: string; passed: boolean | null; evidence: string | null; }
 export interface LanguageShare { language: string; percent: number; }
 export interface RepositoryReview {
   fullName: string; url: string; defaultBranch: string | null; description: string | null; homepage: string | null; topics: string[];

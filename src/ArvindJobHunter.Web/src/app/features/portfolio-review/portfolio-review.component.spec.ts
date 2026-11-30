@@ -101,4 +101,26 @@ describe('PortfolioReviewComponent', () => {
     expect(page.querySelector('[data-testid="skill-s1"]')!.textContent).toContain('Added, unverified');
     expect(page.querySelector('[data-testid="skill-s1"] button')).toBeNull();
   });
+
+  it('shows a check GitHub did not answer for as not checked, not as missing, and says what the score rests on', async () => {
+    const repo = review.repositories[0];
+    const partial: PortfolioReview = {
+      ...review, pinOrder: [],
+      repositories: [{ ...repo, score: 100, checks: [{ key: 'tests', label: 'Tests', passed: null, evidence: null }, { key: 'licence', label: 'A licence', passed: true, evidence: 'MIT' }], gaps: [] }]
+    };
+    await render([partial]);
+
+    const card = page.querySelector('[data-testid="repo-asha-verma/job-hunter"]')!;
+    const items = Array.from(card.querySelectorAll('.checks li'));
+    expect(items[0].textContent).toContain('Tests · not checked');
+    expect(items[0].querySelector('[aria-label]')!.getAttribute('aria-label')).toBe('not checked');
+    expect(items[0].classList.contains('passed')).toBe(false);
+    expect(items[1].querySelector('[aria-label]')!.getAttribute('aria-label')).toBe('met');
+    expect(card.querySelector('[data-testid="partial-score"]')!.textContent).toContain('from 1 of 2 checks');
+    expect(page.querySelector('[data-testid="pin-order"]')).toBeNull();
+
+    // A repository whose every check was made says nothing more about its score.
+    await render([review]);
+    expect(page.querySelector('[data-testid="partial-score"]')).toBeNull();
+  });
 });

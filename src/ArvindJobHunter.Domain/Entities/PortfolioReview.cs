@@ -26,7 +26,7 @@ public sealed record PortfolioReview(
 
 /// <summary>
 /// One repository as the review saw it, with each check (<see cref="RepositoryCheck"/>) and its evidence. <see cref="Score"/>
-/// is the share of checks it meets, out of 100.
+/// is the share of the checks that could be made that it meets, out of 100.
 /// </summary>
 public sealed record RepositoryReview(
     string FullName,
@@ -41,12 +41,19 @@ public sealed record RepositoryReview(
     IReadOnlyList<LanguageShare> Languages,
     IReadOnlyList<RepositoryCheck> Checks,
     int Score,
-    IReadOnlyList<string> Gaps);
+    IReadOnlyList<string> Gaps)
+{
+    /// <summary>Whether every check could be made: only then can its score be compared with another repository's.</summary>
+    public bool IsComplete() => Checks.All(check => check.Passed is not null);
+}
 
 public sealed record LanguageShare(string Language, int Percent);
 
-/// <summary>One rule of the scorecard: whether the repository meets it, and the path, address or text that shows it.</summary>
-public sealed record RepositoryCheck(string Key, string Label, bool Passed, string? Evidence);
+/// <summary>
+/// One rule of the scorecard: whether the repository meets it, and the path, address or text that shows it.
+/// <see cref="Passed"/> is null when the check could not be made, because GitHub did not answer for the part it needs.
+/// </summary>
+public sealed record RepositoryCheck(string Key, string Label, bool? Passed, string? Evidence);
 
 /// <summary>
 /// A skill the repositories evidence, with where. <see cref="Status"/> is PROPOSED, ADDED (the user added it as an

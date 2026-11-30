@@ -180,7 +180,7 @@ function blankProfile(): CandidateProfile {
     .changes { margin: 0; padding: 0; list-style: none; display: grid; gap: .6rem; }
     .changes li { display: grid; gap: .1rem; overflow-wrap: anywhere; }
     @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
-    @media (max-width: 640px) { .fact { flex-direction: column; } }
+    @media (max-width: 640px) { .fact { flex-direction: column; } .fact .main { flex: 0 0 auto; width: 100%; } }
   `]
 })
 export class ProfileComponent {

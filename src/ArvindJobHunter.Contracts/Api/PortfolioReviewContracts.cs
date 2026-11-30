@@ -3,7 +3,7 @@ namespace ArvindJobHunter.Contracts.Api;
 /// <summary>A GitHub account, repositories (owner/name or their github.com address), or both. Only public data is read.</summary>
 public sealed record PortfolioReviewRequest(string? Username, IReadOnlyList<string>? Repositories);
 
-public sealed record RepositoryCheckResponse(string Key, string Label, bool Passed, string? Evidence);
+public sealed record RepositoryCheckResponse(string Key, string Label, bool? Passed, string? Evidence);
 
 public sealed record LanguageShareResponse(string Language, int Percent);
 
