@@ -28,7 +28,10 @@ const facts: CandidateFact[] = [
 ];
 
 describe('ProfileComponent', () => {
-  let api: { profile: ReturnType<typeof vi.fn>; facts: ReturnType<typeof vi.fn>; verifyFact: ReturnType<typeof vi.fn>; updateFact: ReturnType<typeof vi.fn> };
+  let api: {
+    profile: ReturnType<typeof vi.fn>; facts: ReturnType<typeof vi.fn>; verifyFact: ReturnType<typeof vi.fn>; updateFact: ReturnType<typeof vi.fn>;
+    similarFacts: ReturnType<typeof vi.fn>; mergeFacts: ReturnType<typeof vi.fn>; deleteFact: ReturnType<typeof vi.fn>;
+  };
   let notify: { success: ReturnType<typeof vi.fn>; info: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn>; confirm: ReturnType<typeof vi.fn> };
 
   async function open(url: string) {
@@ -43,7 +46,8 @@ describe('ProfileComponent', () => {
     api = {
       profile: vi.fn().mockResolvedValue(profile), facts: vi.fn().mockResolvedValue(facts), verifyFact: vi.fn().mockResolvedValue(facts[1]),
       // The API answers with the fact as it is after the edit: reworded and no longer verified.
-      updateFact: vi.fn().mockResolvedValue({ ...facts[0], value: 'Led a team of six', isVerified: false, verifiedAt: null })
+      updateFact: vi.fn().mockResolvedValue({ ...facts[0], value: 'Led a team of six', isVerified: false, verifiedAt: null }),
+      similarFacts: vi.fn().mockResolvedValue([]), mergeFacts: vi.fn().mockResolvedValue(facts[1]), deleteFact: vi.fn().mockResolvedValue(undefined)
     };
     notify = { success: vi.fn(), info: vi.fn(), error: vi.fn(), confirm: vi.fn() };
     TestBed.configureTestingModule({
@@ -119,5 +123,86 @@ describe('ProfileComponent', () => {
     expect(api.verifyFact).not.toHaveBeenCalled();
     expect(notify.success).toHaveBeenCalledWith('Wording saved. The fact is unverified until you verify the new wording.');
     expect(page.querySelector('[data-testid="fact-edit"]')).toBeNull();
+  });
+
+  it('points out facts that may say the same thing, and merges only into the fact the user picks, once confirmed', async () => {
+    const typed = fact('typed-csharp', 'C# (.NET)', { sourceType: 'MANUAL', sourceReference: 'typed in', isVerified: true, verifiedAt: '2026-11-20T09:00:00Z', needsReview: false });
+    api.facts.mockResolvedValue([...facts, typed]);
+    api.similarFacts.mockResolvedValue([{ firstId: 'imported', secondId: 'typed-csharp' }]);
+    notify.confirm.mockResolvedValue(false);
+    const { harness, page } = await open('/profile');
+
+    const hints = Array.from(page.querySelectorAll('[data-testid="similar-hint"]'));
+    expect(hints.map(hint => hint.closest('.fact')!.querySelector('b')!.textContent)).toEqual(['C#', 'C# (.NET)']);
+    expect(hints[0].textContent).toContain('May say the same as C# (.NET), which is verified.');
+    expect(hints[1].textContent).toContain('May say the same as C#.');
+    expect(api.mergeFacts).not.toHaveBeenCalled();
+
+    // Keeping the unverified fact would leave this claim unused: the dialog says so, and nothing happens on "no".
+    hints[0].querySelector('button')!.click();
+    await new Promise(resolve => setTimeout(resolve));
+    const warned = notify.confirm.mock.calls[0][0];
+    expect(warned.danger).toBe(true);
+    expect(warned.message).toContain('“C# (.NET)” is verified and “C#” is not, so this claim is not used until you verify “C#”.');
+    expect(api.mergeFacts).not.toHaveBeenCalled();
+
+    notify.confirm.mockResolvedValue(true);
+    hints[1].querySelector('button')!.click();
+    await new Promise(resolve => setTimeout(resolve));
+    harness.detectChanges();
+
+    const kept = notify.confirm.mock.calls[1][0];
+    expect(kept.danger).toBe(false);
+    expect(kept.message).toContain('“C#” will be removed. The documents it was read from are kept with “C# (.NET)”, which keeps its own wording and stays verified.');
+    expect(api.mergeFacts).toHaveBeenCalledTimes(1);
+    expect(api.mergeFacts).toHaveBeenCalledWith('typed-csharp', 'imported');
+    expect(api.verifyFact).not.toHaveBeenCalled();
+    expect(notify.success).toHaveBeenCalledWith('Merged into “C# (.NET)”.');
+  });
+
+  it('merges any fact of the same type that the user chooses into the fact whose form is open', async () => {
+    const certification = fact('cert', 'Kubernetes', { factType: 'CERTIFICATION', sourceType: 'MANUAL', needsReview: false });
+    api.facts.mockResolvedValue([...facts, certification]);
+    notify.confirm.mockResolvedValue(true);
+    const { harness, component, page } = await open('/profile');
+
+    const mergeButtons = page.querySelectorAll<HTMLButtonElement>('.fact button[aria-label="Merge with another fact"]');
+    // Nothing else is a certification, so there is nothing to merge it with.
+    expect(mergeButtons[3].disabled).toBe(true);
+    expect(component.sameType(facts[2]).map(f => f.name)).toEqual(['Leadership', 'C#']);
+
+    mergeButtons[2].click();
+    harness.detectChanges();
+    await harness.fixture.whenStable();
+    const form = page.querySelector<HTMLFormElement>('[data-testid="fact-merge"]')!;
+    expect(form.textContent).toContain('kept with “Kubernetes”, which keeps its wording and its verification');
+    component.mergeWith = 'imported';
+    form.dispatchEvent(new Event('submit'));
+    await new Promise(resolve => setTimeout(resolve));
+    harness.detectChanges();
+
+    expect(api.mergeFacts).toHaveBeenCalledTimes(1);
+    expect(api.mergeFacts).toHaveBeenCalledWith('earlier', 'imported');
+    expect(page.querySelector('[data-testid="fact-merge"]')).toBeNull();
+  });
+
+  it('shows the facts without hints when the hints cannot be read', async () => {
+    api.similarFacts.mockRejectedValue(new Error('offline'));
+    const { page } = await open('/profile');
+
+    expect(page.querySelectorAll('.fact').length).toBe(3);
+    expect(page.querySelector('[data-testid="similar-hint"]')).toBeNull();
+    expect(page.querySelector('.alert.error')).toBeNull();
+  });
+
+  it('says before deleting a fact that the activity log keeps a record of it', async () => {
+    notify.confirm.mockResolvedValue(true);
+    const { page } = await open('/profile');
+
+    page.querySelectorAll<HTMLButtonElement>('.fact button[aria-label="Delete"]')[1].click();
+    await new Promise(resolve => setTimeout(resolve));
+
+    expect(notify.confirm.mock.calls[0][0].message).toBe('"C#" will be removed and no longer used for matching. The activity log keeps a record of what it said and where it came from.');
+    expect(api.deleteFact).toHaveBeenCalledWith('imported');
   });
 });

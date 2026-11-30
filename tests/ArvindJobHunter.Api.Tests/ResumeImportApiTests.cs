@@ -381,6 +381,44 @@ public sealed class ResumeImportApiTests
     }
 
     [Fact]
+    public async Task Confirm_StoresAFactInTheUsersWords_StillUnverified_AndRefusesWordingForAFactThatWasNotAccepted()
+    {
+        using var factory = new ImportApiFactory();
+        var client = await SignedInClientAsync(factory);
+        await UploadAsync(client, TestDocuments.Docx(Resume));
+        var preview = await PreviewAsync(client);
+        var previewId = preview.GetProperty("previewId").GetGuid();
+        var job = Id(Item(preview, "EXPERIENCE", "2021-Present Senior Backend Engineer at Contoso"));
+        var skill = Id(Item(preview, "SKILL", "C#"));
+
+        var notAccepted = await client.PostAsJsonAsync("/api/candidate-profile/import/confirm", new
+        {
+            previewId,
+            acceptedItemIds = new[] { skill },
+            editedItems = new[] { new { itemId = job, name = "Senior Backend Engineer at Contoso", value = "Senior Backend Engineer at Contoso" } }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, notAccepted.StatusCode);
+        Assert.Contains("was reworded but not accepted", await notAccepted.Content.ReadAsStringAsync());
+        await AssertNothingSavedAsync(client, factory.DataDirectory);
+
+        var confirmed = await client.PostAsJsonAsync("/api/candidate-profile/import/confirm", new
+        {
+            previewId,
+            acceptedItemIds = new[] { job },
+            editedItems = new[] { new { itemId = job, name = "Senior Backend Engineer at Contoso", value = "Senior Backend Engineer at Contoso since 2021" } }
+        });
+
+        Assert.True(confirmed.IsSuccessStatusCode, await confirmed.Content.ReadAsStringAsync());
+        var fact = Assert.Single(await FactsAsync(client));
+        Assert.Equal(("Senior Backend Engineer at Contoso", "Senior Backend Engineer at Contoso since 2021"), (fact.GetProperty("name").GetString(), fact.GetProperty("value").GetString()));
+        Assert.False(fact.GetProperty("isVerified").GetBoolean());
+        Assert.True(fact.GetProperty("needsReview").GetBoolean());
+        // The evidence is the resume's own line, so the user can compare it with their wording before verifying.
+        Assert.Equal("2021-Present Senior Backend Engineer at Contoso", Assert.Single(fact.GetProperty("provenance").EnumerateArray()).GetProperty("excerpt").GetString());
+        Assert.DoesNotContain("FACT_VERIFIED", await AuditActionsAsync(client));
+    }
+
+    [Fact]
     public async Task ImportEndpoints_RequireSignIn_AndAResumeOnFile()
     {
         using var factory = new ImportApiFactory();

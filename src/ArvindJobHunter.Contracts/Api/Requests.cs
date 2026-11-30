@@ -31,6 +31,12 @@ public sealed record UpdateFactRequest(
     [property: Required] string Name,
     [property: Required] string Value);
 
+/// <summary>
+/// The fact that says the same as the fact in the route. It is removed, and the documents it was read from are kept
+/// with the fact in the route, whose wording and verification do not change.
+/// </summary>
+public sealed record MergeFactsRequest([property: Required] Guid MergeFactId);
+
 public sealed record CreateJobRequest(
     [property: Required, MaxLength(200)] string Title,
     [property: Required, MaxLength(200)] string Company,

@@ -402,4 +402,133 @@ public sealed class CandidateFactServiceTests
         Assert.False(edited!.IsVerified);
         Assert.Equal("SKILL:Kubernets -> Kubernetes; unverified", auditStore.Events[^1].Details);
     }
+
+    [Fact]
+    public async Task MergeAsync_KeepsOneFact_WithTheOthersDocuments_AndItsOwnWordingAndVerification()
+    {
+        var kept = await service.AddAsync("SKILL", "REST APIs", "Designed REST APIs", "Performance review 2025", User, CancellationToken.None);
+        await service.SetVerificationAsync(kept.Id, true, User, CancellationToken.None);
+        var other = await service.AddImportedAsync("SKILL", "REST API", "REST API", CandidateFact.ResumeSource, Source, User, CancellationToken.None);
+
+        var merged = await service.MergeAsync(kept.Id, other.Id, User, CancellationToken.None);
+
+        Assert.Equal((kept.Id, "REST APIs", "Designed REST APIs"), (merged!.Id, merged.Name, merged.Value));
+        Assert.True(merged.IsTrusted());
+        Assert.Equal(Source, Assert.Single(merged.Provenance));
+        Assert.Equal(merged, Assert.Single(await facts.ListAsync(CancellationToken.None)));
+        var entry = auditStore.Events[^1];
+        Assert.Equal(("FACT_MERGED", "CandidateFact", kept.Id.ToString(), User), (entry.Action, entry.TargetType, entry.TargetId, entry.UserId));
+        Assert.Equal("SKILL:REST API; unverified; read from resume.docx, paragraph 4 -> merged into SKILL:REST APIs, which stays verified; 1 source(s) added", entry.Details);
+    }
+
+    [Fact]
+    public async Task MergeAsync_NeverVerifies_EvenWhenTheRemovedFactWasVerified()
+    {
+        var kept = await service.AddImportedAsync("SKILL", "Angular", "Angular", CandidateFact.ResumeSource, Source, User, CancellationToken.None);
+        var other = await service.AddAsync("SKILL", "Angular 17", "Angular 17", "Performance review 2025", User, CancellationToken.None);
+        await service.SetVerificationAsync(other.Id, true, User, CancellationToken.None);
+
+        var merged = await service.MergeAsync(kept.Id, other.Id, User, CancellationToken.None);
+
+        Assert.False(merged!.IsVerified);
+        Assert.Null(merged.VerifiedBy);
+        Assert.Empty(await service.ListVerifiedAsync(CancellationToken.None));
+        Assert.Equal(1, await service.CountNeedingReviewAsync(CancellationToken.None));
+        Assert.Single(Actions, action => action == "FACT_VERIFIED");
+        Assert.Equal("SKILL:Angular 17; verified; typed in; source: Performance review 2025 -> merged into SKILL:Angular, which stays unverified; 0 source(s) added",
+            auditStore.Events[^1].Details);
+    }
+
+    [Fact]
+    public async Task MergeAsync_RefusesTheFactItselfAndAnotherType_WithoutChangingAnything_AndAnUnknownFactIsNotFound()
+    {
+        var skill = await service.AddAsync("SKILL", "Azure", "Azure", "typed in", User, CancellationToken.None);
+        var certification = await service.AddAsync("CERTIFICATION", "Azure", "AZ-204", "typed in", User, CancellationToken.None);
+        var (writes, events) = (facts.Writes, auditStore.Events.Count);
+
+        await Assert.ThrowsAsync<FactMergeException>(() => service.MergeAsync(skill.Id, skill.Id, User, CancellationToken.None));
+        var refused = await Assert.ThrowsAsync<FactMergeException>(() => service.MergeAsync(skill.Id, certification.Id, User, CancellationToken.None));
+        Assert.Equal("Only facts of one type can be merged: “Azure” is SKILL and “Azure” is CERTIFICATION.", refused.Message);
+        Assert.Null(await service.MergeAsync(skill.Id, Guid.NewGuid(), User, CancellationToken.None));
+        Assert.Null(await service.MergeAsync(Guid.NewGuid(), skill.Id, User, CancellationToken.None));
+
+        Assert.Equal((writes, events), (facts.Writes, auditStore.Events.Count));
+        Assert.Equal(2, (await facts.ListAsync(CancellationToken.None)).Count);
+    }
+
+    [Fact]
+    public async Task DeleteAsync_KeepsInTheAuditTrailWhatTheFactSaid_WhetherItWasVerified_AndWhereItCameFrom()
+    {
+        var imported = await service.AddImportedAsync("SKILL", "C#", "C#", CandidateFact.ResumeSource, Source, User, CancellationToken.None);
+        await service.SetVerificationAsync(imported.Id, true, User, CancellationToken.None);
+        var longName = new string('x', 1000);
+        var typedIn = await service.AddAsync("ACHIEVEMENT", longName, longName, "typed in", User, CancellationToken.None);
+
+        Assert.True(await service.DeleteAsync(imported.Id, User, CancellationToken.None));
+        var entry = auditStore.Events[^1];
+        Assert.Equal(("FACT_DELETED", imported.Id.ToString(), User), (entry.Action, entry.TargetId, entry.UserId));
+        Assert.Equal("SKILL:C#; verified; read from resume.docx, paragraph 4", entry.Details);
+
+        Assert.True(await service.DeleteAsync(typedIn.Id, User, CancellationToken.None));
+        Assert.Equal(600, auditStore.Events[^1].Details!.Length);
+        Assert.EndsWith("…", auditStore.Events[^1].Details);
+
+        var count = auditStore.Events.Count;
+        Assert.False(await service.DeleteAsync(imported.Id, User, CancellationToken.None));
+        Assert.Equal(count, auditStore.Events.Count);
+    }
+}
+
+public sealed class SimilarFactsTests
+{
+    [Theory]
+    [InlineData("Angular", "Angular 17")]
+    [InlineData("Angular", "Angular 17 (LTS)")]
+    [InlineData("Java 8", "Java 17")]
+    [InlineData("Python", "Python 3.12")]
+    [InlineData("Terraform", "Terraform v1.5")]
+    [InlineData("C#", "C# (.NET)")]
+    [InlineData("REST API", "REST APIs")]
+    [InlineData("Kubernetes", "kubernetes.")]
+    [InlineData("Azure  DevOps", "azure devops")]
+    [InlineData("Led a team of five engineers at Contoso", "Led a team of five engineers at Contoso.")]
+    public void TheSameWords_OnceCaseSpacingAPluralAndAVersionOrANoteAtTheEndAreSetAside_MaySayTheSame(string first, string second)
+    {
+        Assert.True(SimilarFacts.Similar(first, second));
+        Assert.True(SimilarFacts.Similar(second, first));
+    }
+
+    [Theory]
+    [InlineData("Azure", "Azure DevOps")]
+    [InlineData("SQL", "SQL Server")]
+    [InlineData("GitHub", "GitHub Actions")]
+    [InlineData("ASP.NET", "ASP.NET Core")]
+    [InlineData("Java", "JavaScript")]
+    [InlineData("C", "C#")]
+    [InlineData("C", "C++")]
+    [InlineData("Go", "Google")]
+    [InlineData("17", "Angular 17")]
+    // A name of more than four words is a sentence: a number at its end is part of what it says.
+    [InlineData("Engineer at Contoso from 2019 to 2021", "Engineer at Contoso from 2019 to 2023")]
+    [InlineData("", "C#")]
+    [InlineData("   ", " ")]
+    public void OtherWords_AreAnotherClaim(string first, string second)
+    {
+        Assert.False(SimilarFacts.Similar(first, second));
+        Assert.False(SimilarFacts.Similar(second, first));
+    }
+
+    [Fact]
+    public void Find_PairsFactsOfOneTypeOnly_EachPairOnce()
+    {
+        var angular = CandidateFact.Create("SKILL", "Angular", "Angular", "typed in");
+        var angular17 = CandidateFact.Create("SKILL", "Angular 17", "Angular 17", "resume.docx", CandidateFact.ResumeSource);
+        var course = CandidateFact.Create("CERTIFICATION", "Angular", "Angular course", "typed in");
+        var azure = CandidateFact.Create("SKILL", "Azure", "Azure", "typed in");
+        var azureDevOps = CandidateFact.Create("SKILL", "Azure DevOps", "Azure DevOps", "typed in");
+
+        var pair = Assert.Single(SimilarFacts.Find([angular, angular17, course, azure, azureDevOps]));
+
+        Assert.Equal((angular.Id, angular17.Id), (pair.First.Id, pair.Second.Id));
+    }
 }

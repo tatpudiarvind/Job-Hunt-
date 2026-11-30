@@ -75,7 +75,7 @@ Open **Profile**. The app only uses facts that are marked **verified** for match
 3. The app shows what it found. **Nothing has been saved at this point**, and nothing is ticked for you. Each item shows the line of the resume it was taken from.
    - **Profile**: name, current role and current company as the resume gives them, beside what your profile says now. Tick a field to use the resume's value.
    - **LinkedIn URL**: tick it to use the address written in the resume on application forms. An address you typed in Settings always takes priority.
-   - **New facts**: tick the ones you want to add.
+   - **New facts**: tick the ones you want to add. To store one in your own words, click **Reword**, change the text and click **Use this wording**: the fact is ticked and marked "your wording". It is still stored unverified, and the resume's line stays with it as its evidence. **Use the resume's words** undoes the rewording.
    - **Different from your profile**: you already have this fact with other wording. Yours is kept unless you tick the row.
    - **Already on your profile**: not added again. Ticking a row records the resume as one more source for the fact.
    - **Left out**: text the AI provider returned that your resume does not support as it stands, each with the reason: for example it is not written in the resume, it is written but not under a Certifications heading, or the resume names it only where it rules something out ("no", "not", "without"). These cannot be added from this page. If one is true, add it yourself (see "Add facts yourself" below).
@@ -99,6 +99,16 @@ A job keeps the match it was given when it was analysed. When your verified skil
 ### Correct a fact
 
 Click the pencil (**Edit wording**) on a fact, change its name or value and click **Save wording**. A reworded fact is no longer the one you verified, so it becomes unverified and is not used until you mark the new wording verified. Its type and its source stay as they were.
+
+### Merge facts that say the same thing
+
+Two facts can say one thing in two ways, for example "REST API" from one resume and "REST APIs" from another. The Profile page points out such pairs under each of the two facts ("May say the same as …"): facts of one type whose words are the same once letter case, a plural "s", a full stop, or a version or note at the end of a short name ("Angular 17", "C# (.NET)") are set aside. Different words are not pointed out, because they usually name different things: "Azure" and "Azure DevOps", "ASP.NET" and "ASP.NET Core".
+
+Click **Merge it into this one** under the fact you want to keep, or use the merge button on any fact and choose another fact of the same type. After you confirm, the other fact is removed and the documents it was read from are kept with the fact you kept. That fact keeps its own wording and its own verification: a merge never makes a fact verified. If you keep an unverified fact and remove a verified one, the dialog warns you that the claim is not used until you verify the fact you kept.
+
+### Delete a fact
+
+Click the bin on a fact that is wrong. It is removed and no longer used. The activity log keeps a record of what it said, whether it was verified and where it came from.
 
 The more verified facts you add, the better the matching and tailoring.
 

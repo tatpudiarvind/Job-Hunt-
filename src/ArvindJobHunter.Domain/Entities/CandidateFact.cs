@@ -101,6 +101,30 @@ public sealed record CandidateFact(
         return SetVerification(false) with { Name = newName, Value = newValue };
     }
 
+    /// <summary>
+    /// Takes in another fact that the user says is the same claim. The documents the other was read from are
+    /// recorded with this fact, oldest first and at most <see cref="MaxSources"/>; a document both were read from is
+    /// listed once, as this fact recorded it. The wording, the type and the verification are this fact's own: the
+    /// claim in these words is the one the user did or did not verify, so a merge never makes a fact trusted.
+    /// Returns this fact unchanged when the other adds no document.
+    /// </summary>
+    public CandidateFact MergeFrom(CandidateFact other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        if (other.Id == Id) throw new ArgumentException("A fact cannot be merged with itself.", nameof(other));
+        if (!string.Equals(FactType, other.FactType, StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException($"Only facts of one type can be merged: this is {FactType}, the other {other.FactType}.", nameof(other));
+
+        var added = other.Provenance
+            .Where(source => !HasSourceDocument(source.DocumentHash))
+            .DistinctBy(source => source.DocumentHash, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        if (added.Count == 0) return this;
+        var sources = Provenance.Concat(added).OrderBy(source => source.ImportedAt).ToList();
+        if (sources.Count > MaxSources) sources = sources.Skip(sources.Count - MaxSources).ToList();
+        return this with { Provenance = sources, UpdatedAt = DateTimeOffset.UtcNow };
+    }
+
     /// <summary>True when the user typed the fact in, as opposed to it being read from a document.</summary>
     public bool IsManual() => string.Equals(SourceType, ManualSource, StringComparison.OrdinalIgnoreCase);
 

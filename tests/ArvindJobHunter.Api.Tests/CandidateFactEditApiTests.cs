@@ -5,7 +5,10 @@ using System.Text.Json;
 
 namespace ArvindJobHunter.Api.Tests;
 
-/// <summary>A fact can be reworded, and a reworded fact is unverified: it is used nowhere until the user verifies the new wording.</summary>
+/// <summary>
+/// A fact can be reworded, and a reworded fact is unverified: it is used nowhere until the user verifies the new
+/// wording. Two facts that say the same can be merged, which never makes a fact verified either.
+/// </summary>
 public sealed class CandidateFactEditApiTests
 {
     [Fact]
@@ -72,6 +75,64 @@ public sealed class CandidateFactEditApiTests
         // None of the refused requests changed the fact.
         var stored = Assert.Single((await client.GetFromJsonAsync<JsonElement>("/api/candidate-profile/facts")).EnumerateArray());
         Assert.Equal(("C#", "C#", true), (stored.GetProperty("name").GetString(), stored.GetProperty("value").GetString(), stored.GetProperty("isVerified").GetBoolean()));
+    }
+
+    [Fact]
+    public async Task MergingTwoFacts_KeepsTheChosenOne_InItsOwnWordingAndVerification_AndNoMoreSimilarFactsAreListed()
+    {
+        using var factory = new ApiFactory();
+        var client = await SignedInClientAsync(factory);
+        var kept = await AddSkillAsync(client, "REST APIs");
+        var other = await AddVerifiedSkillAsync(client, "REST API");
+        await AddSkillAsync(client, "Azure");
+        await AddSkillAsync(client, "Azure DevOps");
+
+        var pair = Assert.Single((await client.GetFromJsonAsync<JsonElement>("/api/candidate-profile/facts/similar")).EnumerateArray());
+        Assert.Equal(new[] { kept, other }.Order(), new[] { pair.GetProperty("firstId").GetGuid(), pair.GetProperty("secondId").GetGuid() }.Order());
+
+        var merged = await client.PostAsJsonAsync($"/api/candidate-profile/facts/{kept}/merge", new { mergeFactId = other });
+
+        Assert.True(merged.IsSuccessStatusCode, await merged.Content.ReadAsStringAsync());
+        var fact = await merged.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal((kept, "REST APIs", false), (fact.GetProperty("id").GetGuid(), fact.GetProperty("name").GetString(), fact.GetProperty("isVerified").GetBoolean()));
+        var names = (await client.GetFromJsonAsync<JsonElement>("/api/candidate-profile/facts")).EnumerateArray().Select(f => f.GetProperty("name").GetString()!).Order();
+        Assert.Equal(["Azure", "Azure DevOps", "REST APIs"], names);
+        // The verified fact was removed and the one kept was never verified: nothing is used until the user verifies it.
+        Assert.Equal(0, (await client.GetFromJsonAsync<JsonElement>("/api/dashboard")).GetProperty("verifiedFacts").GetInt32());
+        Assert.Empty((await client.GetFromJsonAsync<JsonElement>("/api/candidate-profile/facts/similar")).EnumerateArray());
+        var audit = (await client.GetFromJsonAsync<JsonElement>("/api/audit-logs")).EnumerateArray().Single(e => e.GetProperty("action").GetString() == "FACT_MERGED");
+        Assert.Equal(kept.ToString(), audit.GetProperty("targetId").GetString());
+        Assert.Equal("SKILL:REST API; verified; typed in; source: Test setup -> merged into SKILL:REST APIs, which stays unverified; 0 source(s) added",
+            audit.GetProperty("details").GetString());
+    }
+
+    [Fact]
+    public async Task AMerge_NeedsTwoFactsOfOneTypeThatExist_AndASignedInUser()
+    {
+        using var factory = new ApiFactory();
+        var client = await SignedInClientAsync(factory);
+        var skill = await AddVerifiedSkillAsync(client, "Azure");
+        var certification = await AddSkillAsync(client, "Azure", "CERTIFICATION");
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"/api/candidate-profile/facts/{skill}/merge", new { mergeFactId = skill })).StatusCode);
+        var otherType = await client.PostAsJsonAsync($"/api/candidate-profile/facts/{skill}/merge", new { mergeFactId = certification });
+        Assert.Equal(HttpStatusCode.BadRequest, otherType.StatusCode);
+        Assert.Contains("Only facts of one type can be merged", await otherType.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync($"/api/candidate-profile/facts/{skill}/merge", new { mergeFactId = Guid.NewGuid() })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PostAsJsonAsync($"/api/candidate-profile/facts/{Guid.NewGuid()}/merge", new { mergeFactId = skill })).StatusCode);
+        var anonymous = factory.CreateClient();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.PostAsJsonAsync($"/api/candidate-profile/facts/{skill}/merge", new { mergeFactId = certification })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/candidate-profile/facts/similar")).StatusCode);
+
+        Assert.Equal(2, (await client.GetFromJsonAsync<JsonElement>("/api/candidate-profile/facts")).GetArrayLength());
+        Assert.DoesNotContain((await client.GetFromJsonAsync<JsonElement>("/api/audit-logs")).EnumerateArray(), e => e.GetProperty("action").GetString() == "FACT_MERGED");
+    }
+
+    private static async Task<Guid> AddSkillAsync(HttpClient client, string name, string factType = "SKILL")
+    {
+        var created = await client.PostAsJsonAsync("/api/candidate-profile/facts", new { factType, name, value = name, sourceReference = "Test setup" });
+        created.EnsureSuccessStatusCode();
+        return (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
     }
 
     private static async Task<HttpClient> SignedInClientAsync(ApiFactory factory)

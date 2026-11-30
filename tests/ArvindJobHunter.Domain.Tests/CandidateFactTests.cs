@@ -233,6 +233,79 @@ public sealed class CandidateFactTests
     }
 
     [Fact]
+    public void MergeFrom_TakesInTheOtherFactsDocuments_AndKeepsItsOwnWordingAndVerification()
+    {
+        var user = Guid.NewGuid();
+        var kept = CandidateFact.CreateImported("SKILL", "REST APIs", "REST APIs", CandidateFact.ResumeSource, Source()).SetVerification(true, user);
+        var other = CandidateFact.CreateImported("skill", "REST API", "REST API", CandidateFact.ResumeSource, Source(OtherHash, excerpt: "REST API design"));
+
+        var merged = kept.MergeFrom(other);
+
+        Assert.Equal((kept.Id, kept.FactType, kept.Name, kept.Value, kept.SourceType, kept.SourceReference, kept.CreatedAt),
+            (merged.Id, merged.FactType, merged.Name, merged.Value, merged.SourceType, merged.SourceReference, merged.CreatedAt));
+        Assert.True(merged.IsTrusted());
+        Assert.Equal((user, kept.VerifiedAt), (merged.VerifiedBy, merged.VerifiedAt));
+        Assert.Equal([Hash, OtherHash], merged.Provenance.Select(p => p.DocumentHash));
+        Assert.Equal("REST API design", merged.Provenance[1].Excerpt);
+    }
+
+    [Fact]
+    public void MergeFrom_NeverMakesAFactTrusted_NotEvenWhenTheOtherIsVerified()
+    {
+        var unverified = CandidateFact.CreateImported("SKILL", "Angular", "Angular", CandidateFact.ResumeSource, Source());
+        var verified = CandidateFact.CreateImported("SKILL", "Angular 17", "Angular 17", CandidateFact.ResumeSource, Source(OtherHash)).SetVerification(true, Guid.NewGuid());
+
+        var merged = unverified.MergeFrom(verified);
+
+        Assert.Equal(2, merged.Provenance.Count);
+        Assert.False(merged.IsVerified);
+        Assert.Null(merged.VerifiedBy);
+        Assert.Null(merged.VerifiedAt);
+        Assert.False(merged.IsTrusted());
+        Assert.True(merged.NeedsReview());
+    }
+
+    [Fact]
+    public void MergeFrom_ListsADocumentBothWereReadFromOnce_AsThisFactRecordedIt_AndChangesNothingWhenThereIsNoOtherDocument()
+    {
+        var kept = CandidateFact.CreateImported("SKILL", "C#", "C#", CandidateFact.ResumeSource, Source());
+        var sameDocument = CandidateFact.CreateImported("SKILL", "C# (.NET)", "C# (.NET)", CandidateFact.ResumeSource, Source(Hash.ToUpperInvariant(), excerpt: "C# (.NET)"));
+        var typedIn = CandidateFact.Create("SKILL", "C# 12", "C# 12", "typed in");
+
+        Assert.Same(kept, kept.MergeFrom(sameDocument));
+        Assert.Same(kept, kept.MergeFrom(typedIn));
+        Assert.Equal("C#, Azure, Kubernetes", Assert.Single(kept.Provenance).Excerpt);
+    }
+
+    [Fact]
+    public void MergeFrom_KeepsTheDocumentsOldestFirst_AndOnlyTheMostRecent()
+    {
+        static DateTimeOffset At(int day) => new(2026, 11, day, 9, 0, 0, TimeSpan.Zero);
+        static FactProvenance ReadOn(int day) =>
+            FactProvenance.Create("resume.docx", day.ToString("x2").PadLeft(64, 'b'), null, null, null, FactProvenance.Heuristic, null, null, At(day));
+        var kept = CandidateFact.Create("SKILL", "C#", "C#", "typed in");
+        foreach (var day in new[] { 2, 4, 6, 8, 10, 12 }) kept = kept.WithSource(ReadOn(day));
+        var other = CandidateFact.Create("SKILL", "C# 12", "C# 12", "typed in");
+        foreach (var day in new[] { 1, 3, 5, 7, 9, 11, 13 }) other = other.WithSource(ReadOn(day));
+
+        var merged = kept.MergeFrom(other);
+
+        Assert.Equal(CandidateFact.MaxSources, merged.Provenance.Count);
+        Assert.Equal(Enumerable.Range(4, CandidateFact.MaxSources).Select(At), merged.Provenance.Select(p => p.ImportedAt));
+    }
+
+    [Fact]
+    public void MergeFrom_RefusesTheFactItself_AndAFactOfAnotherType()
+    {
+        var skill = CandidateFact.Create("SKILL", "Azure", "Azure", "typed in");
+        var certification = CandidateFact.Create("CERTIFICATION", "Azure", "AZ-204", "typed in");
+
+        Assert.Throws<ArgumentException>(() => skill.MergeFrom(skill));
+        Assert.Throws<ArgumentException>(() => skill.MergeFrom(certification));
+        Assert.Throws<ArgumentNullException>(() => skill.MergeFrom(null!));
+    }
+
+    [Fact]
     public void Matches_ComparesTypeAndName_IgnoringCaseAndSpacing()
     {
         var fact = CandidateFact.Create("SKILL", "ASP.NET  Core", "ASP.NET Core", "typed in");

@@ -5,7 +5,7 @@ import { environment } from '../../environments/environment';
 import {
   AgentRun, ApplicationPackage, ApplicationReview, ApprovalRequest, AuditEvent, CandidateFact, CandidateProfile, ConfirmResumeImportRequest, Dashboard, DataImportResult, EmailDraft, ExecutionReceipt,
   GoogleOAuthSettings, GoogleStatus, InterviewPrepPlan, Job, JobApplication, JobDiscoveryResult, JobPipelineResult, JobPostingDraft, JobSearchPreferences, JobSearchPreferencesUpdate, MasterResumeUploadResult,
-  ResumeImportPreview, ResumeImportResult, ResumePreview, ResumeVersion, Settings, SkillDemandReport, CountryProfile, SubmissionPackage, SiteSetting, SponsorshipStatus
+  ResumeImportPreview, ResumeImportResult, ResumePreview, ResumeVersion, Settings, SimilarFacts, SkillDemandReport, CountryProfile, SubmissionPackage, SiteSetting, SponsorshipStatus
 } from './models';
 
 @Injectable({ providedIn: 'root' })
@@ -29,6 +29,10 @@ export class ApiService {
   verifyFact(id: string) { return this.post<CandidateFact>(`/candidate-profile/facts/${id}/verify`); }
   invalidateFact(id: string) { return this.post<CandidateFact>(`/candidate-profile/facts/${id}/invalidate`); }
   deleteFact(id: string) { return this.delete(`/candidate-profile/facts/${id}`); }
+  /** Pairs of facts that may say the same thing. A hint for the user; nothing is merged. */
+  similarFacts() { return this.get<SimilarFacts[]>('/candidate-profile/facts/similar'); }
+  /** Removes `mergeFactId` and keeps its documents with `keptId`, whose wording and verification do not change. */
+  mergeFacts(keptId: string, mergeFactId: string) { return this.post<CandidateFact>(`/candidate-profile/facts/${keptId}/merge`, { mergeFactId }); }
 
   /**
    * Reads the master resume and returns what it would add. Nothing is saved.

@@ -50,6 +50,22 @@ public static class CandidateFactEndpoints
         group.MapDelete("/{id:guid}", async Task<IResult> (Guid id, ClaimsPrincipal user, CandidateFactService service, CancellationToken ct) =>
             await service.DeleteAsync(id, user.UserId(), ct) ? Results.NoContent() : Results.NotFound());
 
+        group.MapGet("/similar", async (CandidateFactService service, CancellationToken ct) =>
+            (await service.ListSimilarAsync(ct)).Select(pair => new SimilarFactsResponse(pair.First.Id, pair.Second.Id)).ToList());
+
+        // The fact in the route keeps its wording and its verification: merging never verifies anything.
+        group.MapPost("/{id:guid}/merge", async Task<IResult> (Guid id, MergeFactsRequest request, ClaimsPrincipal user, CandidateFactService service, CancellationToken ct) =>
+        {
+            try
+            {
+                return await service.MergeAsync(id, request.MergeFactId, user.UserId(), ct) is { } fact ? Results.Ok(fact.ToResponse()) : Results.NotFound();
+            }
+            catch (FactMergeException ex)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["mergeFactId"] = [ex.Message] }, detail: ex.Message);
+            }
+        });
+
         return endpoints;
     }
 }

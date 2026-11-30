@@ -1,9 +1,11 @@
 import { Component, WritableSignal, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
+import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ButtonModule } from 'primeng/button';
 import { ProgressBarModule } from 'primeng/progressbar';
+import { TextareaModule } from 'primeng/textarea';
 import { ApiService } from '../../core/api.service';
 import { describeError } from '../../core/auth.interceptor';
 import { ResumeImportItem, ResumeImportItemStatus, ResumeImportPreview, ResumeImportResult, Settings } from '../../core/models';
@@ -21,7 +23,7 @@ const FIELD_LABELS: Record<string, string> = { NAME: 'Name', CURRENT_ROLE: 'Curr
 @Component({
   selector: 'app-resume-import',
   standalone: true,
-  imports: [ButtonModule, ProgressBarModule, RouterLink, DatePipe, PageHeaderComponent, LoadingSkeletonComponent],
+  imports: [ButtonModule, ProgressBarModule, TextareaModule, FormsModule, RouterLink, DatePipe, PageHeaderComponent, LoadingSkeletonComponent],
   template: `
     <div class="page">
       <app-page-header eyebrow="Truth layer" title="Add facts from your resume" icon="fact_check"
@@ -121,12 +123,32 @@ const FIELD_LABELS: Record<string, string> = { NAME: 'Name', CURRENT_ROLE: 'Curr
             }
           </div>
           @for (i of newItems(); track i.id) {
-            <div class="item choice">
+            <div class="item choice with-action">
               <input type="checkbox" [id]="'item-' + i.id" [checked]="acceptedItems().has(i.id)" (change)="toggle(acceptedItems, i.id, $event)" />
               <label class="main" [for]="'item-' + i.id">
-                <span class="row"><span class="chip">{{ i.factType }}</span><b>{{ i.name }}</b></span>
+                <span class="row"><span class="chip">{{ i.factType }}</span><b>{{ wordingOf(i) }}</b>
+                  @if (wordings().has(i.id)) { <span class="chip primary" data-testid="your-wording">your wording</span> }
+                </span>
                 <span class="muted small evidence">{{ where(p, i.section, i.paragraph) }}: “{{ i.excerpt }}”</span>
               </label>
+              @if (rewordingId() !== i.id) {
+                <div class="row actions-cell">
+                  @if (wordings().has(i.id)) { <button pButton text type="button" [disabled]="busy()" (click)="useResumeWording(i)">Use the resume's words</button> }
+                  <button pButton text type="button" [disabled]="busy()" (click)="startRewording(i)">Reword</button>
+                </div>
+              } @else {
+                <form class="reword stack" data-testid="reword" (ngSubmit)="saveWording(i)">
+                  <div class="field">
+                    <label class="field-label" [for]="'reword-' + i.id">In your words</label>
+                    <textarea [id]="'reword-' + i.id" pTextarea rows="2" name="wording" maxlength="1000" [(ngModel)]="draftWording"></textarea>
+                  </div>
+                  <small class="field-hint">Saved in your words and unverified, like every fact added from here. The resume's text stays with it as evidence.</small>
+                  <div class="row end">
+                    <button pButton text type="button" (click)="cancelRewording()">Cancel</button>
+                    <button pButton type="submit" [disabled]="!draftWording.trim()">Use this wording</button>
+                  </div>
+                </form>
+              }
             </div>
           } @empty {
             <!-- Why nothing was found is a matter for the notes above; an empty list is not a statement about the resume. -->
@@ -262,6 +284,9 @@ const FIELD_LABELS: Record<string, string> = { NAME: 'Name', CURRENT_ROLE: 'Curr
     .choice input[type='checkbox'] { width: 1.1rem; height: 1.1rem; margin: .2rem 0 0; accent-color: var(--ajh-primary); cursor: pointer; }
     .choice .main { display: grid; gap: .3rem; min-width: 0; }
     .choice label.main { cursor: pointer; }
+    .choice.with-action { grid-template-columns: auto 1fr auto; }
+    .choice .actions-cell { gap: .25rem; justify-content: flex-end; }
+    .choice .reword { grid-column: 1 / -1; padding-top: .75rem; border-top: 1px solid var(--ajh-border); }
     .evidence { font-style: italic; overflow-wrap: anywhere; }
     .toolbar { margin-bottom: .75rem; }
     .no-mb { margin-bottom: 0; }
@@ -285,6 +310,11 @@ export class ResumeImportComponent {
   readonly replaceItems = signal<ReadonlySet<string>>(new Set());
   readonly acceptedFields = signal<ReadonlySet<string>>(new Set());
   readonly acceptLinkedIn = signal(false);
+  /** The user's own wording for new facts, by item. Sent only for the facts that are ticked. */
+  readonly wordings = signal<ReadonlyMap<string, string>>(new Map());
+  /** The new fact being reworded, one at a time, and the wording typed so far. */
+  readonly rewordingId = signal<string | null>(null);
+  draftWording = '';
 
   readonly newItems = computed(() => this.itemsWith('NEW'));
   readonly conflicts = computed(() => this.itemsWith('CONFLICT'));
@@ -306,8 +336,10 @@ export class ResumeImportComponent {
 
   readonly selectionSummary = computed(() => {
     const accepted = this.acceptedItems();
+    const newFacts = this.newItems().filter(i => accepted.has(i.id));
+    const reworded = newFacts.filter(i => this.wordings().has(i.id)).length;
     const parts = [
-      count(this.newItems().filter(i => accepted.has(i.id)).length, 'new fact'),
+      count(newFacts.length, 'new fact') + (reworded ? ` (${reworded} in your words)` : ''),
       count(this.replaceItems().size, 'replaced value'),
       count(this.duplicates().filter(i => accepted.has(i.id)).length, 'added source'),
       count(this.acceptedFields().size, 'profile field'),
@@ -347,12 +379,16 @@ export class ResumeImportComponent {
     if (!preview || !this.canConfirm()) return;
     this.busy.set(true); this.error.set('');
     try {
+      const accepted = this.acceptedItems();
+      // An imported fact holds the resume's line as its name and its value, so the user's wording replaces both.
+      const editedItems = [...this.wordings()].filter(([id]) => accepted.has(id)).map(([itemId, text]) => ({ itemId, name: text, value: text }));
       const result = await this.api.confirmResumeImport({
         previewId: preview.previewId,
-        acceptedItemIds: [...this.acceptedItems()],
+        acceptedItemIds: [...accepted],
         replaceValueItemIds: [...this.replaceItems()],
         acceptedProfileFields: [...this.acceptedFields()],
-        acceptLinkedInUrl: this.acceptLinkedIn()
+        acceptLinkedInUrl: this.acceptLinkedIn(),
+        ...(editedItems.length ? { editedItems } : {})
       });
       this.result.set(result);
       this.preview.set(null);
@@ -386,6 +422,25 @@ export class ResumeImportComponent {
     this.acceptedItems.set(next);
   }
 
+  wordingOf(item: ResumeImportItem): string { return this.wordings().get(item.id) ?? item.name; }
+  startRewording(item: ResumeImportItem): void { this.draftWording = this.wordingOf(item); this.rewordingId.set(item.id); }
+  cancelRewording(): void { this.rewordingId.set(null); }
+  /** Keeps the wording and ticks the fact: rewording a fact is choosing it. Wording equal to the resume's is no rewording. */
+  saveWording(item: ResumeImportItem): void {
+    const text = this.draftWording.trim();
+    if (!text || this.rewordingId() !== item.id) return;
+    const next = new Map(this.wordings());
+    if (text === item.name) next.delete(item.id); else next.set(item.id, text);
+    this.wordings.set(next);
+    this.acceptedItems.set(new Set(this.acceptedItems()).add(item.id));
+    this.rewordingId.set(null);
+  }
+  useResumeWording(item: ResumeImportItem): void {
+    const next = new Map(this.wordings());
+    next.delete(item.id);
+    this.wordings.set(next);
+  }
+
   isChecked(event: Event): boolean { return (event.target as HTMLInputElement).checked; }
   fieldLabel(field: string): string { return FIELD_LABELS[field] ?? field; }
   fieldLabels(fields: string[]): string { return fields.map(f => this.fieldLabel(f).toLowerCase()).join(', '); }
@@ -408,6 +463,8 @@ export class ResumeImportComponent {
     this.replaceItems.set(new Set());
     this.acceptedFields.set(new Set());
     this.acceptLinkedIn.set(false);
+    this.wordings.set(new Map());
+    this.rewordingId.set(null);
   }
 }
 

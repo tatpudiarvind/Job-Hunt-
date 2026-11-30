@@ -259,6 +259,61 @@ describe('ResumeImportComponent', () => {
     });
   });
 
+  it('lets the user put a new fact in their own words, ticks it, and keeps the resume line beside it as evidence', async () => {
+    api.confirmResumeImport.mockResolvedValue(saved);
+    await render();
+    await readResume();
+
+    const rowOf = (id: string) => page.querySelector(`#item-${id}`)!.closest('.choice')!;
+    const reword = Array.from(rowOf('i2').querySelectorAll<HTMLButtonElement>('button')).find(b => b.textContent!.trim() === 'Reword')!;
+    reword.click();
+    await settle();
+
+    const form = page.querySelector<HTMLFormElement>('[data-testid="reword"]')!;
+    const box = form.querySelector<HTMLTextAreaElement>('textarea')!;
+    expect(box.value).toBe('Azure');
+    expect(form.textContent).toContain("Saved in your words and unverified, like every fact added from here. The resume's text stays with it as evidence.");
+    box.value = '  Microsoft Azure, three production subscriptions  ';
+    box.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('submit'));
+    await settle();
+
+    expect(page.querySelector('[data-testid="reword"]')).toBeNull();
+    expect(page.querySelector<HTMLInputElement>('#item-i2')!.checked).toBe(true);
+    expect(rowOf('i2').textContent).toContain('Microsoft Azure, three production subscriptions');
+    expect(rowOf('i2').querySelector('[data-testid="your-wording"]')).not.toBeNull();
+    expect(rowOf('i2').textContent).toContain('“C#, Azure, Docker”');
+    expect(page.querySelector('[data-testid="selection-summary"]')!.textContent).toContain('1 new fact (1 in your words)');
+
+    await click('[data-testid="confirm"]');
+    expect(api.confirmResumeImport).toHaveBeenCalledWith({
+      previewId: 'preview-1', acceptedItemIds: ['i2'], replaceValueItemIds: [], acceptedProfileFields: [], acceptLinkedInUrl: false,
+      editedItems: [{ itemId: 'i2', name: 'Microsoft Azure, three production subscriptions', value: 'Microsoft Azure, three production subscriptions' }]
+    });
+  });
+
+  it("sends no wording for a fact that is not ticked, or that is back in the resume's words", async () => {
+    api.confirmResumeImport.mockResolvedValue(saved);
+    await render();
+    await readResume();
+    const component = fixture.componentInstance;
+    const [csharp, azure] = component.newItems();
+    component.startRewording(csharp); component.draftWording = 'C# 12'; component.saveWording(csharp);
+    component.startRewording(azure); component.draftWording = 'Microsoft Azure'; component.saveWording(azure);
+    await settle();
+
+    await click('#item-i1');
+    const back = Array.from(page.querySelector('#item-i2')!.closest('.choice')!.querySelectorAll<HTMLButtonElement>('button')).find(b => b.textContent!.includes("Use the resume's words"))!;
+    back.click();
+    await settle();
+    expect(page.querySelector('#item-i2')!.closest('.choice')!.textContent).not.toContain('Microsoft Azure');
+
+    await click('[data-testid="confirm"]');
+    expect(api.confirmResumeImport).toHaveBeenCalledWith({
+      previewId: 'preview-1', acceptedItemIds: ['i2'], replaceValueItemIds: [], acceptedProfileFields: [], acceptLinkedInUrl: false
+    });
+  });
+
   it('does not send a profile that would have no current role', async () => {
     await render();
     await readResume();

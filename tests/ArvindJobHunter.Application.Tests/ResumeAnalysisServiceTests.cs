@@ -1038,6 +1038,101 @@ public sealed class ResumeAnalysisServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Confirm_StoresAFactInTheUsersWords_Unverified_WithTheResumesLineAsItsEvidence()
+    {
+        var kit = Kit();
+        kit.WriteResume(SampleResume);
+        var preview = await PreviewAsync(kit);
+        var job = Item(preview, "EXPERIENCE", "2021-Present Senior Backend Engineer at Contoso").Id;
+        var azure = Item(preview, "SKILL", "Azure").Id;
+
+        var result = await kit.Service.ConfirmAsync(
+            new ConfirmResumeImportRequest(preview.PreviewId, [job, azure], null, null, EditedItems:
+            [
+                new EditedResumeImportItem(job, " Senior Backend Engineer at Contoso ", " Senior Backend Engineer at Contoso, 2021 to now "),
+                // The resume's own words are no rewording.
+                new EditedResumeImportItem(azure, "Azure", "Azure")
+            ]),
+            ResumeImportTestKit.User, CancellationToken.None);
+
+        var stored = await kit.AllFactsAsync();
+        var reworded = stored.Single(f => f.FactType == "EXPERIENCE");
+        Assert.Equal(("Senior Backend Engineer at Contoso", "Senior Backend Engineer at Contoso, 2021 to now"), (reworded.Name, reworded.Value));
+        Assert.False(reworded.IsVerified);
+        Assert.True(reworded.NeedsReview());
+        Assert.Equal(CandidateFact.ResumeSource, reworded.SourceType);
+        // The evidence is still what the resume says, so the user can compare the two before verifying.
+        Assert.Equal("2021-Present Senior Backend Engineer at Contoso", Assert.Single(reworded.Provenance).Excerpt);
+        Assert.Equal("Azure", stored.Single(f => f.FactType == "SKILL").Name);
+        Assert.Equal(2, result.Created.Count);
+        Assert.Empty(await kit.FactService.ListVerifiedAsync(CancellationToken.None));
+        Assert.DoesNotContain("FACT_VERIFIED", kit.AuditActions);
+        var created = kit.AuditStore.Events.Where(e => e.Action == "FACT_CREATED").Select(e => e.Details).ToList();
+        // In the order of the resume.
+        Assert.Equal(["SKILL:Azure (imported from master-resume.docx; unverified)", "EXPERIENCE:Senior Backend Engineer at Contoso (imported from master-resume.docx in your words; unverified)"], created);
+        Assert.StartsWith("master-resume.docx: created 2 unverified fact(s) (1 in your words); sources added 0;", kit.AuditStore.Events[^1].Details);
+    }
+
+    [Fact]
+    public async Task Confirm_AFactRewordedLikeOneOnTheProfile_IsNotStoredTwice()
+    {
+        var kit = Kit();
+        var existing = await kit.AddManualFactAsync("EXPERIENCE", "Senior Backend Engineer at Contoso", "Senior Backend Engineer at Contoso", verified: true);
+        kit.WriteResume(SampleResume);
+        var preview = await PreviewAsync(kit);
+        var line = Item(preview, "EXPERIENCE", "2021-Present Senior Backend Engineer at Contoso");
+        Assert.Equal(ResumeAnalysisService.StatusNew, line.Status);
+
+        var result = await kit.Service.ConfirmAsync(
+            new ConfirmResumeImportRequest(preview.PreviewId, [line.Id], null, null,
+                EditedItems: [new EditedResumeImportItem(line.Id, "Senior Backend Engineer at Contoso", "Senior Backend Engineer at Contoso")]),
+            ResumeImportTestKit.User, CancellationToken.None);
+
+        var fact = Assert.Single(await kit.AllFactsAsync());
+        Assert.Equal(existing.Id, fact.Id);
+        Assert.True(fact.IsTrusted());
+        Assert.Equal("2021-Present Senior Backend Engineer at Contoso", Assert.Single(fact.Provenance).Excerpt);
+        Assert.Empty(result.Created);
+        Assert.Equal(existing.Id, Assert.Single(result.SourceAdded).Id);
+    }
+
+    [Fact]
+    public async Task Confirm_RewordsOnlyAcceptedFacts_InWordsThatCanBeStored_AndRefusesAnythingElseBeforeWriting()
+    {
+        var kit = Kit();
+        kit.WriteResume(SampleResume);
+        var preview = await PreviewAsync(kit);
+        var azure = Item(preview, "SKILL", "Azure").Id;
+        var csharp = Item(preview, "SKILL", "C#").Id;
+
+        Task<ResumeImportResultResponse> Confirm(IReadOnlyList<string>? accept, IReadOnlyList<string>? replace, params EditedResumeImportItem[] edits) =>
+            kit.Service.ConfirmAsync(new ConfirmResumeImportRequest(preview.PreviewId, accept, replace, null, EditedItems: edits), ResumeImportTestKit.User, CancellationToken.None);
+
+        var refusals = new[]
+        {
+            await Assert.ThrowsAsync<ResumeImportSelectionException>(() => Confirm([azure], null, new EditedResumeImportItem("i999", "Azure", "Azure"))),
+            await Assert.ThrowsAsync<ResumeImportSelectionException>(() => Confirm([azure], null, new EditedResumeImportItem(csharp, "C# 12", "C# 12"))),
+            await Assert.ThrowsAsync<ResumeImportSelectionException>(() => Confirm([azure], null, new EditedResumeImportItem(azure, "Azure", "Azure"), new EditedResumeImportItem(azure, "MS Azure", "MS Azure"))),
+            await Assert.ThrowsAsync<ResumeImportSelectionException>(() => Confirm([azure], null, new EditedResumeImportItem(azure, " ", "Azure"))),
+            await Assert.ThrowsAsync<ResumeImportSelectionException>(() => Confirm([azure], null, new EditedResumeImportItem(azure, "Azure", new string('x', 1001)))),
+            await Assert.ThrowsAsync<ResumeImportSelectionException>(() => Confirm(null, [csharp], new EditedResumeImportItem(csharp, "C# 12", "C# 12")))
+        };
+
+        Assert.Equal(
+        [
+            "The preview has no item i999.",
+            $"Item {csharp} was reworded but not accepted.",
+            $"Item {azure} was reworded twice.",
+            $"Item {azure} needs your wording, or the resume's.",
+            $"Item {azure}: your wording may have at most 1000 characters.",
+            $"Item {csharp} replaces a value on your profile in the resume's words. To word it differently, edit the fact on the Profile page afterwards."
+        ], refusals.Select(refusal => refusal.Message));
+        Assert.Empty(await kit.AllFactsAsync());
+        Assert.Equal(0, kit.Facts.Writes);
+        Assert.Empty(kit.AuditStore.Events);
+    }
+
+    [Fact]
     public async Task Confirm_OnceItHasStartedWriting_WritesEverything_EvenWhenTheRequestIsCancelled()
     {
         var kit = Kit(preferences: new JobSearchPreferences());

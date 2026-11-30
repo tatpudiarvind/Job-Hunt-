@@ -29,6 +29,9 @@ export interface CandidateFact {
   provenance: FactProvenance[];
 }
 
+/** Two facts of one type whose names may say the same thing. Only a hint: nothing has been merged. */
+export interface SimilarFacts { firstId: string; secondId: string; }
+
 export type ResumeImportItemStatus = 'NEW' | 'DUPLICATE' | 'CONFLICT';
 export type ResumeImportFieldStatus = 'NONE' | 'SAME' | 'NEW' | 'CONFLICT';
 
@@ -57,7 +60,10 @@ export interface ResumeImportPreview {
 }
 export interface ConfirmResumeImportRequest {
   previewId: string; acceptedItemIds: string[]; replaceValueItemIds: string[]; acceptedProfileFields: string[]; acceptLinkedInUrl: boolean;
+  /** Accepted facts in the user's own words. They are stored unverified; the evidence keeps the resume's text. */
+  editedItems?: EditedResumeImportItem[];
 }
+export interface EditedResumeImportItem { itemId: string; name: string; value: string; }
 export interface ResumeImportResult {
   created: CandidateFact[]; sourceAdded: CandidateFact[]; valueReplaced: CandidateFact[];
   updatedProfileFields: string[]; linkedInUrlAccepted: boolean; skipped: string[];

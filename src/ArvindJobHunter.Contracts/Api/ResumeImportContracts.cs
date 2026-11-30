@@ -29,6 +29,9 @@ public sealed record CandidateFactResponse(
     bool NeedsReview,
     IReadOnlyList<FactProvenanceResponse> Provenance);
 
+/// <summary>Two facts of one type whose names may say the same thing. A hint for the user; nothing has been merged.</summary>
+public sealed record SimilarFactsResponse(Guid FirstId, Guid SecondId);
+
 /// <summary>
 /// What a resume would add to the profile. Nothing in it has been saved.
 /// <c>LlmAskedWithoutResult</c> is true when the built-in rules read the resume because the AI provider gave no
@@ -92,13 +95,23 @@ public sealed record ResumeImportLinkedInUrl(
 /// <summary>Something the model returned that the resume does not say. It cannot be imported.</summary>
 public sealed record ResumeImportUnsupportedItem(string FactType, string Text, string Reason);
 
-/// <summary>The user's choices. Only what is listed here is saved, and every saved fact stays unverified.</summary>
+/// <summary>
+/// The user's choices. Only what is listed here is saved, and every saved fact stays unverified.
+/// <c>EditedItems</c> holds the user's own wording for accepted facts; the evidence keeps the resume's text.
+/// </summary>
 public sealed record ConfirmResumeImportRequest(
     [property: Required] Guid PreviewId,
     IReadOnlyList<string>? AcceptedItemIds,
     IReadOnlyList<string>? ReplaceValueItemIds,
     IReadOnlyList<string>? AcceptedProfileFields,
-    bool AcceptLinkedInUrl = false);
+    bool AcceptLinkedInUrl = false,
+    IReadOnlyList<EditedResumeImportItem>? EditedItems = null);
+
+/// <summary>A proposed fact in the user's words. Only an accepted fact can be reworded, and it is stored unverified.</summary>
+public sealed record EditedResumeImportItem(
+    [property: Required] string ItemId,
+    [property: Required] string Name,
+    [property: Required] string Value);
 
 public sealed record ResumeImportResultResponse(
     IReadOnlyList<CandidateFactResponse> Created,

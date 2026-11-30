@@ -177,6 +177,7 @@ public sealed partial class ResumeAnalysisService(
         if (request.AcceptLinkedInUrl && session.LinkedInUrl is null) throw new ResumeImportSelectionException("The preview found no LinkedIn URL in the resume.");
         if (accepted.Count == 0 && replace.Count == 0 && fields.Count == 0 && !request.AcceptLinkedInUrl)
             throw new ResumeImportSelectionException("Nothing was selected.");
+        var edits = Edits(request.EditedItems, session, accepted, replace);
 
         // The profile is checked before anything is written, so a refused request changes nothing.
         var profile = await profiles.GetCurrentAsync(cancellationToken);
@@ -189,10 +190,14 @@ public sealed partial class ResumeAnalysisService(
         // The evidence for every chosen item is built before the first write as well, and an item that could not be
         // stored is refused here: nothing fails halfway through.
         var importedAt = previews.Now;
+        // A reworded fact is stored in the user's words; its evidence is still the resume's text.
         var chosen = session.Items
             .Where(item => accepted.Contains(item.Id) || replace.Contains(item.Id))
-            .Select(item => (Item: item, Source: FactProvenance.Create(session.DocumentName, session.DocumentHash, item.Section, item.Paragraph, item.Excerpt,
-                session.Method, session.LlmProvider, session.LlmModel, importedAt)))
+            .Select(item => (
+                Item: edits.TryGetValue(item.Id, out var edit) ? item with { Name = edit.Name, Value = edit.Value } : item,
+                Edited: edits.ContainsKey(item.Id),
+                Source: FactProvenance.Create(session.DocumentName, session.DocumentHash, item.Section, item.Paragraph, item.Excerpt,
+                    session.Method, session.LlmProvider, session.LlmModel, importedAt)))
             .ToList();
         var blank = chosen.Where(c => string.IsNullOrWhiteSpace(c.Item.FactType) || string.IsNullOrWhiteSpace(c.Item.Name)).Select(c => c.Item.Id).ToList();
         if (blank.Count > 0) throw new ResumeImportSelectionException($"Item {string.Join(", ", blank)} has no text to store.");
@@ -206,15 +211,18 @@ public sealed partial class ResumeAnalysisService(
         var valueReplaced = new List<CandidateFact>();
         var skipped = new List<string>();
 
-        foreach (var (item, source) in chosen)
+        var createdInYourWords = 0;
+
+        foreach (var (item, edited, source) in chosen)
         {
             var match = FindExisting(current, item);
 
             if (match is null)
             {
-                var fact = await facts.AddImportedAsync(item.FactType, item.Name, item.Value, CandidateFact.ResumeSource, source, userId, cancellationToken);
+                var fact = await facts.AddImportedAsync(item.FactType, item.Name, item.Value, CandidateFact.ResumeSource, source, userId, cancellationToken, inTheUsersWords: edited);
                 created.Add(fact);
                 current.Add(fact);
+                if (edited) createdInYourWords++;
             }
             else if (match.HasValue(item.Value))
             {
@@ -261,7 +269,7 @@ public sealed partial class ResumeAnalysisService(
         logger.LogInformation("Resume import {PreviewId} confirmed for {Resume}: {Created} unverified fact(s) created, {Sources} source(s) added, {Replaced} value(s) replaced, {Skipped} skipped",
             session.Id, session.DocumentName, created.Count, sourceAdded.Count, valueReplaced.Count, skipped.Count);
         await audit.RecordAsync(userId, "RESUME_IMPORT_CONFIRMED", "ResumeImport", session.Id.ToString(), "SUCCESS",
-            $"{session.DocumentName}: created {created.Count} unverified fact(s); sources added {sourceAdded.Count}; values replaced {valueReplaced.Count}; " +
+            $"{session.DocumentName}: created {created.Count} unverified fact(s){(createdInYourWords > 0 ? $" ({createdInYourWords} in your words)" : "")}; sources added {sourceAdded.Count}; values replaced {valueReplaced.Count}; " +
             $"profile fields {(updatedFields.Count == 0 ? "none" : string.Join(", ", updatedFields))}; LinkedIn URL {(request.AcceptLinkedInUrl ? "accepted" : "not accepted")}; skipped {skipped.Count}",
             cancellationToken);
 
@@ -483,6 +491,36 @@ public sealed partial class ResumeAnalysisService(
             .ThenByDescending(f => f.IsTrusted())
             .ThenBy(f => f.CreatedAt)
             .FirstOrDefault();
+
+    /// <summary>
+    /// The user's own wording for facts they accept, by item, checked before anything is written. A value that
+    /// replaces one on the profile is taken in the resume's words, as the preview showed it; to word it differently,
+    /// the user edits the fact on the Profile page afterwards. Wording equal to the resume's is no rewording.
+    /// </summary>
+    private static Dictionary<string, (string Name, string Value)> Edits(IReadOnlyList<EditedResumeImportItem>? edited, ResumeImportSession session, HashSet<string> accepted, HashSet<string> replace)
+    {
+        var edits = new Dictionary<string, (string Name, string Value)>(StringComparer.Ordinal);
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var edit in (edited ?? []).Where(edit => edit is not null))
+        {
+            var id = edit.ItemId?.Trim() ?? "";
+            var item = session.Items.FirstOrDefault(candidate => candidate.Id == id)
+                ?? throw new ResumeImportSelectionException($"The preview has no item {id}.");
+            if (!seen.Add(id)) throw new ResumeImportSelectionException($"Item {id} was reworded twice.");
+            if (replace.Contains(id))
+                throw new ResumeImportSelectionException($"Item {id} replaces a value on your profile in the resume's words. To word it differently, edit the fact on the Profile page afterwards.");
+            if (!accepted.Contains(id)) throw new ResumeImportSelectionException($"Item {id} was reworded but not accepted.");
+
+            var (name, value) = (edit.Name?.Trim() ?? "", edit.Value?.Trim() ?? "");
+            if (name.Length == 0 || value.Length == 0) throw new ResumeImportSelectionException($"Item {id} needs your wording, or the resume's.");
+            if (name.Length > MaxItemLength || value.Length > MaxItemLength)
+                throw new ResumeImportSelectionException($"Item {id}: your wording may have at most {MaxItemLength} characters.");
+            if (!string.Equals(name, item.Name, StringComparison.Ordinal) || !string.Equals(value, item.Value, StringComparison.Ordinal))
+                edits[id] = (name, value);
+        }
+
+        return edits;
+    }
 
     private static HashSet<string> Ids(IReadOnlyList<string>? values) =>
         (values ?? []).Where(v => !string.IsNullOrWhiteSpace(v)).Select(v => v.Trim()).ToHashSet(StringComparer.Ordinal);
