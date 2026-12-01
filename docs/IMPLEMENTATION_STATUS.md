@@ -7,7 +7,7 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 | Baseline commit | `808da83` on `main` ("Arvind/analyze all jobs (#14)") |
 | Measured | 21–23 November 2026 on Windows 11, .NET SDK 10.0.402, Node 24.18.1, npm 11.16.0 |
 | Scope | 10 source projects, 7 test projects, the Angular app, scripts and docs |
-| Since the baseline | Phase 1 is implemented, has been reviewed and verified (sections 10.5 and 11.6), and is committed on the branch `arvind-tatpudi-global-career-agent`, one commit per step. It consists of PR 1, candidate facts and resume import trust ([section 10](#10-phase-1-pr-1-candidate-facts-and-resume-import-trust)), and the rest of the phase ([section 11](#11-phase-1-the-rest-of-the-phase)). [Section 12](#12-phase-2-file-level-plan) was the plan for Phase 2. Phase 2 is built, reviewed and verified ([section 13](#13-phase-2-as-built)) and is committed on the same branch, one commit per step. [Section 14](#14-phase-3-file-level-plan) was the plan for Phase 3. Phase 3 is built, reviewed and verified ([section 15](#15-phase-3-as-built)) and is committed on the same branch, one commit per step. [Section 16](#16-phase-4-file-level-plan) was the plan for Phase 4. Phase 4 is built, reviewed and verified ([section 17](#17-phase-4-as-built)) and is committed on the same branch, as two commits. [Section 18](#18-phase-5-file-level-plan) is the plan for Phase 5. No phase is pushed yet: this computer has no GitHub login for the repository. Sections 2 to 9 describe the baseline unless a line says otherwise. |
+| Since the baseline | Phase 1 is implemented, has been reviewed and verified (sections 10.5 and 11.6), and is committed on the branch `arvind-tatpudi-global-career-agent`, one commit per step. It consists of PR 1, candidate facts and resume import trust ([section 10](#10-phase-1-pr-1-candidate-facts-and-resume-import-trust)), and the rest of the phase ([section 11](#11-phase-1-the-rest-of-the-phase)). [Section 12](#12-phase-2-file-level-plan) was the plan for Phase 2. Phase 2 is built, reviewed and verified ([section 13](#13-phase-2-as-built)) and is committed on the same branch, one commit per step. [Section 14](#14-phase-3-file-level-plan) was the plan for Phase 3. Phase 3 is built, reviewed and verified ([section 15](#15-phase-3-as-built)) and is committed on the same branch, one commit per step. [Section 16](#16-phase-4-file-level-plan) was the plan for Phase 4. Phase 4 is built, reviewed and verified ([section 17](#17-phase-4-as-built)) and is committed on the same branch, as two commits. [Section 18](#18-phase-5-file-level-plan) was the plan for Phase 5. Phase 5 is built, reviewed and verified ([section 19](#19-phase-5-as-built)) and is committed on the same branch, as two commits. [Section 20](#20-phase-6-file-level-plan) is the plan for Phase 6, which is being built. No phase is pushed yet: this computer has no GitHub login for the repository. Sections 2 to 9 describe the baseline unless a line says otherwise. |
 
 **Reading the references.** Code paths are relative to `src/ArvindJobHunter.<Project>/`, so `Application/Features/JobService.cs` means `src/ArvindJobHunter.Application/Features/JobService.cs`. Tests are written `Suite · Class.Method`, where the suite is a project under `tests/` (`Api.Tests` is `tests/ArvindJobHunter.Api.Tests`). Line numbers (`L92`) refer to the baseline commit.
 
@@ -25,7 +25,7 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 3. **The trust gap named in the plan is real, and wider than one line.** CV import marks extracted facts verified, overwrites the profile, deletes earlier CV facts, and turns keywords found in the CV into verified preferences. A nine-line sample CV produced ten verified facts, two of them certifications the CV does not contain (section 6). **Closed by Phase 1, PR 1 (section 10).**
 4. **Generated resume text is not required to carry evidence.** On a fresh install with no verified facts, "Prepare application" proposed a resume change with an empty evidence list and the invented phrase "verified experience in modern .NET technologies", and requested approval for it (R3). **Closed by Phase 1 (section 11.1).**
 5. **Job discovery and browser apply exist.** The README and roadmap said they did not. Discovery is hard-wired for a sponsorship-required search: sponsorship is always required, the 60% skill threshold is a constant, and the default Jobs list hides every job that does not mention sponsorship, including jobs the user adds by hand (R5). The sponsorship check itself can read a refusal as an offer (R6). **Closed by Phase 2 (section 13).**
-6. **Missing entirely:** LinkedIn profile audit, GitHub and portfolio review, ATS keyword estimate, per-edit accept/reject, Kanban board, offer tracker, funnel analytics. **The LinkedIn and GitHub reviews are built in Phase 3 (section 15); a portfolio website is not read. The keyword estimate and per-edit accept/reject are built in Phase 4 (section 17). The board, the offer notes and the rest of the pipeline are planned for Phase 5 (section 18).**
+6. **Missing entirely:** LinkedIn profile audit, GitHub and portfolio review, ATS keyword estimate, per-edit accept/reject, Kanban board, offer tracker, funnel analytics. **The LinkedIn and GitHub reviews are built in Phase 3 (section 15); a portfolio website is not read. The keyword estimate and per-edit accept/reject are built in Phase 4 (section 17). The board, the offer notes and the rest of the pipeline are built in Phase 5 (section 19). Funnel analytics is planned for Phase 6 (section 20).**
 7. **First-run seeding of the author's profile is already gone** and has a regression test. Some author-specific strings remain (R21). **Removed in Phase 1 (section 11.3).**
 8. **Security has improved since the October review.** Secrets are in a protected store and password reset needs the current password. Still open: host filtering is off (R4), account setup is not rate limited and authentication changes are not audited (R12). **All three closed by Phase 1 (section 11.4).**
 9. **There was no CI.** Phase 0 adds a workflow and a pull-request template (section 7).
@@ -77,7 +77,7 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 
 ### 3.1 API endpoints
 
-96 endpoints in `Api/Endpoints/*.cs` and `Api/Program.cs` at the baseline. 87 require a session token; 9 are anonymous. The OpenAPI document is served in Development only. Phase 1 adds four that require a token (100 in total), marked below.
+96 endpoints in `Api/Endpoints/*.cs` and `Api/Program.cs` at the baseline. 87 require a session token; 9 are anonymous. The OpenAPI document is served in Development only. Phase 1 adds four that require a token (100 in total), marked below. The later phases list the endpoints they add in their own sections (13.3, 15.4, 17.6 and 19.4) and do not change this table: after Phase 4 the API has 116 endpoints, after Phase 5 it has 128.
 
 | Group | Count | Endpoints |
 |---|---|---|
@@ -135,7 +135,7 @@ All three are always registered (`Infrastructure/DependencyInjection.cs`). There
 
 ### 3.6 Data files
 
-Under the data directory: `account.json`, `candidate.json`, `candidate-facts.json`, `jobs.json`, `applications.json`, `approvals.json`, `receipts.json`, `resumes.json`, `emails.json`, `agent-runs.json`, `application-packages.json`, `submissions.json`, `audit.json`, `settings.json`, `job-search-preferences.json`, `google-oauth.json`, `google-token.json`, `secrets.json`, and the folders `keys/`, `logs/`, `resumes/` and `backups/`. `backups/` holds a `pre-import-<time>` folder for each data import and, since PR 1, a `pre-fact-review-<time>` folder with the facts file as it was before automatically verified facts were reset (section 10.4). Since Phase 1 `account.json` also holds the salt and hash of the recovery code, and an export holds every data file except the three that hold secrets: `account.json`, `google-token.json` and `secrets.json` (section 11.5).
+Under the data directory: `account.json`, `candidate.json`, `candidate-facts.json`, `jobs.json`, `applications.json`, `approvals.json`, `receipts.json`, `resumes.json`, `emails.json`, `agent-runs.json`, `application-packages.json`, `submissions.json`, `audit.json`, `settings.json`, `job-search-preferences.json`, `google-oauth.json`, `google-token.json`, `secrets.json`, and the folders `keys/`, `logs/`, `resumes/` and `backups/`. `backups/` holds a `pre-import-<time>` folder for each data import and, since PR 1, a `pre-fact-review-<time>` folder with the facts file as it was before automatically verified facts were reset (section 10.4). Since Phase 1 `account.json` also holds the salt and hash of the recovery code, and an export holds every data file except the three that hold secrets: `account.json`, `google-token.json` and `secrets.json` (section 11.5). Phase 3 adds `profile-reviews.json` and `portfolio-reviews.json` (section 15.5), and Phase 5 adds `offers.json` and `interview-plans.json` (section 19.5); all four are part of an export.
 
 ## 4. Capability matrix
 
@@ -208,12 +208,12 @@ At the baseline both were **Missing**. Phase 3 builds the LinkedIn review (**Imp
 | Capability | Status | Evidence | Gap |
 |---|---|---|---|
 | Application state machine with history | Implemented | `Domain/Entities/JobApplication.cs` (16 states). `Domain.Tests · JobApplicationStateMachineTests`, `JobApplicationFollowUpTests` | |
-| Pipeline view | Partial | `Web/.../applications/applications.component.ts`: a list with a status selector | No Kanban board. The selector offers every status; the API rejects invalid moves with 409. |
-| Timeline | Partial | Status transitions only | |
+| Pipeline view | Implemented (Phase 5) | `Web/.../applications/application-board.component.ts`: a board with a column for each stage (`Domain/Entities/ApplicationStage.cs`); the moves come from `GET /api/applications/transitions`. Vitest `application-board.component.spec.ts`, `Api.Tests · PipelineApiTests` | At the baseline: a list whose status selector offered every status. |
+| Timeline | Implemented (Phase 5) | `Application/Features/ApplicationTimelineService.cs`, `GET /api/applications/{id}/timeline`. `Application.Tests · ApplicationTimelineServiceTests` | At the baseline: status transitions only. Recruiter replies are not read from the inbox (section 19.9, Q6). |
 | Recruiter contact with its source, never guessed | Implemented | `RecruiterContact.Create`, `JobService.SetRecruiterContactAsync`. `Api.Tests · ApprovalFirstWorkflowTests.RecruiterEmail_RequiresARecordedContact_AndNeverGuessesOne` | |
-| Follow-up reminders and drafts | Implemented | `JobApplication.ScheduleFollowUp`, `Application/Features/FollowUpDraftService.cs` (fixed template). `Application.Tests · FollowUpDraftServiceTests` | The user starts the draft; nothing is proposed when a reminder falls due. |
-| Interview preparation | Partial | `Application/Features/InterviewPrepService.cs` builds outbound links. `Application.Tests · InterviewPrepServiceTests` | No questions or answer outlines. |
-| Offer tracker | Missing | | |
+| Follow-up reminders and drafts | Implemented | `JobApplication.ScheduleFollowUp`, `Application/Features/FollowUpDraftService.cs` (fixed template). Since Phase 5 `FollowUpProposalService` and `Api/FollowUpProposalHostedService.cs` propose one draft for each reminder that falls due. `Application.Tests · FollowUpDraftServiceTests`, `FollowUpProposalServiceTests`, `Api.Tests · FollowUpProposalHostedServiceTests` | At the baseline the user started every draft. |
+| Interview preparation | Implemented (Phase 5) | `Application/Features/InterviewPrepService.cs` builds outbound links; since Phase 5 `InterviewPlanService.cs` builds questions from the posting with outlines made only of verified facts, and keeps notes and interviews. `Application.Tests · InterviewPrepServiceTests`, `InterviewPlanServiceTests` | At the baseline: links only. |
+| Offer tracker | Implemented (Phase 5) | `Domain/Entities/OfferNote.cs`, `Application/Features/OfferNoteService.cs`, `offers.json`. `Domain.Tests · OfferNoteTests`, `Application.Tests · OfferNoteServiceTests` | Notes as entered; nothing is converted or compared with a market (Q5). |
 | Email drafts; Gmail draft and send behind approval | Implemented | `EmailDraftService.cs`, `ExecuteApprovedActionCommand.EmailAsync`, `Infrastructure/Google/GmailClient.cs`. `Application.Tests · ExecuteApprovedActionCommandTests` | The Gmail and OAuth adapters have no tests. |
 | Frozen application package with consistency checks | Implemented | `Application/Features/ApplicationPackageService.cs`. `Application.Tests · ApplicationPackageServiceTests`, `PackageFileTests` | Refuses any job whose posting excludes sponsorship (L110), which assumes the candidate needs it. |
 | Browser application: visible browser, stops before submit, approval bound to URL, adapter, resume hash, cover letter and every field | Implemented | `ApplicationSubmissionService.cs`, `Domain/Entities/SubmissionPackage.cs`, `ExecuteApprovedActionCommand.SubmitApplicationAsync`, `Worker/Browser/*`. `Application.Tests · ExecuteApprovedActionCommandTests.Submit_*` (6 tests), `Domain.Tests · SubmissionPackageTests`, `Worker.Tests · LocalFormAdapterTests` | See R10. |
@@ -1799,3 +1799,263 @@ Five steps, each with its tests and documentation, in this order.
 | Q8 / D2 | The branch `Arvind/external-templates` | Still not merged. Phase 5 does not change the resume template pages. |
 
 The phase adds endpoints and two data files, and changes no existing response.
+
+## 19. Phase 5: as built
+
+Built as the five steps of section 18.3, each with its tests. An independent code review read the whole phase, the app ran in a browser, and a list of deliberate defects was run (section 19.7). **Committed** on 1 December 2026 on the branch `arvind-tatpudi-global-career-agent`, on top of the Phase 4 commits, as two commits: `c47d285`, the code with its tests and the user documentation, then the commit that holds this record. As in Phase 4, the steps share files (`JobApplication`, the Applications page, `JobService`), so the phase is not one commit per step. `c47d285` was checked out on its own into an empty folder, restored, built and tested there: it builds with the two warnings of the baseline only, and all 3,000 .NET tests, all 284 Vitest tests and the Angular build pass. The record commit changes only documentation. Not pushed: the computer's credential helper gives no GitHub login. The decisions of section 18.4 were not answered before the build; it follows the recommendation of each, and section 19.9 says where it differs.
+
+The acceptance rule of the phase holds as follows. Every move of an application, by the user or by the app, goes through the table of allowed moves (`JobApplication.Allowed`) and is audited (`APPLICATION_TRANSITION`); the board and the list offer only the moves the table allows, and the API refuses any other with 409 and writes no audit event. No e-mail leaves without an approval: a reminder that falls due only writes a local draft. It asks for no approval and calls no e-mail client, and the draft is sent only through the approval and execution of any draft. Nothing new calls an outside service except the optional AI wording of interview outlines, which the user asks for at each build, which is never sent to the offline provider, and whose every point passes the claim check.
+
+### 19.1 What each step does
+
+| Step | What it does | Main files |
+|---|---|---|
+| 5.1 The board | The Applications page has three views, remembered in the browser: **Board** (the default once there are applications), **List** and **Offers**. The board has a column for each stage of section 18.2; a card moves by drag and drop or with its **Move** button, and only as the table allows, which the API serves. The list's status selector offers the same moves. The app moves the application with the approval of its resume changes (section 19.2). | `Domain/Entities/JobApplication.cs` (`NextStatuses`, `UsesResume`), `ApplicationStage.cs`, `Application/Features/ApprovalService.cs`, `ResumeService.cs`, `ExecuteApprovedActionCommand.cs`, `Api/Endpoints/ApplicationEndpoints.cs`, `Web/.../applications/application-board.component.ts`, `applications.component.ts`, `status-label.ts` |
+| 5.2 Follow-up proposals | A task of the API host, at start-up and then every hour, writes one `FOLLOW_UP` draft from the fixed template for each reminder that has fallen due, once for each due time, and audits `FOLLOW_UP_PROPOSED`. The Dashboard, the board card and the application's details say that a draft is ready and link to it. | `Domain/Entities/JobApplication.cs` (`FollowUpProposedFor`), `Application/Features/FollowUpProposalService.cs`, `FollowUpDraftService.cs`, `Api/FollowUpProposalHostedService.cs`, `Api/appsettings.json` (`FollowUps`), `Web/.../applications/follow-up.ts`, `dashboard/dashboard.component.ts` |
+| 5.3 Offer notes | The terms of an offer as the user enters them, checked against a few rules and audited without amounts; the **Offers** view shows them side by side, each in its own currency and period. Deleting the job deletes its offer notes. | `Domain/Entities/OfferNote.cs`, `Application/Features/OfferNoteService.cs`, `JobService.cs`, `Infrastructure/DependencyInjection.cs`, `DataPortabilityService.cs`, `Web/.../applications/offer-notes.component.ts`, `offer-comparison.component.ts`, `offer-format.ts` |
+| 5.4 Interview preparation | Questions from the job's analysis by fixed rules, each with an outline made only of verified facts or marked as a gap, the user's notes and the interviews, on the **Interview prep** page above the outside resources. | `Domain/Entities/InterviewPlan.cs`, `Application/Features/InterviewPlanService.cs`, `Api/Endpoints/JobEndpoints.cs`, `Web/.../interview-prep/interview-plan.component.ts`, `interview-prep.component.ts` |
+| 5.5 Timeline | The history of an application put together on request from the records that exist; shown in the application's details and on the job page's **History** tab. | `Application/Features/ApplicationTimelineService.cs`, `Api/Endpoints/ApplicationEndpoints.cs`, `Web/.../applications/application-timeline.component.ts`, `jobs/job-detail.component.ts` |
+
+### 19.2 The board and the moves the app makes
+
+**The table is the rule.** `GET /api/applications/transitions` serves the moves allowed from each status, the six stages and the statuses the app also sets by itself, each with a sentence that says when; the board keeps no copy of the table. A column takes a card only when the card's status may move to one of the column's statuses; while a card is dragged, the columns that cannot take it fade. When several statuses of a column are allowed (Rejected and Withdrawn under Closed), the card asks which one. The **Move** button lists the same moves for the keyboard; **Escape** closes the list, and the keyboard goes back to the card once the move is saved. The move is shown at once and taken back, with the reason, when the API refuses it. On a narrow screen the columns stand one under the other.
+
+**The app moves the application with the approval of its resume changes (Q1).** Asking for approval moves it to `AWAITING_APPROVAL`, as before. Approving the changes moves it on to `APPROVED`, and rejecting them back to `RESUME_PREPARED` (`ApprovalService.MoveApplicationAsync`); an approval decided after it expired moves nothing. Carrying the changes out leaves the application at `APPROVED`, and moves on one still awaiting an approval given before this phase; before this phase it went back to `RESUME_PREPARED` in `LIVE`, from where it could not be marked applied. Changing a decision or the template, or preparing the job again, takes an approved application back to `RESUME_PREPARED`, since the approval no longer covers what would be written; for this the table gained one move, `APPROVED` → `RESUME_PREPARED`. Each of these moves happens only to the application that goes ahead with that resume version (`JobApplication.UsesResume`: it has no version yet, or this one), and each is checked and audited as a move by hand is. The user may still set `AWAITING_APPROVAL` and `APPROVED` by hand, for an application made outside the app; the board and the list say that this records no approval, and no action is enabled by it, since every action checks its own approval.
+
+### 19.3 Follow-ups, offer notes, interview plans and the timeline
+
+**A due reminder proposes one draft.** `FollowUpProposalService` lists the applications whose reminder is due and has no draft for its due time (`NeedsFollowUpProposal`: not for a closed, rejected or withdrawn application). For each it first claims the reminder on the application as it is stored now (`IRepository.UpdateAsync`), so that two checks at once, or a reminder moved or cleared meanwhile, never give a second draft or a draft for a reminder no longer due. It then composes the draft from the fixed template, which writes nothing; when that fails, the claim is given back and the next check tries again. Once the draft is being written, the claim is kept whatever fails afterwards and the writes are not cancelled halfway, so that a failure never leads to two drafts for one due time; the log says to write it by hand if it is missing. The task runs at start-up and then every `FollowUps:CheckEveryMinutes` (60; a value outside 5 to 1,440 is brought within it, with a warning), and not at all when `FollowUps:ProposeDrafts` is `false`; a value it cannot read counts as off, with a warning. A check that fails is logged, and the next one tries again.
+
+**Offer notes are what the user enters.** Base pay, currency, pay period (`YEAR`, `MONTH`, `DAY` or `HOUR`), bonus, equity, location, work mode (`REMOTE`, `HYBRID` or `ONSITE`), start date, the date to answer by, benefits and notes, tidied (spaces, capitals of codes) and checked: the base pay is not negative, the currency is three capital letters, a base pay has a currency and a period, each text is at most 1,000 characters, and a note says something. Problems come back as 400, field by field. Nothing is converted, estimated or compared. `OFFER_NOTE_SAVED` (`CREATED` or `UPDATED`) names the fields noted and `OFFER_NOTE_DELETED` names nothing; no amount is written into the audit log or the timeline. Saving keeps the time of the first note. Saving moves no application.
+
+**Interview questions rest on the posting, outlines on verified facts (rules version 1).** A question for each required skill (at most six), each responsibility (at most five) and the level the posting asks for, unless the analysis states none. A question's id comes from its kind and what it rests on, so it stays the same from one build to the next. An outline is at most three points, each a verified fact in its own words (a preference supports nothing): for a skill, the facts that name it; for a responsibility, the facts that share a term of the skills vocabulary or two words of substance with it; for the level, the experience facts. A question no fact supports is a gap, and nothing is suggested for it. With the user's consent, and never with the offline provider, the AI provider is sent the questions and at most 60 of the verified facts, between markers that the text cannot write (`PromptText`), and may word the outlines; each point it words must cite facts of its own question and state nothing they do not (`ClaimEvidence`), or it is left out and counted in the plan's note. Each point records what its facts said when it was made (`OutlinePoint.VersionOf`); a point is shown only while each of its facts is verified and still says that, so a fact withdrawn, or reworded and verified again, supports nothing until the next build. Building again keeps the notes (at most 2,000 characters a question) and the interviews (kind, date and time, notes of at most 1,000 characters), and keeps a question the posting no longer leads to while it has notes, marked as no longer in the posting. Each build and each change of notes or interviews is audited (`INTERVIEW_PLAN_BUILT`, `INTERVIEW_NOTES_SAVED`, `INTERVIEW_ADDED`, `INTERVIEW_UPDATED`, `INTERVIEW_DELETED`). Deleting the job deletes its plan.
+
+**The timeline is derived.** `ApplicationTimelineService` reads the job (posted, found, analysed, matched), the job's resume versions and the decisions on their changes, the approvals of the job's versions, e-mails and forms (asked for; given or rejected; expired unanswered at the time it ran out; invalidated, with the reason, at the time of the `APPROVAL_INVALIDATED` audit event, or for one superseded by a new request at the time of that request, and not shown when no record holds the time; carried out, from the receipts), the e-mails drafted, the packages frozen, the forms filled, the moves of the application, its reminder, the questions built, the interviews and the offer note, and sorts them by time. Each entry names the record it comes from. A reminder or interview still to come is marked as upcoming. Nothing is stored for it.
+
+### 19.4 API
+
+| Endpoint | Change |
+|---|---|
+| `GET /api/applications/transitions` | New. `moves` (each status with the statuses it may move to), `stages` (`key`, `label`, `statuses`) and `setByTheApp` (status and the sentence that says when the app sets it). |
+| `GET /api/applications/offers` | New. The offer notes of the applications on file. |
+| `GET`, `PUT` and `DELETE /api/applications/{id}/offer` | New. `PUT` takes the fields of section 19.3 and answers 200 with the note, 400 with the problems field by field, 404 for no such application; `DELETE` answers 204 or 404. |
+| `GET /api/applications/{id}/timeline` | New. `applicationId`, `jobId` and `entries` (`at`, `kind`, `title`, `detail`, `source`, `sourceId`, `upcoming`) in time order; 404. |
+| `GET` and `POST /api/jobs/{id}/interview-plan` | New. `GET` answers 404 while no plan is built; `POST` builds it, or builds it again, with `wordWithAi` (false when left out); 409 "The job was not analysed"; 404. |
+| `PUT /api/jobs/{id}/interview-plan/questions/{questionId}/notes` | New. 200 with the plan; 404 for no such plan or question; 400 for notes over 2,000 characters. |
+| `POST /api/jobs/{id}/interview-plan/interviews`, `PUT` and `DELETE .../interviews/{interviewId}` | New. 200 with the plan; 400 for an unknown kind or notes over 1,000 characters; 404. |
+| `POST /api/approvals/{id}/approve` and `/reject` | For resume changes, the application of the job moves to `APPROVED` or back to `RESUME_PREPARED` (section 19.2). |
+| `POST /api/approvals/{id}/execute` | For resume changes, the application stands at `APPROVED` afterwards; it no longer goes back to `RESUME_PREPARED`. |
+| `POST /api/resumes/{id}/changes/{changeId}/decision`, `PUT /api/resumes/{id}/template`, `POST /api/jobs/{id}/prepare` | Take an approved application back to `RESUME_PREPARED`, as they did one awaiting approval. |
+| `GET /api/applications` and `GET /api/applications/{id}` | Each application adds `followUpProposedFor`. |
+| `DELETE /api/jobs/{id}` | Deletes the job's offer notes and interview plan too. |
+
+`GET /api/applications/statuses` stays as it was, although the web app no longer reads it. The API has 128 endpoints (116 before).
+
+### 19.5 Stored data and compatibility
+
+| File | This version reading an earlier file | An earlier build reading this version's file |
+|---|---|---|
+| `applications.json` | Without `followUpProposedFor`, no draft was proposed: a reminder already due gets one at the first check. | Passes over it; if it saves an application, it drops it, and this version proposes a draft once more for a reminder that is due. |
+| `offers.json`, `interview-plans.json` | New, and part of a backup. A plan point written without `factVersions` is not shown until the next build. | Not read. An earlier build that imports a backup holding them skips them and names them as skipped. |
+| `audit.json` | New event names: `FOLLOW_UP_PROPOSED`, `OFFER_NOTE_SAVED`, `OFFER_NOTE_DELETED`, `INTERVIEW_PLAN_BUILT`, `INTERVIEW_NOTES_SAVED`, `INTERVIEW_ADDED`, `INTERVIEW_UPDATED`, `INTERVIEW_DELETED`. | Events are text; an earlier build lists them. |
+| `approvals.json`, `resumes.json`, `emails.json` | No change of format. | — |
+| `appsettings.json` | `FollowUps:ProposeDrafts` (`true`) and `FollowUps:CheckEveryMinutes` (60) are new and optional. | Not read. |
+
+`IntegrationTests · PipelineStoreCompatibilityTests` loads an application without the new property and shows that the earlier shape reads what this version writes, and writes and reads both new files through the stores the API uses.
+
+### 19.6 Behaviour a user will notice
+
+- The Applications page opens on the **Board**. **List** has the details as before, and its status selector offers only the moves that are allowed. **Offers** compares the offers noted.
+- Approving resume changes moves the application to **Approved**, and rejecting them back to **Resume prepared**; carrying them out leaves it at **Approved**, from where it can be marked applied. Before, the user moved it to **Approved** by hand, and in `LIVE` carrying the changes out took it back to **Resume prepared**.
+- A reminder that falls due gets a follow-up draft on the **Emails** page, once. The Dashboard shows **Review draft** instead of **Draft email** for it, and the board card **Follow-up draft ready**. Nothing is sent until the user approves and executes the draft.
+- **Interview prep** shows the questions of the chosen job with their outlines and gaps, notes and interviews, above the outside resources.
+- The **History** of an application, in its details and on the job page, lists everything the records hold, in time order.
+
+### 19.7 Verification
+
+An independent code review read the whole phase, the smoke test and a browser run used the built app, and a list of deliberate defects was run after the review. Verified on 30 November 2026.
+
+**The review.** The reviewer read every change and found no way around the approval or the state machine: every move goes through the table and is audited, no new path sends anything, and the follow-up task writes drafts only. It reported six findings. Each was fixed with tests that fail without the fix.
+
+| # | Severity | Finding | Fix | Tests |
+|---|---|---|---|---|
+| R1 | Medium | An outline point was checked only for whether its facts were verified. Rewording a fact withdraws its verification, but once the user verified the new wording, the point came back in the old words, which no verified fact said any more. | Each point records what each of its facts said when it was made (`factVersions`: a fingerprint of the type, name and value), and is shown only while they still say it. A build drops such points from the questions kept for their notes. | `Application.Tests · InterviewPlanServiceTests.AFactRewordedAndVerifiedAgain_NoLongerSupportsWhatItUsedToSay_AndBuildingAgainUsesItsNewWords`, `Domain.Tests · OutlinePointTests` (3), `IntegrationTests · PipelineStoreCompatibilityTests` |
+| R2 | Medium | A failure while writing a proposed draft gave the claim back, also when the draft was already written and only its audit event failed, so the next check wrote a second draft for the same reminder. The proposal's audit event used the request's cancellation, so stopping the app could leave a draft without it. | The draft is composed first, without writing; only a failure there gives the claim back. From the write on, the claim is kept, the writes are not cancelled halfway, and a proposal the audit log cannot record is logged without stopping the others. | `Application.Tests · FollowUpProposalServiceTests.ADraftWrittenWhoseAuditFails_KeepsTheClaim_SoTheNextCheckWritesNoSecondDraft`, `AProposalTheAuditLogCannotRecord_IsStillReturned_AndDoesNotStopTheOthers`, `AStopRequestedWhileTheDraftIsWritten_DoesNotCutTheDraftFromItsAuditRecord` |
+| R3 | Medium | In `LIVE`, carrying out the approval of an earlier resume version put that version back on the application and moved the application to `APPROVED`, though the version it went ahead with had no approval. | An application that goes ahead with another version is left as it is; the approved version's document is still written. | `Application.Tests · ExecuteApprovedActionCommandTests.AnApplicationGoingAheadWithANewerResume_StaysWhereItIs_AndKeepsThatResume` (`DEMO` and `LIVE`) |
+| R4 | Medium | After a choice in the **Move** list, the keyboard was sent to the card's **Move** button while the move was being saved, when the button cannot take it, so it was lost. | The board gives the keyboard back once it can be used again: to the **Move** button, or to the card's title when the card can move no further. | Vitest `application-board.component.spec.ts` (3) |
+| R5 | Low | On **Interview prep**, an action that ended after another job was chosen showed its result, the plan of the first job, under the second, and could clear an unsaved note of a question with the same id. | The result and the error of an action are dropped once another job is shown. | Vitest `interview-plan.component.spec.ts`, "shows nothing of a build that ends once another job is shown" |
+| R6 | Low | The timeline showed an approval that was given and then invalidated as given, with the reason of the invalidation as the user's note, and never said that it was invalidated. | It shows the approval as given without that note, and the invalidation with its reason at the time a record holds (section 19.3). | `Application.Tests · ApplicationTimelineServiceTests.AnInvalidatedApproval_IsNotShownAsStillGiven_AndItsInvalidationIsShownWhenTheRecordsSayWhen` |
+
+**Found while building.**
+
+| # | Finding | Fix |
+|---|---|---|
+| B1 | The first version of the app's moves moved the application on any approval or decision about the job's resume, also of a version the application no longer went ahead with. | The moves apply only to the application that goes ahead with that version (`UsesResume`), in `ApprovalService`, `ResumeService` and `ExecuteApprovedActionCommand`. |
+| B2 | Preparing a job again left an approved application at `APPROVED`, although the new version had no approval. | The table gained `APPROVED` → `RESUME_PREPARED`, and preparing again, a decision or a template change takes the application back (section 19.2). |
+| B3 | The sentences of the statuses the app sets said the app set **Matched**, **Applied** and **Recruiter contacted** in cases it does not. | They say when it does: on a match, on a browser submission in `LIVE` mode, and when an approved recruiter e-mail is sent, or recorded outside `LIVE` mode. |
+| B4 | An approval that ran out unanswered had no entry in the timeline, because it was never decided. | It is shown at the time it ran out. |
+| B5 | The analyser warned about one assertion of the new tests (`xUnit2029`). | The assertion checks the same with `Assert.DoesNotContain`. |
+
+**Found in the browser run.**
+
+| # | Finding | Fix |
+|---|---|---|
+| B6 | At 1280 pixels the Applications page was 1,766 pixels wide. The words "application(s)" that a screen reader hears after each column's count are placed outside the layout (`position: absolute`), and nothing inside the board's scrolling frame was their reference, so the last columns' words lay outside the frame and widened the whole page. | The count is their reference (`position: relative`), so they stay inside the frame. Checked in the browser: the page is as wide as the window, and the board scrolls inside its frame. |
+
+Seen, and left as they are because they predate the phase: the PrimeNG "Invalid PrimeUI License" banner (section 17.9); the contrast of the status chips (section 17.12); and the Dashboard's **Add a job** button, whose label is the same blue as the button, because the app's style for links (`a { color: … }` in `styles.scss`) takes precedence over PrimeNG's styles, which have been in a CSS layer since the PrimeNG migration (`1af0f93`). Every button that is a link and filled has this; the links Phase 5 adds are text buttons, which it does not hide.
+
+**Deliberate defects.** The list was written with the code, and before it was run each entry was read against the tests, and tests were added where one looked likely to go unnoticed. After the review it held 83 entries: 70 for the steps, three of them rewritten for code the fixes changed (B7, I1, I6), and 13 for the fixes (R1 to R13). Each was put into the code on its own and the tests that should notice it were run; all 83 made a test fail on the first run, and the working tree was the same afterwards.
+
+**Results.** The build, the tests, the smoke test and the design detector ran on the final working tree.
+
+| Command | Result |
+|---|---|
+| `dotnet build ArvindJobHunter.slnx --no-restore --no-incremental` | Passed. 0 errors. The only compiler warnings are the two from the baseline (`CS8604`, `CA1416`). |
+| `dotnet test ArvindJobHunter.slnx --no-build` | **3,000 passed**, 0 failed, 0 skipped (2,930 after Phase 4). Domain 378, Application 2,065, Agents 110, Integration 181, Logging 49, Api 185, Worker 32. |
+| The same with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` | **3,000 passed**. |
+| `npm test -- --watch=false` | **284 passed** in 31 spec files (254 in 25 after Phase 4). |
+| `npm run build` | Passed. Initial bundle 792.16 kB, 182.96 kB transferred (789.86 kB after Phase 4): the new views are in the chunks of their pages, which are loaded with the page. |
+| `scripts/smoke-test.ps1` against an empty data directory, `DEMO` mode, offline provider | Passed: it ends with "smoke test passed", which it prints only when every check held. The application stands at `APPROVED` after the approval and after the execution, and `GET /api/applications/transitions` lists the moves from `APPROVED`. |
+| Run in a browser | Chromium through Playwright, 1280 and 390 pixels wide, on the smoke test's data with four applications moved along the board: the Dashboard's **Review draft** for the draft the start-up check proposed; the board, with a drag from Applied to Interviewing (the columns that cannot take the card faded, and the move was made at once) and a move with the keyboard (the **Move** list, **Tab**, **Enter**, and the keyboard back on the card's **Move** button once the move was saved); the **Offers** view in two currencies; the history in the list and on the job page; the interview questions with their gaps and an interview. After B6 nothing ran over the width of the page at either width; at 390 pixels the columns stand one under the other and the offers scroll sideways inside their card. |
+| Design detector (`impeccable`) | No findings in the nine changed components. |
+
+Not run against a live service: an AI provider wording interview outlines, and resume changes carried out in `LIVE` mode with Word. These rest on the automated tests.
+
+### 19.8 Tests changed or removed, with the reason
+
+No test was removed, and no assertion was weakened. Phase 5 adds 70 .NET tests and 30 Vitest tests.
+
+| Test | Change | Reason |
+|---|---|---|
+| `Application.Tests · ResumeServiceTests` | The approval service of the tests is built by a helper that also gives it the application service and the resume store; the summary of the class names the moves of the application. | Approving and rejecting resume changes now moves the application (Q1), which the new cases test. No case changed. |
+| `Api.Tests · ApprovalFirstWorkflowTests`, `DataHandlingApiTests` | Each adds assertions: the application stands at `APPROVED` after approval and after execution; the backup holds `offers.json` and `interview-plans.json`, and a restore brings an offer note back. | Section 19.2 and 19.5. |
+| `Domain.Tests · JobApplicationStateMachineTests` | Adds a case: every status is in exactly one stage of the board. | Section 18.3, step 5.1. |
+| Vitest `dashboard.component.spec.ts` | Imports `JobApplication` and adds cases for a proposed draft. | Step 5.2. No case changed. |
+| `scripts/smoke-test.ps1` | Expects the application at `APPROVED` after approving and after execution, and reads the moves allowed from `APPROVED`. | Q1. |
+
+### 19.9 Decisions, and where the build differs from section 18
+
+| Item | As built |
+|---|---|
+| Q1 Who moves to `AWAITING_APPROVAL` and `APPROVED` | The app sets both, as recommended, and only for the application that goes ahead with that version. **Differs:** the board and the list still offer both by hand, each with the sentence that says the app sets it and that setting it by hand records no approval. Without them, an application made outside the app could not reach `APPLIED`, which the table allows only from `APPROVED`. The table gained `APPROVED` → `RESUME_PREPARED` (section 19.2). |
+| Q2 Noticing a due reminder | A task of the API host, at start-up and then hourly, as recommended; it can be switched off and its interval set (section 19.3). |
+| Q3 Text of a follow-up | The fixed template, as recommended. |
+| Q4 Interview outlines | Rules, and AI wording only when asked for, never with the offline provider and under the claim check, as recommended. **Differs:** section 18.3 proposed an **Interview** tab on the job page. The **Interview prep** page, which the job page and the menu already open, holds the plan beside the outside resources, so preparation is in one place. |
+| Q5 Offer notes | The fields of section 18.2, no conversion and no market figures, as recommended. **Differs:** section 18.3 said a currency is a known code; it is checked as three capital letters, not against the ISO 4217 list, which the app does not hold. |
+| Q6 Recruiter replies | The inbox is not read, as recommended. The timeline shows the move to `RECRUITER_REPLIED` and the e-mails of the job. |
+| Q7 New files | `offers.json` and `interview-plans.json`; `applications.json` gains only `followUpProposedFor`, as recommended. |
+| Q8 / D2 branch | Not decided. `Arvind/external-templates` is not merged. |
+| Offers | Section 18.3 put the offers side by side on the board card and the application. They are a third view of the Applications page; the card says that an offer is noted, with its base pay. |
+| History | The application's details and the job page read the timeline only while the history is open, so a page with many applications does not read every timeline. |
+| Narrow screens | Section 18.3 proposed one column at a time; the columns stand one under the other. |
+| Responses | Section 18.4 said no existing response changes. Applications add `followUpProposedFor`, and the moves of section 19.2 change what some requests do to an application (section 19.4). |
+
+### 19.10 Open risks
+
+| Risk | Detail |
+|---|---|
+| `AWAITING_APPROVAL` and `APPROVED` by hand | They remain possible (Q1). They record no approval and enable no action, but the board can show an application as approved that no approval stands behind. |
+| Follow-ups while the app is closed | The task runs only while the API runs: a reminder that fell due meanwhile gets its draft at the next start. After a failure partway through a write, the reminder is not proposed again, and a missing draft has to be written by hand. |
+| Outlines read words | A responsibility is matched to facts by shared words, so a fact can stand under a question it fits loosely; the facts are named beside each point, and the user decides what to say. The questions are only as good as the job's analysis. |
+| Offer amounts in the data | Amounts are kept as entered, unencrypted like the rest of the data directory, and are part of an export. They are kept out of the audit log, the timeline and the log. |
+| Going back to an earlier build | It drops `followUpProposedFor` when it saves an application (section 19.5), so a due reminder can get a second draft after coming back. |
+| Drag and drop on touch screens | The board was checked with a mouse and the keyboard; on a touch screen the **Move** button does the same. |
+
+## 20. Phase 6: file-level plan
+
+The proposal, for review before any of it is written. Phase 6 is the plan's "analytics, resilience and distribution" (plan sections 4.8 and 6). Its acceptance rule: all CI checks pass, analytics reconcile with the events they come from, telemetry is opt-in, and setup and backup and restore are documented. It builds on the records the app already keeps: the jobs with their source and country, the applications with every move (`JobApplication.History`), the audit log, the agent runs and the LLM providers (`ILlmProvider`).
+
+### 20.1 What exists, and what is missing
+
+| Plan item | Today | Missing |
+|---|---|---|
+| Funnel and rates | Every move of an application is in its history (`ApplicationTransition`: from, to, time, reason) and in the audit log (`APPLICATION_TRANSITION`, `ApplicationService`). A job keeps its source (`Job.Source`) and its country (`Job.ResolveCountryCode()`); an application keeps the resume version it goes ahead with (`ResumeVersionId`). `GET /api/dashboard` counts jobs, qualified jobs, applications, pending approvals, agent runs, live actions and facts (`Api/Endpoints/ReadModelEndpoints.cs`). | A funnel from found to offer and rates by source, role family, country and resume, over a date range, each with the number it rests on and a label when that number is small; a check that the counts agree with the audit log. |
+| Reasons | `POST /api/jobs/{id}/dismiss` takes no reason (`JobService.DismissAsync`, audit `JOB_DISMISSED`). A move to `REJECTED`, `WITHDRAWN` or `CLOSED` has a free-text reason. | A reason, from a short list, when a job is dismissed or an application closed. |
+| Role family of a job | Role families are preferences (`JobSearchPreferences`); discovery matches postings against them (Phase 2), but a job does not keep the family it matched. | The family, kept on the job. |
+| Skill demand | `JobDiscoveryService.SkillDemandAsync` counts the skills of stored jobs in the target countries that the sponsorship setting accepts, against the verified skills; the Jobs page shows it (`GET /api/jobs/skill-demand`). | A date range, and the same sample-size labels as the rest. |
+| LLM resilience | `OpenAiLlmProvider` (`Agents/Llm/`) calls an OpenAI-compatible endpoint through `HttpClient` with the default timeout of 100 seconds, no retry, and redirects refused. It asks for a JSON object (`response_format: json_object`) where a caller names a schema, and each caller parses the answer itself (`ToolFramework`, `ResumeAnalysisService`, `LinkedInProfileReviewService`, `InterviewPlanService`). It reads the token counts and logs them; they are not stored. No prompt has a version. The provider, base URL and model are settings, with presets in the settings page. | Bounded retries and a timeout per provider; answers checked against the shape each caller expects, failing plainly when they do not match; a version for each prompt, recorded with what it produced; tokens counted per feature, and a cost only from prices the user enters. |
+| Health and diagnostics | `GET /health` answers `ok` with a phase name left from an earlier version (`Api/Program.cs`), and checks nothing. Errors are ProblemDetails; each request has a correlation id (`X-Correlation-Id`) that the audit events carry; the web app has a global error handler and sends its errors to `POST /api/client-logs`. The log is a Markdown file per day. | A check, for the signed-in user, of the data directory, the data files, the Worker, the AI provider settings and the follow-up task; the correlation id shown with an error; a bundle of diagnostics the user can save and attach to a report. |
+| Distribution | Three processes started by `jobhunter.ps1` (Worker, API and the Angular development server), as `README-STARTUP.md` describes. The API does not serve the built web app. No installer, no container file, no publish profile. | An assessment of one process and of an installer, and a decision recorded before any change (plan: "only after feature workflows stabilise"). |
+| Decision records | One: `docs/adr/ADR-002-json-persistence.md`. | Records for the decisions of this phase. |
+| Telemetry | None leaves the machine. The Angular CLI's usage analytics are on for developers (`angular.json`, R24); CI turns them off (`NG_CLI_ANALYTICS=false`). | A rule that any telemetry is opt-in and anonymised, and R24 closed. |
+| Setup, backup and restore | `docs/local-development.md`, `README-STARTUP.md`; export and import in `docs/json-storage.md` and the Settings page; `Api.Tests · DataHandlingApiTests` restores a backup. | A user-facing section on backing up and restoring, and a checked setup list. |
+| CI | `.github/workflows/ci.yml`: Vitest, the Angular build, the .NET build and tests, the NuGet audit and npm audits. | Nothing required; the smoke test could run there too (Q8). |
+
+### 20.2 Design
+
+**Analytics are counted from the records, on request, and nothing is stored for them,** like the timeline. A funnel counts each application once at the furthest stage its history reached, not its current status, since an application rejected after an interview had an interview (Q1). The stages: found, shortlisted, prepared, approved, applied, response, interview, offer. A rate is shown with the number it rests on ("3 of 12"); below a minimum number it is shown as counts only, labelled "too few to compare" (Q3). Every figure can be opened to the records it counts, and a reconciliation lists the moves of the histories that the audit log does not hold, and the other way round, so that the figures can be checked rather than trusted. The date range is by the time a job was found, the last 90 days unless the user chooses another.
+
+**Reasons and the role family are recorded where they happen.** Dismissing a job and closing an application may take a reason from a short list, with a note; no reason is ever required (Q5). The job keeps the role family it matched when it is found or analysed; a job from an earlier build has none and is counted under "not recorded".
+
+**Calls to the AI provider fail plainly and are counted.** Transient failures (429, 5xx, a timeout) are retried at most twice, honouring `Retry-After`, within a timeout per provider (Q6). Each caller states the shape of the answer it expects; an answer that does not match is a failure with that reason, never a guess filled in by rules (the rule of Phase 1). Each prompt has a name and a version, recorded with what the answer produced (the agent run, the import preview, the review, the interview plan). The token counts are kept per feature and per month in a new `llm-usage.json`; a cost is shown only from a price per million tokens that the user enters for a model (Q7).
+
+**Diagnostics stay on the machine.** `GET /health` stays anonymous and says only that the API answers. A new `GET /api/diagnostics`, for the signed-in user, checks the data directory (writable, free space), each data file (readable), the Worker (configured, answering), the AI provider settings (no call is made) and the follow-up task (last run). The web app shows the correlation id with each error, and a **Diagnostics** section in Settings saves a bundle: versions, settings without secrets, the checks, and the last log lines with secrets taken out. Nothing is sent anywhere.
+
+**Distribution is assessed, not built (Q9).** A decision record compares serving the built web app from the API, a self-contained publish of the API and the Worker, and installers, against the Worker's need for Playwright's browsers and the data directory's place.
+
+### 20.3 Steps and files
+
+Five steps, each with its tests and documentation, in this order.
+
+**6.1 Reasons and role family**
+
+| Layer | Files |
+|---|---|
+| Domain | `Entities/Job.cs`: optional `DismissalReason` (code and note) and `RoleFamily`; `Entities/JobApplication.cs`: an optional reason code on a closing move. A short list of reason codes. |
+| Application | `Features/JobService.cs` (`DismissAsync` with a reason, audited with it); `JobDiscoveryService.cs` and the analysis record the role family a posting matched; `ApplicationService.TransitionAsync` takes the reason code. |
+| API | `POST /api/jobs/{id}/dismiss` takes an optional body; `POST /api/applications/{id}/transition` an optional `reasonCode`. |
+| Web | A reason menu when dismissing a job and when moving an application to a closed status. |
+| Tests | Optional everywhere; an earlier `jobs.json` and `applications.json` load (`IntegrationTests`); the reason is audited. |
+
+**6.2 Analytics**
+
+| Layer | Files |
+|---|---|
+| Application | New `Features/AnalyticsService.cs`: the funnel, the rates by source, role family, country and resume, the reasons, and the skill demand over a date range, each with its counts and the ids of the records; the reconciliation with the audit log. |
+| API | `GET /api/analytics?from=&to=`. |
+| Web | A new **Insights** page: the funnel, the rates with their counts and labels, the reasons, the skill demand; each figure opens the records it counts. |
+| Tests | Counts from known records; the furthest stage counts, not the current status; small numbers are labelled, not shown as rates; the reconciliation finds a move without its audit event and one the other way; dates at the edges of the range; Vitest for the page's labels and empty state. |
+
+**6.3 Resilience of the AI provider**
+
+| Layer | Files |
+|---|---|
+| Application | `Abstractions/ILlmProvider.cs`: the request names its prompt and version; a new `Features/LlmAnswer.cs` checks an answer against the shape a caller expects. The callers (`ResumeAnalysisService`, `LinkedInProfileReviewService`, `InterviewPlanService`, `Agents/Tools`) state their shapes and record the prompt version. New `Features/LlmUsageService.cs`. |
+| Agents | `Llm/OpenAiLlmProvider.cs`: retries and timeout (Q6), the token counts returned to the caller. |
+| Infrastructure | `llm-usage.json`, in the export list. |
+| API and Web | `GET /api/llm-usage`; the usage and the optional prices in Settings. |
+| Tests | A stub handler: 429 then 200, `Retry-After`, a timeout, no retry of a 400, a redirect still refused; an answer of the wrong shape fails with its reason and nothing is filled in; the usage adds up; the prompt version is recorded. |
+
+**6.4 Health and diagnostics**
+
+| Layer | Files |
+|---|---|
+| Application | New `Features/DiagnosticsService.cs`: the checks of section 20.2, with secrets taken out of everything it returns. |
+| API | `GET /api/diagnostics`, `GET /api/diagnostics/bundle`; `/health` without the phase name left from an earlier version. |
+| Web | The correlation id with each error message (`describeError`); a **Diagnostics** section in Settings. |
+| Tests | Each check passes and fails on its own (a read-only directory, a broken file, no Worker); the bundle holds no secret (keys, tokens, passwords, the recovery code), checked against the secrets the test planted. |
+
+**6.5 Distribution, decisions and documentation**
+
+| Layer | Files |
+|---|---|
+| Docs | `docs/adr/`: decision records for analytics without stored figures, for the AI provider's resilience, for telemetry (none; any future telemetry opt-in and anonymised), and for distribution (the assessment of Q9). `USER_GUIDE.md`: back up and restore, a setup check, the Insights page. `README.md`, `docs/roadmap.md`. |
+| Config | `angular.json`: CLI analytics off (closes R24). |
+| CI | The smoke test, if Q8 says so. |
+
+### 20.4 Decisions needed before Phase 6
+
+| # | Question | Recommendation |
+|---|---|---|
+| Q1 | Which stage does an application count in? | The furthest stage its history reached, so that an application rejected after an interview counts as interviewed. The current status is shown beside it. |
+| Q2 | What is a response? | A move to `RECRUITER_REPLIED`, an interview, an offer, or a rejection after applying; rejections are shown apart from the others. |
+| Q3 | The minimum number for a rate, and the date range | A rate only from 20 applications up, otherwise counts labelled "too few to compare"; the last 90 days by the time a job was found, which the user can change. |
+| Q4 | Rates "by resume version" | A resume version belongs to one job, so rates by version would be groups of one. Group by the master or country resume a version was made from. |
+| Q5 | Reasons and role family | Optional reason codes, never required; the role family kept on the job from now on, and "not recorded" for earlier jobs rather than worked out from today's preferences. |
+| Q6 | Retries | `Microsoft.Extensions.Http.Resilience`, Microsoft's handler for `HttpClient`: at most two retries on 429, 5xx and timeouts, honouring `Retry-After`, within 120 seconds a call. It would be a new package; the other choice is a small handler of our own. |
+| Q7 | Cost | Tokens counted always; a cost only from prices the user enters, since a built-in price list would go out of date. |
+| Q8 | Telemetry and CI | No telemetry in this phase, and a decision record saying that any future telemetry must be opt-in and anonymised; R24 closed. The smoke test added to CI. |
+| Q9 | Distribution | A decision record only. The plan asks for an assessment once the workflows are stable; the small step of the API serving the built web app can follow it if the record recommends it. |
+| Q10 / D2 | The branch `Arvind/external-templates` | Still not merged. Phase 6 does not change the resume template pages. |
+
+The phase adds endpoints, one data file and optional properties on `jobs.json` and `applications.json`, and changes no existing response.
