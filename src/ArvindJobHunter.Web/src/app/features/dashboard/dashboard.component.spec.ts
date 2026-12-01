@@ -2,7 +2,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { providePrimeNG } from 'primeng/config';
 import { ApiService } from '../../core/api.service';
-import { Dashboard, Job } from '../../core/models';
+import { Dashboard, Job, JobApplication } from '../../core/models';
 import { DashboardComponent } from './dashboard.component';
 
 const dashboard: Dashboard = {
@@ -70,5 +70,26 @@ describe('DashboardComponent', () => {
 
     expect(page.querySelector('.metric')).not.toBeNull();
     expect(page.querySelector('[data-testid="facts-review-prompt"]')).toBeNull();
+  });
+
+  it('links a due reminder to the draft the app proposed for it, and offers to draft one for a reminder moved since', async () => {
+    const reminder = (id: string, followUpDueAt: string, followUpProposedFor: string | null): JobApplication => ({
+      id, jobId: `job-${id}`, status: 'APPLIED', resumeVersionId: null, coverLetterDraftId: null, notes: null,
+      createdAt: '2026-11-20T09:00:00Z', updatedAt: '2026-11-20T09:00:00Z', history: [], followUpDueAt, followUpProposedFor
+    });
+    api['dueFollowUps'].mockResolvedValue([
+      reminder('proposed', '2026-11-27T09:00:00+00:00', '2026-11-27T09:00:00+00:00'),
+      reminder('moved', '2026-11-28T09:00:00+00:00', '2026-11-27T09:00:00+00:00')
+    ]);
+
+    const page = await render(dashboard);
+
+    const items = Array.from(page.querySelectorAll('.item')).filter(item => item.querySelector('app-status-chip'));
+    const [proposed, moved] = items;
+    expect(proposed.querySelector('a[data-testid="follow-up-proposed"]')!.getAttribute('href')).toBe('/emails');
+    expect(proposed.textContent).toContain('Nothing is sent until you approve it.');
+    expect(Array.from(proposed.querySelectorAll('button')).some(b => b.textContent!.includes('Draft email'))).toBe(false);
+    expect(moved.querySelector('[data-testid="follow-up-proposed"]')).toBeNull();
+    expect(Array.from(moved.querySelectorAll('button')).some(b => b.textContent!.includes('Draft email'))).toBe(true);
   });
 });

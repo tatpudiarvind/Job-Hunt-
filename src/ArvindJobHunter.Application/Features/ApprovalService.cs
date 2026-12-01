@@ -5,8 +5,13 @@ using Microsoft.Extensions.Logging;
 
 namespace ArvindJobHunter.Application.Features;
 
-public sealed class ApprovalService(IRepository<ApprovalRequest> repository, IRuntimeSettingsProvider settings, AuditService audit, ILogger<ApprovalService> logger, ResumeEvidenceCheck evidence)
+/// <param name="applications">With <paramref name="resumes"/>, moves the application of a job along with the approval of its resume changes.</param>
+public sealed class ApprovalService(IRepository<ApprovalRequest> repository, IRuntimeSettingsProvider settings, AuditService audit, ILogger<ApprovalService> logger, ResumeEvidenceCheck evidence,
+    ApplicationService? applications = null, IRepository<ResumeVersion>? resumes = null)
 {
+    /// <summary>Why an approval was invalidated when a new one was asked for, for the same action on the same thing.</summary>
+    public const string SupersededReason = "Superseded by a new approval request.";
+
     public async Task<IReadOnlyList<ApprovalRequest>> ListAsync(CancellationToken cancellationToken)
     {
         var now = DateTimeOffset.UtcNow;
@@ -37,7 +42,7 @@ public sealed class ApprovalService(IRepository<ApprovalRequest> repository, IRu
         var current = await settings.GetAsync(cancellationToken);
         foreach (var previous in (await repository.ListAsync(cancellationToken)).Where(a => a.TargetId == targetId && a.ActionType == action && a.Status is ApprovalStatus.PENDING or ApprovalStatus.APPROVED))
         {
-            await repository.UpsertAsync(previous.Invalidate("Superseded by a new approval request."), cancellationToken);
+            await repository.UpsertAsync(previous.Invalidate(SupersededReason), cancellationToken);
             logger.LogInformation("Approval {ApprovalId} ({Status}) superseded by a new {Action} request for {TargetType} {TargetId}", previous.Id, previous.Status, action, targetType, targetId);
         }
 
@@ -63,7 +68,28 @@ public sealed class ApprovalService(IRepository<ApprovalRequest> repository, IRu
         var decided = approval.Decide(approved, userId, note, DateTimeOffset.UtcNow);
         await repository.UpsertAsync(decided, cancellationToken);
         await audit.RecordAsync(userId, $"APPROVAL_{decided.Status}", "ApprovalRequest", id.ToString(), decided.Status.ToString(), note, cancellationToken);
+        await MoveApplicationAsync(decided, userId, cancellationToken);
         return decided;
+    }
+
+    /// <summary>
+    /// The application of a job moves with the approval of its resume changes: from AWAITING_APPROVAL to APPROVED when
+    /// the user approves them, and back to RESUME_PREPARED when the user rejects them. Each move is checked against the
+    /// table of allowed moves and audited, as any move; an application elsewhere in the pipeline stays where it is.
+    /// </summary>
+    private async Task MoveApplicationAsync(ApprovalRequest decided, Guid userId, CancellationToken cancellationToken)
+    {
+        if (applications is null || resumes is null || decided.ActionType != ApprovalActionType.APPLY_RESUME_CHANGES) return;
+        // An approval decided after it expired is EXPIRED: nothing was decided, and the application stays.
+        if (decided.Status is not (ApprovalStatus.APPROVED or ApprovalStatus.REJECTED)) return;
+        if (await resumes.GetAsync(decided.TargetId, cancellationToken) is not { } version) return;
+        if (await applications.GetByJobAsync(version.JobId, cancellationToken) is not { Status: ApplicationStatus.AWAITING_APPROVAL } application) return;
+        // The application waits for the approval of the resume on it; an approval of an earlier version does not move it.
+        if (!application.UsesResume(version.Id)) return;
+        var (to, reason) = decided.Status == ApprovalStatus.APPROVED
+            ? (ApplicationStatus.APPROVED, "You approved the resume changes.")
+            : (ApplicationStatus.RESUME_PREPARED, "You rejected the resume changes; approval can be asked for again.");
+        await applications.TryAdvanceAsync(application, to, reason, userId, cancellationToken);
     }
 
     public async Task InvalidateForTargetAsync(Guid targetId, string reason, Guid userId, CancellationToken cancellationToken)

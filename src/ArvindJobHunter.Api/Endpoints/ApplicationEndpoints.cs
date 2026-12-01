@@ -3,6 +3,7 @@ using ArvindJobHunter.Api.Auth;
 using ArvindJobHunter.Application.Features;
 using ArvindJobHunter.Contracts.Api;
 using ArvindJobHunter.Domain;
+using ArvindJobHunter.Domain.Entities;
 
 namespace ArvindJobHunter.Api.Endpoints;
 
@@ -53,7 +54,40 @@ public static class ApplicationEndpoints
 
         group.MapGet("/statuses", () => Enum.GetNames<ApplicationStatus>());
 
+        // The moves the state machine allows from each status, the stages of the board, and the statuses the app also
+        // sets by itself. The board reads the moves from here, so that it keeps no copy of the table.
+        group.MapGet("/transitions", () => new ApplicationTransitionsResponse(
+            Enum.GetValues<ApplicationStatus>().ToDictionary(status => status.ToString(),
+                status => (IReadOnlyList<string>)JobApplication.NextStatuses(status).Select(next => next.ToString()).ToList()),
+            ApplicationStage.All.Select(stage => new ApplicationStageResponse(stage.Key, stage.Label, stage.Statuses.Select(status => status.ToString()).ToList())).ToList(),
+            ApplicationStage.SetByTheApp.ToDictionary(pair => pair.Key.ToString(), pair => pair.Value)));
+
         group.MapGet("/follow-ups/due", (ApplicationService service, CancellationToken ct) => service.DueFollowUpsAsync(ct));
+
+        // The notes of offers, as the user enters them: nothing is converted or compared with a market.
+        group.MapGet("/offers", (OfferNoteService offers, CancellationToken ct) => offers.ListAsync(ct));
+
+        group.MapGet("/{id:guid}/offer", async Task<IResult> (Guid id, OfferNoteService offers, CancellationToken ct) =>
+            await offers.GetAsync(id, ct) is { } note ? Results.Ok(note) : Results.NotFound());
+
+        group.MapPut("/{id:guid}/offer", async Task<IResult> (Guid id, OfferNoteRequest request, ClaimsPrincipal user, OfferNoteService offers, CancellationToken ct) =>
+        {
+            try
+            {
+                return await offers.SaveAsync(id, request, user.UserId(), ct) is { } note ? Results.Ok(note) : Results.NotFound();
+            }
+            catch (OfferNoteInvalidException ex)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]>(ex.Problems));
+            }
+        });
+
+        group.MapDelete("/{id:guid}/offer", async Task<IResult> (Guid id, ClaimsPrincipal user, OfferNoteService offers, CancellationToken ct) =>
+            await offers.DeleteAsync(id, user.UserId(), ct) ? Results.NoContent() : Results.NotFound());
+
+        // What happened to an application, put together from the records that exist; nothing is stored for it.
+        group.MapGet("/{id:guid}/timeline", async Task<IResult> (Guid id, ApplicationTimelineService timeline, CancellationToken ct) =>
+            await timeline.GetAsync(id, ct) is { } entries ? Results.Ok(entries) : Results.NotFound());
 
         group.MapPut("/{id:guid}/follow-up", async Task<IResult> (Guid id, ScheduleFollowUpRequest request, ClaimsPrincipal user, ApplicationService service, CancellationToken ct) =>
         {

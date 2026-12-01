@@ -229,7 +229,7 @@ Then:
 3. On the **Resume & emails** tab, open each change and click **Accept** or **Reject**. **Undo** makes a change undecided again; **Accept the N undecided** accepts every change you have not decided on. A change is accepted only while the facts it names are verified and it states nothing they do not (see below); otherwise the page says why.
 4. Click **Compare with master** to see your master resume and the tailored copy side by side, paragraph by paragraph, with what became of each change and the keyword estimate before and after. **Preview resume** shows the tailored copy as a document.
 5. Click **Ask for approval**. The approval covers the changes you accepted, and lists them; the rejected and undecided ones stay out of the resume.
-6. Optionally click **Interview prep** to get links to study and practice resources for the role.
+6. Optionally click **Interview prep** to prepare for the interviews: questions from the posting with outlines made of your verified facts, your interviews, and links to study and practice resources (section 12).
 
 Changing a decision after you asked for approval withdraws that approval, because it covered other changes; ask again when you are done. A resume that has been written cannot be changed: prepare the application again.
 
@@ -334,24 +334,48 @@ The app picks the library resume whose keywords best match each job. If none mat
 
 ## 11. Track applications and follow up
 
-Open **Applications** to see every application and its status (Applied, Recruiter replied, Interview, Offer, and so on). Move an application to its new status as things happen.
+Open **Applications** to see every application and its status (Applied, Recruiter replied, Interview, Offer, and so on). The page has three views; the one you chose last is shown again next time.
+
+- **Board** shows each application as a card in the column of its stage: Found, Preparing, Applied, Interviewing, Offer and Closed. Drag a card to another column to move it. A column takes a card only when the move is allowed from where the card stands, and while you drag, the columns that cannot take it fade. When a column holds several statuses the card may move to (for example Rejected and Withdrawn under Closed), the card asks which one. With the keyboard, use the card's **Move** button: it lists exactly the moves that are allowed, and says which statuses the app also sets by itself. **Escape** closes the list. When a move is refused, the card goes back where it was and the page says why. Click a card's title to open its details in the list.
+- **List** shows the details of each application: its status, the follow-up reminder, the review package, the browser application, the offer notes and the history. The status selector offers only the moves that are allowed.
+- **Offers** shows the offers you noted side by side (see below).
+
+Some statuses are also set by the app: **Matched** when a job is matched against your profile, **Shortlisted** when you choose **Prepare application**, **Resume prepared** when resume changes are proposed, **Awaiting approval** when you ask for approval of resume changes, **Approved** when you approve them, **Applied** when an approved submission goes through in the browser in LIVE mode, and **Recruiter contacted** when an approved recruiter email is sent. Rejecting the resume changes, or changing a decision or the template after they were approved, takes the application back to **Resume prepared**, because the approval no longer covers them. You can still set **Awaiting approval** or **Approved** by hand, for an application you made outside the app; setting them by hand records no approval and sends nothing. Every move, by you or by the app, is recorded on the **Activity** page.
 
 - When you mark an application as **Applied**, a reminder is set for **7 days later** automatically. You can change or clear it.
-- Due reminders appear on the **Dashboard** under **Follow-ups due**.
-- Click **Draft email** to create a polite follow-up. It is saved on the **Emails** page, where you can edit it and click **Request approval to send**. It is only sent after you approve and execute it.
+- When a reminder falls due, the app writes a polite follow-up draft for it, once: at start-up and then every hour. It only writes the draft. It does not ask for approval and sends nothing. The draft appears on the **Emails** page, and the **Dashboard**, the board card and the application's details say that a draft is ready, with a link to it. Edit it there and click **Request approval to send**; it is sent only after you approve and execute it. Moving the reminder to another time lets the app write one new draft for the new time. If writing a draft fails partway, the app does not try again for that reminder, so that you never get two; if the **Emails** page has no draft for it, click **Draft email** in the application's details. To stop these drafts, set `FollowUps:ProposeDrafts` to `false` (see [local-development.md](local-development.md)).
+- You can still click **Draft email** yourself, on the Dashboard or in the application's details.
 - When the recruiter replies, the automatic reminder is cleared.
 
-## 12. Other pages
+### Offer notes
+
+In an application's details, under **Offer**, click **Note an offer** to keep the terms of an offer as you receive them: the base pay with its currency (a code of three letters, such as EUR) and what period it is for, bonus, equity, location, work mode, start date, the date to answer by, benefits and notes. They are kept as you enter them, on your computer. Nothing is converted, estimated or compared with a market. The **Offers** view shows every offer you noted side by side, each in its own currency and for its own period, the one to answer first coming first. Noting an offer does not move the application; move it to **Offer** yourself. The Activity page records that offer notes were saved or deleted, and which fields they had, never the amounts. Deleting the job deletes its offer notes too.
+
+### The history of an application
+
+The **History** of an application, in its details and on the job page, lists what happened in time order: when the job was found, analysed and matched, the resume changes proposed and your decisions on them, each approval asked for and what became of it (given, rejected, expired unanswered, or invalidated, with the reason, when a record says when) and what was carried out, the emails drafted, the packages frozen and the forms filled, every move of the application, the follow-up reminder, the interview questions and interviews, and the offer notes. Each entry says which record it comes from; nothing is shown that no record holds. Reminders and interviews still to come are marked **Upcoming**.
+
+## 12. Prepare for interviews
+
+Open **Interview prep**, from the menu or from a job's page, and choose the job.
+
+- **Questions to prepare** are built from the job's analysis by fixed rules: a question for each required skill (at most six), each responsibility (at most five) and the level the posting asks for. Each question has an outline of an answer made only of your verified facts, with the facts it rests on. A question that none of your verified facts supports is marked as a gap, and nothing is suggested for it: if you have done it, add the fact on the **Profile** page and verify it, then click **Build again**. A fact you stop verifying, or reword, no longer supports any outline, even once you verify the new wording; click **Build again** to use it.
+- With an AI provider configured, you can tick **Ask … to word the outlines**. The questions and the verified facts they rest on are then sent to it. A point it words must rest on the facts of its own question and state nothing they do not; otherwise it is left out, and the outline keeps your facts' own words. With the Demo provider nothing is sent.
+- Write **Your notes** under each question and save them. Building the questions again keeps your notes; a question the posting no longer leads to stays while it has notes, marked **No longer in the posting**.
+- Under **Your interviews**, note each interview: its kind, date and time, and notes. They appear in the application's history.
+- **Outside resources** below are links to study and practice material for the skills of the role. They open in a new tab; nothing is downloaded.
+
+## 13. Other pages
 
 | Page | Use it for |
 |---|---|
 | **Dashboard** | Pending approvals, top matches and due follow-ups at a glance. |
 | **Emails** | Edit drafts (cover letters, outreach, follow-ups) and request approval to send. |
-| **Interview prep** | Links to study and practice resources for the skills each role needs. |
+| **Interview prep** | Questions for a job with outlines made of your verified facts, your interviews, and links to study and practice resources. |
 | **Activity** | A full record of everything the app did, and when. |
 | **Help** | Search this documentation and ask questions about the app. |
 
-## 13. Your first day – checklist
+## 14. Your first day – checklist
 
 1. Start the app and sign up.
 2. In **Settings**, keep **DEMO** mode, set your job preferences and upload your master resume.
@@ -364,7 +388,7 @@ Open **Applications** to see every application and its status (Applied, Recruite
 
 **To look around before entering your own data**, load the sample workspace: sign up, leave the app in DEMO mode, and run `powershell -File scripts/load-sample-workspace.ps1` from the repository folder. It asks for the account you created, uploads the resume of a fictional "Sample Candidate", adds what that resume says as unverified facts and adds two sample jobs. The sample resume is read on your computer by the built-in rules, whatever AI provider is selected. Nothing in it is verified; verify the sample facts you want the demo to use. The script runs only on a workspace in which nothing has been entered yet (no profile, fact, resume, job or job search preference), and every sample fact and job is labelled as a sample. To start again with your own data, stop the app and remove the data folder.
 
-## 14. Troubleshooting
+## 15. Troubleshooting
 
 | Problem | What to try |
 |---|---|

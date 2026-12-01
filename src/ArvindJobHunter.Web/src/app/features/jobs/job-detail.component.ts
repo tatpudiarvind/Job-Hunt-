@@ -12,6 +12,7 @@ import { describePrepared } from './prepared-result';
 import { approvalScope, DecisionCounts, decisionCounts, decisionLabel, isAccepted } from './resume-decisions';
 import { AtsEstimateComponent } from './ats-estimate.component';
 import { ResumeReviewComponent } from './resume-review.component';
+import { ApplicationTimelineComponent } from '../applications/application-timeline.component';
 import { SPONSORSHIP_CAVEAT, SPONSORSHIP_STATUSES, SponsorshipDisplay, sponsorshipDisplay, sponsorshipOf } from './sponsorship';
 import { describeError } from '../../core/auth.interceptor';
 import { StatusChipComponent } from '../../shared/status-chip.component';
@@ -29,7 +30,8 @@ const FACT_REFERENCE = 'CandidateFact:';
 @Component({
   selector: 'app-job-detail',
   standalone: true,
-  imports: [ButtonModule, InputTextModule, TooltipModule, ProgressBarModule, FormsModule, RouterLink, DatePipe, TabsModule, AccordionModule, SelectModule, StatusChipComponent, LoadingSkeletonComponent, LlmNoticeComponent, AtsEstimateComponent, ResumeReviewComponent],
+  imports: [ButtonModule, InputTextModule, TooltipModule, ProgressBarModule, FormsModule, RouterLink, DatePipe, TabsModule, AccordionModule, SelectModule, StatusChipComponent, LoadingSkeletonComponent, LlmNoticeComponent, AtsEstimateComponent, ResumeReviewComponent,
+    ApplicationTimelineComponent],
   template: `
     <div class="page">
       <a pButton text routerLink="/jobs" class="back"><span class="material-symbols-rounded">arrow_back</span>Jobs</a>
@@ -161,7 +163,7 @@ const FACT_REFERENCE = 'CandidateFact:';
           <div class="alert info" data-testid="prepare-notes" role="status"><span class="material-symbols-rounded">info</span><div>@for (n of prepareNotes(); track n) { <p class="small">{{ n }}</p> }</div></div>
         }
 
-        <p-tabs value="analysis">
+        <p-tabs value="analysis" (valueChange)="tab.set($event)">
           <p-tablist>
             <p-tab value="analysis">Analysis &amp; match</p-tab>
             <p-tab value="resume">Resume &amp; emails</p-tab>
@@ -325,9 +327,7 @@ const FACT_REFERENCE = 'CandidateFact:';
           @if (application(); as app) {
             <p-tabpanel value="history">
               <section class="card">
-                @for (h of app.history; track h.at) {
-                  <div class="item"><div class="row"><span class="muted small">{{ h.at | date:'medium' }}</span><app-status-chip [status]="h.to" /></div><span class="small">{{ h.reason }}</span></div>
-                } @empty { <div class="empty">No transitions yet.</div> }
+                @if (tab() === 'history') { <app-application-timeline [applicationId]="app.id" [refreshKey]="app.updatedAt" /> }
               </section>
             </p-tabpanel>
           }
@@ -396,6 +396,8 @@ export class JobDetailComponent {
   private readonly notify = inject(NotifyService);
   readonly job = signal<Job | null>(null);
   readonly application = signal<JobApplication | null>(null);
+  /** The tab that is open; the History tab reads the timeline only once it is opened. */
+  readonly tab = signal<string | number | undefined>('analysis');
   readonly resumes = signal<ResumeVersion[]>([]);
   readonly emails = signal<EmailDraft[]>([]);
   /** What the last "Prepare application" or recruiter email left out, and why; shown until the page is left. */

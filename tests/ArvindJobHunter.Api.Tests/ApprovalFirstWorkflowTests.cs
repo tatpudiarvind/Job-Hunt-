@@ -276,12 +276,19 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
         var approved = await client.PostAsJsonAsync($"/api/approvals/{approvalId}/approve", new { note = "ok" });
         approved.EnsureSuccessStatusCode();
         Assert.Equal("APPROVED", (await approved.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+        // The application moves with the approval of its resume changes.
+        var afterApproval = await ApplicationOfAsync(client, jobId);
+        Assert.Equal("APPROVED", afterApproval.GetProperty("status").GetString());
+        var lastMove = afterApproval.GetProperty("history").EnumerateArray().Last();
+        Assert.Equal(("AWAITING_APPROVAL", "You approved the resume changes."), (lastMove.GetProperty("from").GetString(), lastMove.GetProperty("reason").GetString()));
 
         var executed = await client.PostAsJsonAsync($"/api/approvals/{approvalId}/execute", new { idempotencyKey = key });
         executed.EnsureSuccessStatusCode();
         var receipt = await executed.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("SUCCESS", receipt.GetProperty("result").GetString());
         Assert.Equal("DEMO", receipt.GetProperty("mode").GetString());
+        // Carrying the changes out does not take the application back to preparing: from there it can be marked applied.
+        Assert.Equal("APPROVED", (await ApplicationOfAsync(client, jobId)).GetProperty("status").GetString());
 
         var replay = await client.PostAsJsonAsync($"/api/approvals/{approvalId}/execute", new { idempotencyKey = key });
         replay.EnsureSuccessStatusCode();

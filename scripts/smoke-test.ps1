@@ -87,12 +87,21 @@ Expect 'execute before approval' (StatusOf { Invoke-RestMethod -Method Post "$ba
 
 $approved = Invoke-RestMethod -Method Post "$base/api/approvals/$($resumeApproval.id)/approve" -Headers $h -ContentType 'application/json' -Body (J @{note='ok'})
 Expect 'approval after approving' $approved.status 'APPROVED'
+# The application moves with the approval of its resume changes.
+$apps = Items (Invoke-RestMethod "$base/api/applications" -Headers $h)
+Expect 'application status after approving' ($apps | Where-Object { $_.jobId -eq $job.id }).status 'APPROVED'
 
 $receipt = Invoke-RestMethod -Method Post "$base/api/approvals/$($resumeApproval.id)/execute" -Headers $h -ContentType 'application/json' -Body (J @{idempotencyKey=$key})
 Write-Host "receipt:" $receipt.result $receipt.mode "-" $receipt.message
 Expect 'execution result' $receipt.result 'SUCCESS'
 $receipt2 = Invoke-RestMethod -Method Post "$base/api/approvals/$($resumeApproval.id)/execute" -Headers $h -ContentType 'application/json' -Body (J @{idempotencyKey=$key})
 Expect 'same receipt when executed again with the same key' ($receipt.id -eq $receipt2.id) $true
+$apps = Items (Invoke-RestMethod "$base/api/applications" -Headers $h)
+Expect 'application status after execution' ($apps | Where-Object { $_.jobId -eq $job.id }).status 'APPROVED'
+
+# The board offers only the moves the state machine allows.
+$transitions = Invoke-RestMethod "$base/api/applications/transitions" -Headers $h
+Expect 'moves from APPROVED' ($transitions.moves.APPROVED -join ',') 'APPLIED,AWAITING_APPROVAL,RESUME_PREPARED,WITHDRAWN'
 
 $dash = Invoke-RestMethod "$base/api/dashboard" -Headers $h
 Write-Host "dashboard:" (J $dash)

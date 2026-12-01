@@ -168,6 +168,49 @@ public static class JobEndpoints
         group.MapGet("/{id:guid}/interview-prep", async Task<IResult> (Guid id, JobService service, InterviewPrepService prep, CancellationToken ct) =>
             await service.GetAsync(id, ct) is { } job ? Results.Ok(prep.Build(job)) : Results.NotFound());
 
+        // Questions the posting may lead to, each with an outline made only of verified facts or marked as a gap; the
+        // user's notes on them, and the user's interviews. Building sends nothing anywhere unless wordWithAi is set.
+        group.MapGet("/{id:guid}/interview-plan", async Task<IResult> (Guid id, InterviewPlanService plans, CancellationToken ct) =>
+            await plans.GetAsync(id, ct) is { } plan ? Results.Ok(plan) : Results.NotFound());
+
+        group.MapPost("/{id:guid}/interview-plan", async Task<IResult> (Guid id, BuildInterviewPlanRequest? request, ClaimsPrincipal user, InterviewPlanService plans, CancellationToken ct) =>
+        {
+            try
+            {
+                return await plans.BuildAsync(id, request?.WordWithAi ?? false, user.UserId(), ct) is { } plan ? Results.Ok(plan) : Results.NotFound();
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, title: "The job was not analysed");
+            }
+        });
+
+        group.MapPut("/{id:guid}/interview-plan/questions/{questionId}/notes", async Task<IResult> (Guid id, string questionId, InterviewQuestionNotesRequest request, ClaimsPrincipal user,
+            InterviewPlanService plans, CancellationToken ct) =>
+        {
+            try
+            {
+                return await plans.SaveNotesAsync(id, questionId, request.Notes, user.UserId(), ct) is { } plan ? Results.Ok(plan) : Results.NotFound();
+            }
+            catch (KeyNotFoundException)
+            {
+                return Results.NotFound();
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["notes"] = [ex.Message.Split(" (Parameter")[0]] });
+            }
+        });
+
+        group.MapPost("/{id:guid}/interview-plan/interviews", (Guid id, InterviewRequest request, ClaimsPrincipal user, InterviewPlanService plans, CancellationToken ct) =>
+            SaveInterviewAsync(plans, id, null, request, user, ct));
+
+        group.MapPut("/{id:guid}/interview-plan/interviews/{interviewId:guid}", (Guid id, Guid interviewId, InterviewRequest request, ClaimsPrincipal user, InterviewPlanService plans, CancellationToken ct) =>
+            SaveInterviewAsync(plans, id, interviewId, request, user, ct));
+
+        group.MapDelete("/{id:guid}/interview-plan/interviews/{interviewId:guid}", async Task<IResult> (Guid id, Guid interviewId, ClaimsPrincipal user, InterviewPlanService plans, CancellationToken ct) =>
+            await plans.DeleteInterviewAsync(id, interviewId, user.UserId(), ct) is { } plan ? Results.Ok(plan) : Results.NotFound());
+
         group.MapPut("/{id:guid}/country", async Task<IResult> (Guid id, SetJobCountryRequest request, ClaimsPrincipal user, JobService service, CancellationToken ct) =>
             await service.SetCountryAsync(id, request.CountryCode, user.UserId(), ct) is { } job ? Results.Ok(job) : Results.NotFound());
 
@@ -205,6 +248,22 @@ public static class JobEndpoints
             await service.DeleteAsync(id, user.UserId(), ct) ? Results.NoContent() : Results.NotFound());
 
         return endpoints;
+    }
+
+    private static async Task<IResult> SaveInterviewAsync(InterviewPlanService plans, Guid jobId, Guid? interviewId, InterviewRequest request, ClaimsPrincipal user, CancellationToken ct)
+    {
+        try
+        {
+            return await plans.SaveInterviewAsync(jobId, interviewId, request, user.UserId(), ct) is { } plan ? Results.Ok(plan) : Results.NotFound();
+        }
+        catch (KeyNotFoundException)
+        {
+            return Results.NotFound();
+        }
+        catch (ArgumentException ex)
+        {
+            return Results.ValidationProblem(new Dictionary<string, string[]> { [ex.ParamName ?? "interview"] = [ex.Message.Split(" (Parameter")[0]] });
+        }
     }
 
     /// <summary>The LLM or a tool failed (bad API key, timeout, unusable output). The failed run is recorded under Activity.</summary>

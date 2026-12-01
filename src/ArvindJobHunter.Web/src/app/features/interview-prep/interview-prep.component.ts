@@ -10,14 +10,15 @@ import { PageHeaderComponent } from '../../shared/page-header.component';
 import { ButtonModule } from 'primeng/button';
 import { TooltipModule } from 'primeng/tooltip';
 import { ProgressBarModule } from 'primeng/progressbar';
+import { InterviewPlanComponent } from './interview-plan.component';
 
 @Component({
   selector: 'app-interview-prep',
   standalone: true,
-  imports: [ButtonModule, TooltipModule, ProgressBarModule, FormsModule, RouterLink, DatePipe, SelectModule, PageHeaderComponent],
+  imports: [ButtonModule, TooltipModule, ProgressBarModule, FormsModule, RouterLink, DatePipe, SelectModule, PageHeaderComponent, InterviewPlanComponent],
   template: `
     <div class="page">
-      <app-page-header eyebrow="Get ready" title="Interview prep" icon="school" subtitle="Curated external resources for the skills this role requires. Links open in a new tab — nothing is downloaded or embedded here.">
+      <app-page-header eyebrow="Get ready" title="Interview prep" icon="school" subtitle="Questions from the posting with outlines made of your verified facts, your interviews, and outside resources for the skills the role requires. Links open in a new tab — nothing is downloaded or embedded here.">
         <div class="field">
           <label class="field-label" for="prep-job">Job</label>
           <p-select inputId="prep-job" [ngModel]="selectedId()" (ngModelChange)="select($event)" [options]="jobs()" optionValue="id" placeholder="Choose a job" appendTo="body">
@@ -41,6 +42,9 @@ import { ProgressBarModule } from 'primeng/progressbar';
           <div class="chips mt"><span class="muted small">Focus:</span>@for (s of p.focusSkills; track s) { <span class="chip primary">{{ s }}</span> }</div>
         </section>
 
+        <app-interview-plan [jobId]="p.jobId" />
+
+        <h2 class="resources-title">Outside resources</h2>
         <div class="grid-2">
           @for (g of p.groups; track g.topic) {
             <section class="card">
@@ -66,6 +70,8 @@ import { ProgressBarModule } from 'primeng/progressbar';
     </div>
   `,
   styles: [`
+    .page { grid-template-columns: minmax(0, 1fr); }
+    .resources-title { font-size: 1.15rem; margin-top: .5rem; }
     .picker { width: min(100%, 360px); }
     .focus h3 { font-size: 1.15rem; }
     .resources { display: grid; gap: .4rem; }

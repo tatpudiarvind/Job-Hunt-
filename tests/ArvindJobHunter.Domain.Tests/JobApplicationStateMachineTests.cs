@@ -56,4 +56,16 @@ public sealed class JobApplicationStateMachineTests
             Assert.Contains(Enum.GetValues<ApplicationStatus>(), to => JobApplication.CanTransition(status, to));
         }
     }
+
+    [Fact]
+    public void EveryStatus_IsInExactlyOneStageOfTheBoard()
+    {
+        foreach (var status in Enum.GetValues<ApplicationStatus>())
+        {
+            Assert.Single(ApplicationStage.All, stage => stage.Statuses.Contains(status));
+            Assert.Contains(status, ApplicationStage.Of(status).Statuses);
+        }
+
+        Assert.Equal(Enum.GetValues<ApplicationStatus>().Length, ApplicationStage.All.Sum(stage => stage.Statuses.Count));
+    }
 }

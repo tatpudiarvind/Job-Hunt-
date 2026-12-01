@@ -41,6 +41,10 @@ public static class DependencyInjection
             sp.GetRequiredService<IRepository<ArvindJobHunter.Domain.Entities.SubmissionPackage>>()));
         services.AddScoped<ApplicationSubmissionService>();
         services.AddScoped<FollowUpDraftService>();
+        services.AddScoped<FollowUpProposalService>();
+        services.AddScoped<OfferNoteService>();
+        services.AddScoped<InterviewPlanService>();
+        services.AddScoped<ApplicationTimelineService>();
         services.AddSingleton<ILocalAuthenticationService, LocalAuthenticationService>();
         services.AddSingleton<IExternalActionGuard, ExternalActionGuard>();
         return services;

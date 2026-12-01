@@ -48,6 +48,10 @@ public static class DependencyInjection
         AddListRepository<SubmissionPackage>(services, dataDirectory, "submissions.json", s => s.Id);
         AddListRepository<ProfileReview>(services, dataDirectory, "profile-reviews.json", r => r.Id);
         AddListRepository<PortfolioReview>(services, dataDirectory, "portfolio-reviews.json", r => r.Id);
+        // One note for each application, so the application's id is the key.
+        AddListRepository<OfferNote>(services, dataDirectory, "offers.json", o => o.ApplicationId);
+        // One plan for each job, so the job's id is the key.
+        AddListRepository<InterviewPlan>(services, dataDirectory, "interview-plans.json", p => p.JobId);
 
         services.AddSingleton<ICandidateProfileRepository, CandidateProfileRepository>();
         services.AddSingleton<ICacheInvalidatable>(sp => (ICacheInvalidatable)sp.GetRequiredService<ICandidateProfileRepository>());

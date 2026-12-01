@@ -41,6 +41,15 @@ The API also refuses, with 403, a request that is not a GET, HEAD or OPTIONS and
 
 If `dotnet build` stops with `NU1301`, a package source configured on your machine (not in this repository) could not be reached. Either fix that source, or run `dotnet restore ArvindJobHunter.slnx --ignore-failed-sources` followed by `dotnet build ArvindJobHunter.slnx --no-restore`.
 
+The API host runs one background task: it proposes follow-up drafts for reminders that have fallen due, at start-up and then at a fixed interval (`FollowUpProposalHostedService`). It only writes drafts; it asks for no approval and sends nothing. Two settings in `src/ArvindJobHunter.Api/appsettings.json` control it, and can be set as environment variables like any other (`FollowUps__ProposeDrafts=false`):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `FollowUps:ProposeDrafts` | `true` | Whether the task runs. A value that is neither `true` nor `false` is reported at start-up and counts as `false`. |
+| `FollowUps:CheckEveryMinutes` | `60` | Minutes between checks, from 5 to 1,440. A value outside that range is reported and the nearest allowed value is used; a value that is not a whole number is reported and 60 is used. |
+
+The start-up log says whether the task runs, and how often.
+
 ---
 
 ## 4. Frontend Development Workflow
@@ -128,12 +137,13 @@ With the API running, this script validates a representative end-to-end path inc
 - analyze and prepare workflow execution, with the evidence of the proposed resume change
 - accepting each proposed change, and asking for approval of the accepted ones
 - approval enforcement before execution
-- approval and execution behavior
+- approval and execution behavior, and the application moving to `APPROVED` with the approval
 - idempotency checks
+- the moves the board may offer (`GET /api/applications/transitions`)
 - audit coverage
 - logout flow
 
-A resume change needs a master resume and verified facts, so on a data directory that has neither the script loads the sample workspace first. Every check stops the script with an error when it does not hold, so a run that ends with "smoke test passed" has proved each of them: 401 without a session and after signing out, evidence on every proposed change, no approval right after preparing and 409 for asking before any change is accepted, the application waiting for approval once it is asked for, 409 for an execution before the approval, the result of the execution, and the same receipt for a repeated key. It also stops when no resume change is proposed, because there is then no approval to test.
+A resume change needs a master resume and verified facts, so on a data directory that has neither the script loads the sample workspace first. Every check stops the script with an error when it does not hold, so a run that ends with "smoke test passed" has proved each of them: 401 without a session and after signing out, evidence on every proposed change, no approval right after preparing and 409 for asking before any change is accepted, the application waiting for approval once it is asked for, 409 for an execution before the approval, the application at `APPROVED` after the approval and after the execution, the result of the execution, the same receipt for a repeated key, and the moves allowed from `APPROVED`. It also stops when no resume change is proposed, because there is then no approval to test.
 
 The script signs up, or signs in as, a fixed test account and adds a job on every run. Point the API at a throw-away data directory first (`$env:Storage__DataDirectory`); against a data directory that already has a different account, the sign-in fails.
 

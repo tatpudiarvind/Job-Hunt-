@@ -112,6 +112,7 @@ public sealed class ExecuteApprovedActionCommand(
         if (current.Mode != ExecutionMode.LIVE)
         {
             await resumes.UpsertAsync(version.MarkApproved(), cancellationToken);
+            await MoveOnAfterResumeAsync(version, linkResume: false, userId, cancellationToken);
             return Receipt(approval, key, current.Mode, ExecutionResult.SUCCESS, null, websiteUrl, $"{current.Mode} mode: resume changes approved and recorded; no document was written.");
         }
 
@@ -145,14 +146,30 @@ public sealed class ExecuteApprovedActionCommand(
             }
         }
         await resumes.UpsertAsync(generated, cancellationToken);
-
-        var application = await applications.GetByJobAsync(version.JobId, cancellationToken);
-        if (application is not null)
-        {
-            await applications.TryAdvanceAsync(application.WithResume(version.Id), ApplicationStatus.RESUME_PREPARED, "Tailored resume generated.", userId, cancellationToken);
-        }
+        await MoveOnAfterResumeAsync(version, linkResume: true, userId, cancellationToken);
 
         return Receipt(approval, key, current.Mode, ExecutionResult.SUCCESS, report.OutputPath, websiteUrl, $"Applied {report.Applied.Count} change(s); skipped {report.Skipped.Count}.{pdfNote}");
+    }
+
+    /// <summary>
+    /// After approved resume changes are carried out, the application of the job keeps the tailored resume (when one
+    /// was written) and stands at APPROVED. Its approval moved it there already; an application still awaiting approval
+    /// moves on, because an approval given before applications moved with their approvals left it there. It never goes
+    /// back: from RESUME_PREPARED an approved application could not be marked APPLIED. An application gone ahead with
+    /// another version of the resume stays where it is and keeps that version, also when this one's document was written:
+    /// the approval of an earlier version is no approval of the version it goes ahead with.
+    /// </summary>
+    private async Task MoveOnAfterResumeAsync(ResumeVersion version, bool linkResume, Guid userId, CancellationToken cancellationToken)
+    {
+        var application = await applications.GetByJobAsync(version.JobId, cancellationToken);
+        if (application is null || !application.UsesResume(version.Id)) return;
+        if (linkResume)
+        {
+            application = application.WithResume(version.Id);
+            await applications.SaveAsync(application, cancellationToken);
+        }
+
+        await applications.TryAdvanceAsync(application, ApplicationStatus.APPROVED, "The approved resume changes were carried out.", userId, cancellationToken);
     }
 
     private async Task<ExecutionReceipt> CoverLetterDocumentAsync(ApprovalRequest approval, string key, RuntimeSettings current, CancellationToken cancellationToken)

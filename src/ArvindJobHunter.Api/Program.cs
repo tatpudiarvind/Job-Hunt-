@@ -83,6 +83,9 @@ builder.Services.AddAgents(new OpenAiOptions
     BaseUrl = builder.Configuration["OpenAI:BaseUrl"] ?? builder.Configuration["Runtime:LlmBaseUrl"] ?? "https://api.openai.com/v1/",
     DisplayName = builder.Configuration["Runtime:LlmDisplayName"] ?? "OpenAI"
 });
+// Proposes follow-up drafts for due reminders (FollowUps:ProposeDrafts, FollowUps:CheckEveryMinutes). Drafts only:
+// nothing is sent or put up for approval.
+builder.Services.AddHostedService<FollowUpProposalHostedService>();
 var dataProtection = builder.Services.AddDataProtection()
     .SetApplicationName("ArvindJobHunter")
     .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDirectory, "keys")));

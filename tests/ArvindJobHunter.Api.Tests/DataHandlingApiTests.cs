@@ -222,6 +222,9 @@ public sealed class DataHandlingApiTests
         var jobId = (await job.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
         (await client.PostAsync($"/api/jobs/{jobId}/analyze", null)).EnsureSuccessStatusCode();
         (await client.PostAsync($"/api/jobs/{jobId}/prepare", null)).EnsureSuccessStatusCode();
+        var applicationId = Assert.Single((await client.GetFromJsonAsync<JsonElement>("/api/applications")).EnumerateArray()).GetProperty("id").GetGuid();
+        (await client.PutAsJsonAsync($"/api/applications/{applicationId}/offer", new { basePay = 85000, currency = "EUR", payPeriod = "YEAR" })).EnsureSuccessStatusCode();
+        (await client.PostAsync($"/api/jobs/{jobId}/interview-plan", null)).EnsureSuccessStatusCode();
         var submission = await client.PostAsJsonAsync($"/api/submissions/jobs/{jobId}/prepare", new { adapter = (string?)null });
         Assert.True(submission.IsSuccessStatusCode, await submission.Content.ReadAsStringAsync());
         var submissionId = (await submission.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
@@ -262,6 +265,8 @@ public sealed class DataHandlingApiTests
         Assert.Contains("submissions.json", written);
         Assert.Contains("job-search-preferences.json", written);
         Assert.Contains("profile-reviews.json", written);
+        Assert.Contains("offers.json", written);
+        Assert.Contains("interview-plans.json", written);
         Assert.Equal(written.Except(secretFiles, StringComparer.OrdinalIgnoreCase), exported.Keys.Where(name => name != "manifest.json").Order(StringComparer.Ordinal));
         Assert.DoesNotContain(secretFiles, exported.ContainsKey);
 
@@ -281,6 +286,7 @@ public sealed class DataHandlingApiTests
         // Change what was saved, then restore the backup. A second browser application is prepared in between: the
         // backup does not hold it, so it is gone afterwards, which a file that was left alone would not show.
         (await client.PutAsJsonAsync("/api/settings/job-search-preferences", new { preferredCountries = new[] { "Singapore" }, preferredRoles = Array.Empty<string>() })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/applications/{applicationId}/offer")).StatusCode);
         var later = await client.PostAsJsonAsync($"/api/submissions/jobs/{jobId}/prepare", new { adapter = (string?)null });
         Assert.True(later.IsSuccessStatusCode, await later.Content.ReadAsStringAsync());
         Assert.Equal(2, (await client.GetFromJsonAsync<JsonElement>("/api/submissions")).GetArrayLength());
@@ -303,6 +309,8 @@ public sealed class DataHandlingApiTests
             (restored.GetProperty("workMode").GetString(), restored.GetProperty("salaryExpectation").GetString(), restored.GetProperty("workAuthorization").GetString()));
         var submissions = (await client.GetFromJsonAsync<JsonElement>("/api/submissions")).EnumerateArray().ToList();
         Assert.Equal(submissionId, Assert.Single(submissions).GetProperty("id").GetGuid());
+        var offer = await client.GetFromJsonAsync<JsonElement>($"/api/applications/{applicationId}/offer");
+        Assert.Equal((85000m, "EUR", "YEAR"), (offer.GetProperty("basePay").GetDecimal(), offer.GetProperty("currency").GetString(), offer.GetProperty("payPeriod").GetString()));
         // The key that was saved on this computer is still there: a backup has none to put in its place.
         Assert.True((await client.GetFromJsonAsync<JsonElement>("/api/settings")).GetProperty("llmConfigured").GetBoolean());
     }

@@ -275,6 +275,68 @@ public sealed class ExecuteApprovedActionCommandTests : IDisposable
         Assert.Equal(ApprovalStatus.CONSUMED, await StatusOf(approval));
     }
 
+    /// <summary>An application of the job of a resume version, moved along the table to <paramref name="status"/>.</summary>
+    private async Task<JobApplication> ApplicationAtAsync(Guid jobId, ApplicationStatus status)
+    {
+        var application = JobApplication.Create(jobId, ApplicationStatus.SHORTLISTED).TransitionTo(ApplicationStatus.RESUME_PREPARED, "proposed");
+        if (status is ApplicationStatus.AWAITING_APPROVAL or ApplicationStatus.APPROVED) application = application.TransitionTo(ApplicationStatus.AWAITING_APPROVAL, "asked");
+        if (status == ApplicationStatus.APPROVED) application = application.TransitionTo(ApplicationStatus.APPROVED, "approved");
+        await applications.UpsertAsync(application, CancellationToken.None);
+        return application;
+    }
+
+    [Theory]
+    [InlineData(ApplicationStatus.APPROVED)]
+    // Its approval was given before applications moved with their approvals.
+    [InlineData(ApplicationStatus.AWAITING_APPROVAL)]
+    public async Task Live_TheApplicationKeepsTheWrittenResume_AndStandsAtApproved_NeverBackAtPreparing(ApplicationStatus before)
+    {
+        var approval = await ResumeApprovalAsync(ExecutionMode.LIVE, masterResume);
+        var version = (await resumes.GetAsync(approval.TargetId, CancellationToken.None))!;
+        var application = await ApplicationAtAsync(version.JobId, before);
+
+        await Command(ExecutionMode.LIVE).ExecuteAsync(approval.Id, "k1", LocalUser.Id, CancellationToken.None);
+
+        var after = (await applications.GetAsync(application.Id, CancellationToken.None))!;
+        Assert.Equal((ApplicationStatus.APPROVED, version.Id), (after.Status, after.ResumeVersionId));
+        Assert.DoesNotContain(after.History.Skip(application.History.Count), step => step.To == ApplicationStatus.RESUME_PREPARED);
+        // From there the application can be marked as applied, which a browser submission does.
+        Assert.True(JobApplication.CanTransition(after.Status, ApplicationStatus.APPLIED));
+    }
+
+    [Fact]
+    public async Task Demo_AnApplicationStillAwaitingApproval_MovesOnToApproved_WithoutAResumeToKeep()
+    {
+        var approval = await ResumeApprovalAsync(ExecutionMode.DEMO, masterResume);
+        var version = (await resumes.GetAsync(approval.TargetId, CancellationToken.None))!;
+        var application = await ApplicationAtAsync(version.JobId, ApplicationStatus.AWAITING_APPROVAL);
+
+        await Command(ExecutionMode.DEMO).ExecuteAsync(approval.Id, "k1", LocalUser.Id, CancellationToken.None);
+
+        var after = (await applications.GetAsync(application.Id, CancellationToken.None))!;
+        Assert.Equal((ApplicationStatus.APPROVED, (Guid?)null), (after.Status, after.ResumeVersionId));
+        Assert.Contains(auditStore.Events, e => e.Action == "APPLICATION_TRANSITION" && e.TargetId == application.Id.ToString() && e.Outcome == "APPROVED");
+    }
+
+    [Theory]
+    [InlineData(ExecutionMode.DEMO)]
+    [InlineData(ExecutionMode.LIVE)]
+    public async Task AnApplicationGoingAheadWithANewerResume_StaysWhereItIs_AndKeepsThatResume(ExecutionMode mode)
+    {
+        var approval = await ResumeApprovalAsync(mode, masterResume);
+        var version = (await resumes.GetAsync(approval.TargetId, CancellationToken.None))!;
+        var newer = Guid.NewGuid();
+        var application = (await ApplicationAtAsync(version.JobId, ApplicationStatus.AWAITING_APPROVAL)).WithResume(newer);
+        await applications.UpsertAsync(application, CancellationToken.None);
+
+        var receipt = await Command(mode).ExecuteAsync(approval.Id, "k1", LocalUser.Id, CancellationToken.None);
+
+        // The approved version is still carried out, and in LIVE its document is written.
+        Assert.Equal((ExecutionResult.SUCCESS, mode == ExecutionMode.LIVE ? 1 : 0), (receipt.Result, documents.Applies));
+        var after = (await applications.GetAsync(application.Id, CancellationToken.None))!;
+        Assert.Equal((ApplicationStatus.AWAITING_APPROVAL, (Guid?)newer), (after.Status, after.ResumeVersionId));
+    }
+
     private async Task<ResumeVersion> ThreeChangesAsync(params string[] decisions)
     {
         await facts.UpsertAsync(CandidateFact.Create("SKILL", "C#", "C#", "test").SetVerification(true, LocalUser.Id), CancellationToken.None);

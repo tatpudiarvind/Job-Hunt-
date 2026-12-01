@@ -3,8 +3,9 @@ import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../environments/environment';
 import {
-  AgentRun, ApplicationPackage, ApplicationReview, ApprovalRequest, AtsEstimate, AuditEvent, CandidateFact, CandidateProfile, ConfirmResumeImportRequest, Dashboard, DataImportResult, DraftedEmail, EmailDraft, ExecutionReceipt,
-  GoogleOAuthSettings, GoogleStatus, InterviewPrepPlan, Job, JobApplication, JobDiscoveryResult, JobPipelineResult, JobPostingDraft, JobSearchPreferences, JobSearchPreferencesUpdate, MasterResumeUploadResult,
+  AgentRun, ApplicationPackage, ApplicationReview, ApplicationTimeline, ApplicationTransitions, ApprovalRequest, AtsEstimate, AuditEvent, CandidateFact, CandidateProfile, ConfirmResumeImportRequest, Dashboard, DataImportResult, DraftedEmail, EmailDraft, ExecutionReceipt,
+  GoogleOAuthSettings, GoogleStatus, InterviewPlan, InterviewPrepPlan, InterviewRequest, Job, JobApplication, JobDiscoveryResult, JobPipelineResult, JobPostingDraft, JobSearchPreferences, JobSearchPreferencesUpdate, MasterResumeUploadResult,
+  OfferNote, OfferNoteRequest,
   LinkedInExport, LinkedInReviewRequest, PortfolioReview, PortfolioReviewSummary, ProfileReview, ProfileReviewSummary, SuggestionStatus,
   ResumeChangeDecision, ResumeImportPreview, ResumeImportResult, ResumePreview, ResumeReview, ResumeVersion, Settings, SimilarFacts, SkillDemandReport, CountryProfile, SubmissionPackage, SiteSetting, SponsorshipStatus
 } from './models';
@@ -66,6 +67,15 @@ export class ApiService {
   /** `askAgain` asks every source anew, also one whose answer to the same search is a few minutes old. */
   discoverJobs(maxResults = 20, askAgain = false) { return this.post<JobDiscoveryResult>('/jobs/discover', askAgain ? { maxResults, askAgain: true } : { maxResults }); }
   interviewPrep(jobId: string) { return this.get<InterviewPrepPlan>(`/jobs/${jobId}/interview-prep`); }
+  interviewPlan(jobId: string) { return this.get<InterviewPlan>(`/jobs/${jobId}/interview-plan`); }
+  /** Builds the questions, or builds them again; with wordWithAi the AI provider words the outlines. */
+  buildInterviewPlan(jobId: string, wordWithAi: boolean) { return this.post<InterviewPlan>(`/jobs/${jobId}/interview-plan`, { wordWithAi }); }
+  saveInterviewNotes(jobId: string, questionId: string, notes: string | null) {
+    return this.put<InterviewPlan>(`/jobs/${jobId}/interview-plan/questions/${encodeURIComponent(questionId)}/notes`, { notes });
+  }
+  addInterview(jobId: string, interview: InterviewRequest) { return this.post<InterviewPlan>(`/jobs/${jobId}/interview-plan/interviews`, interview); }
+  updateInterview(jobId: string, interviewId: string, interview: InterviewRequest) { return this.put<InterviewPlan>(`/jobs/${jobId}/interview-plan/interviews/${interviewId}`, interview); }
+  deleteInterview(jobId: string, interviewId: string) { return firstValueFrom(this.http.delete<InterviewPlan>(`${this.base}/jobs/${jobId}/interview-plan/interviews/${interviewId}`)); }
   exportData() { return firstValueFrom(this.http.get(`${environment.apiBaseUrl}/api/data/export`, { responseType: 'blob' })); }
   importData(file: File) { const form = new FormData(); form.append('file', file, file.name); return firstValueFrom(this.http.post<DataImportResult>(`${environment.apiBaseUrl}/api/data/import`, form)); }
   analyzeJob(id: string) { return this.post<JobPipelineResult>(`/jobs/${id}/analyze`); }
@@ -86,7 +96,12 @@ export class ApiService {
   deleteJob(id: string) { return this.delete(`/jobs/${id}`); }
 
   applications() { return this.get<JobApplication[]>('/applications'); }
-  applicationStatuses() { return this.get<string[]>('/applications/statuses'); }
+  /** The moves allowed from each status, the stages of the board, and the statuses the app also sets by itself. */
+  applicationTransitions() { return this.get<ApplicationTransitions>('/applications/transitions'); }
+  offers() { return this.get<OfferNote[]>('/applications/offers'); }
+  saveOffer(applicationId: string, offer: OfferNoteRequest) { return this.put<OfferNote>(`/applications/${applicationId}/offer`, offer); }
+  deleteOffer(applicationId: string) { return this.delete(`/applications/${applicationId}/offer`); }
+  applicationTimeline(applicationId: string) { return this.get<ApplicationTimeline>(`/applications/${applicationId}/timeline`); }
   applicationReview(id: string) { return this.get<ApplicationReview>(`/applications/${id}/review`); }
   createApplicationPackage(id: string) { return this.post<ApplicationPackage>(`/applications/${id}/packages`); }
   transitionApplication(id: string, status: string, reason: string | null) { return this.post<JobApplication>(`/applications/${id}/transition`, { status, reason }); }

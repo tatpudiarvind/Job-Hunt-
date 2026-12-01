@@ -145,14 +145,25 @@ public sealed class ResumeService(
         if (updated.PayloadForApproval() != before.PayloadForApproval())
         {
             await approvals.InvalidateForTargetAsync(version.Id, "The accepted resume changes changed after approval was asked for.", userId, cancellationToken);
-            if (await applications.GetByJobAsync(version.JobId, cancellationToken) is { Status: ApplicationStatus.AWAITING_APPROVAL } application)
-                await applications.TryAdvanceAsync(application, ApplicationStatus.RESUME_PREPARED, "The accepted resume changes changed; approval is asked for again.", userId, cancellationToken);
+            await BackToPreparingAsync(version, "The accepted resume changes changed; approval is asked for again.", userId, cancellationToken);
         }
 
         var action = status switch { ResumeChange.Accepted => "RESUME_CHANGE_ACCEPTED", ResumeChange.Rejected => "RESUME_CHANGE_REJECTED", _ => "RESUME_CHANGE_REOPENED" };
         await audit.RecordAsync(userId, action, nameof(ResumeVersion), version.Id.ToString(), "SUCCESS", $"{changeId} ({change.Section})", cancellationToken);
         logger.LogInformation("Resume version {VersionId}: change {ChangeId} is {Decision}", version.Id, changeId, status);
         return updated;
+    }
+
+    /// <summary>
+    /// An application awaiting the approval of these resume changes, or holding it, goes back to RESUME_PREPARED: the
+    /// approval covered other changes. Anywhere else in the pipeline it stays where it is, and so it does when it goes
+    /// ahead with another version of the resume.
+    /// </summary>
+    private async Task BackToPreparingAsync(ResumeVersion version, string reason, Guid userId, CancellationToken cancellationToken)
+    {
+        if (await applications.GetByJobAsync(version.JobId, cancellationToken) is { Status: ApplicationStatus.AWAITING_APPROVAL or ApplicationStatus.APPROVED } application
+            && application.UsesResume(version.Id))
+            await applications.TryAdvanceAsync(application, ApplicationStatus.RESUME_PREPARED, reason, userId, cancellationToken);
     }
 
     public async Task<ResumePreviewResponse?> PreviewAsync(Guid id, CancellationToken cancellationToken)
@@ -271,6 +282,7 @@ public sealed class ResumeService(
         var updated = version.WithTemplate(template, path);
         await repository.UpsertAsync(updated, cancellationToken);
         await approvals.InvalidateForTargetAsync(version.Id, $"Template changed to {template}.", userId, cancellationToken);
+        await BackToPreparingAsync(version, "The resume template changed; approval is asked for again.", userId, cancellationToken);
         await audit.RecordAsync(userId, "RESUME_TEMPLATE_CHANGED", "ResumeVersion", id.ToString(), "SUCCESS", $"{template}: {Path.GetFileName(path)}", cancellationToken);
         return updated;
     }

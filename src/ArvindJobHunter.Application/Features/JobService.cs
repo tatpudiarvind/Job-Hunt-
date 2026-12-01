@@ -8,7 +8,10 @@ namespace ArvindJobHunter.Application.Features;
 /// <summary>What a search knows of a posting at its source: the name it has there, when it was published, and when the search found it.</summary>
 public sealed record PostingSighting(string? ExternalId, DateTimeOffset? PostedAt, DateTimeOffset SeenAt);
 
-public sealed class JobService(IRepository<Job> jobs, IRepository<JobApplication> applications, AuditService audit, ILogger<JobService> logger, TimeProvider? clock = null)
+/// <param name="offers">The offer notes of the applications, deleted with their job.</param>
+/// <param name="interviewPlans">The interview plans of the jobs, deleted with their job.</param>
+public sealed class JobService(IRepository<Job> jobs, IRepository<JobApplication> applications, AuditService audit, ILogger<JobService> logger, TimeProvider? clock = null,
+    IRepository<OfferNote>? offers = null, IRepository<InterviewPlan>? interviewPlans = null)
 {
     private readonly TimeProvider time = clock ?? TimeProvider.System;
 
@@ -150,8 +153,13 @@ public sealed class JobService(IRepository<Job> jobs, IRepository<JobApplication
         foreach (var app in (await applications.ListAsync(cancellationToken)).Where(a => a.JobId == id))
         {
             await applications.DeleteAsync(app.Id, cancellationToken);
+            // What the user noted of an offer goes with the application: pay is nothing to keep for a job that is gone.
+            if (offers is not null) await offers.DeleteAsync(app.Id, cancellationToken);
             deletedApplications++;
         }
+
+        // The questions, notes and interviews of the job go with it.
+        if (interviewPlans is not null) await interviewPlans.DeleteAsync(id, cancellationToken);
 
         logger.LogInformation("Job {JobId} deleted along with {DeletedApplications} linked application(s)", id, deletedApplications);
         await audit.RecordAsync(userId, "JOB_DELETED", "Job", id.ToString(), "SUCCESS", null, cancellationToken);

@@ -5,7 +5,7 @@ import { RouterLink } from '@angular/router';
 import { SelectModule } from 'primeng/select';
 import { AccordionModule } from 'primeng/accordion';
 import { ApiService } from '../../core/api.service';
-import { ApplicationReview, Job, JobApplication, SponsorshipStatus, SubmissionPackage } from '../../core/models';
+import { ApplicationReview, ApplicationTransitions, Job, JobApplication, OfferNote, SponsorshipStatus, SubmissionPackage } from '../../core/models';
 import { sponsorshipDisplay } from '../jobs/sponsorship';
 import { describeError } from '../../core/auth.interceptor';
 import { PageHeaderComponent } from '../../shared/page-header.component';
@@ -16,27 +16,52 @@ import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { TooltipModule } from 'primeng/tooltip';
 import { ProgressBarModule } from 'primeng/progressbar';
+import { ApplicationBoardComponent, ApplicationMove } from './application-board.component';
+import { ApplicationTimelineComponent } from './application-timeline.component';
+import { followUpDraftProposed } from './follow-up';
+import { OfferComparisonComponent } from './offer-comparison.component';
+import { OfferNotesComponent } from './offer-notes.component';
+import { statusLabel } from './status-label';
+
+type ApplicationsView = 'board' | 'list' | 'offers';
+const VIEW_KEY = 'ajh.applications.view';
+const VIEWS: readonly ApplicationsView[] = ['board', 'list', 'offers'];
 
 @Component({
   selector: 'app-applications',
   standalone: true,
-  imports: [ButtonModule, InputTextModule, TooltipModule, ProgressBarModule, FormsModule, RouterLink, DatePipe, SelectModule, AccordionModule, PageHeaderComponent, StatusChipComponent, LoadingSkeletonComponent],
+  imports: [ButtonModule, InputTextModule, TooltipModule, ProgressBarModule, FormsModule, RouterLink, DatePipe, SelectModule, AccordionModule, PageHeaderComponent, StatusChipComponent, LoadingSkeletonComponent,
+    ApplicationBoardComponent, OfferNotesComponent, OfferComparisonComponent, ApplicationTimelineComponent],
   template: `
     <div class="page">
       <app-page-header eyebrow="Tracking" title="Applications" icon="assignment_turned_in" subtitle="Move applications through your pipeline and schedule follow-up reminders. Status changes are local bookkeeping — they never trigger external actions.">
+        <div class="view-switch" role="group" aria-label="Show applications as">
+          <button type="button" [attr.aria-pressed]="view() === 'board'" (click)="setView('board')"><span class="material-symbols-rounded" aria-hidden="true">view_kanban</span>Board</button>
+          <button type="button" [attr.aria-pressed]="view() === 'list'" (click)="setView('list')"><span class="material-symbols-rounded" aria-hidden="true">view_agenda</span>List</button>
+          <button type="button" [attr.aria-pressed]="view() === 'offers'" (click)="setView('offers')"><span class="material-symbols-rounded" aria-hidden="true">handshake</span>Offers@if (offers().length) { <span class="count">{{ offers().length }}</span> }</button>
+        </div>
         <button pButton outlined (click)="load()" [disabled]="busy()"><span class="material-symbols-rounded">refresh</span>Refresh</button>
       </app-page-header>
 
       @if (busy()) { <p-progressbar mode="indeterminate" styleClass="busy-bar" /> }
-      @if (error()) { <div class="alert error"><span class="material-symbols-rounded">error</span><span>{{ error() }}</span></div> }
+      @if (error()) { <div class="alert error" role="alert"><span class="material-symbols-rounded">error</span><span>{{ error() }}</span></div> }
 
       @if (due().length) {
         <div class="alert warn"><span class="material-symbols-rounded">notifications_active</span><span>{{ due().length }} follow-up{{ due().length === 1 ? '' : 's' }} due now.</span></div>
       }
 
-      <p-accordion [multiple]="true">
+      @switch (shownView()) {
+      @case ('offers') {
+        <app-offer-comparison [offers]="offers()" [jobs]="jobs()" [applications]="applications()" (details)="showDetails($event)" />
+      }
+      @case ('board') {
+        <app-application-board [applications]="applications()" [transitions]="transitions()!" [jobs]="jobs()" [offers]="offersById()" [moving]="moving()" [disabled]="busy() || moving() !== null"
+          (move)="move($event)" (details)="showDetails($event.id)" />
+      }
+      @default {
+      <p-accordion [multiple]="true" [(value)]="openPanels">
         @for (app of applications(); track app.id) {
-          <p-accordion-panel [value]="app.id">
+          <p-accordion-panel [value]="app.id" [attr.id]="'application-' + app.id">
             <p-accordion-header>
               <span class="panel-title title">
                 <span class="job">{{ jobTitle(app.jobId) }}</span>
@@ -57,10 +82,11 @@ import { ProgressBarModule } from 'primeng/progressbar';
                   <div class="row">
                     <div class="field">
                       <label class="field-label" [for]="'move-' + app.id">Move to</label>
-                      <p-select [inputId]="'move-' + app.id" [ngModel]="nextStatus[app.id] ?? ''" (ngModelChange)="nextStatus[app.id] = $event" [options]="statusOptions(app.status)" optionLabel="label" optionValue="value" placeholder="Choose status" appendTo="body" />
+                      <p-select [inputId]="'move-' + app.id" [ngModel]="nextStatus[app.id] ?? ''" (ngModelChange)="nextStatus[app.id] = $event" [options]="statusOptions(app.status)" optionLabel="label" optionValue="value" [placeholder]="statusOptions(app.status).length ? 'Choose status' : 'No further moves'" [disabled]="!statusOptions(app.status).length" appendTo="body" />
                     </div>
                     <button pButton [disabled]="busy() || !nextStatus[app.id]" (click)="transition(app)">Update</button>
                   </div>
+                  @if (nextStatus[app.id] && setByTheApp(nextStatus[app.id]); as hint) { <span class="muted small" data-testid="move-hint">{{ hint }}</span> }
                   <div class="row wrap">
                     <a pButton text [routerLink]="['/jobs', app.jobId]">Open job<span class="material-symbols-rounded">arrow_forward</span></a>
                     @if (app.resumeVersionId) {
@@ -85,6 +111,9 @@ import { ProgressBarModule } from 'primeng/progressbar';
                     @if (app.followUpDueAt) { <button pButton text [disabled]="busy()" (click)="clearFollowUp(app)">Clear</button> }
                   </div>
                   @if (app.followUpNote) { <span class="muted small">Current note: {{ app.followUpNote }}</span> }
+                  @if (draftProposed(app)) {
+                    <span class="small" data-testid="follow-up-proposed">A follow-up draft was proposed for this reminder. <a routerLink="/emails">Review it on the Emails page</a>; nothing is sent until you approve it.</span>
+                  }
                 </div>
               </div>
               <h4 class="mt">Review package</h4>
@@ -131,15 +160,12 @@ import { ProgressBarModule } from 'primeng/progressbar';
                 }
                 <div class="row"><button pButton outlined [disabled]="busy()" (click)="prepare(app)"><span class="material-symbols-rounded">open_in_browser</span>Fill application in browser</button></div>
               </div>
+              <h4 class="mt">Offer</h4>
+              <app-offer-notes [applicationId]="app.id" [offer]="offersById()[app.id] ?? null" (changed)="offerChanged(app.id, $event)" />
               <h4 class="mt">History</h4>
-              <div class="timeline">
-                @for (h of app.history; track h.at) {
-                  <div class="tl-item">
-                    <span class="dot"></span>
-                    <div><div class="row"><app-status-chip [status]="h.to" /><span class="muted small">{{ h.at | date:'medium' }}</span></div><span class="small">{{ h.reason }}</span></div>
-                  </div>
-                }
-              </div>
+              @if (openPanels.includes(app.id)) {
+                <app-application-timeline [applicationId]="app.id" [refreshKey]="app.updatedAt + (offersById()[app.id]?.updatedAt ?? '')" />
+              }
             </div>
           </p-accordion-content></p-accordion-panel>
         } @empty {
@@ -150,34 +176,59 @@ import { ProgressBarModule } from 'primeng/progressbar';
           }
         }
       </p-accordion>
+      }
+      }
     </div>
   `,
   styles: [`
+    /* The board scrolls sideways within the page instead of widening it. */
+    .page { grid-template-columns: minmax(0, 1fr); }
+    .view-switch { display: inline-flex; border: 1px solid var(--ajh-border); border-radius: 10px; background: var(--ajh-surface); padding: 3px; gap: 2px; }
+    .view-switch button {
+      all: unset; display: inline-flex; align-items: center; gap: .35rem; padding: .4rem .75rem; border-radius: 7px;
+      font-size: .9rem; font-weight: 500; color: var(--ajh-muted); cursor: pointer;
+    }
+    .view-switch button .material-symbols-rounded { font-size: 1.15rem; }
+    .view-switch button:hover { color: var(--ajh-text); }
+    .view-switch button[aria-pressed='true'] { background: var(--ajh-primary-soft); color: var(--ajh-primary); font-weight: 600; }
+    .view-switch button:focus-visible { outline: 2px solid var(--ajh-primary); outline-offset: 1px; }
+    .view-switch .count { font-size: .75rem; font-weight: 600; padding: 0 .4rem; border-radius: 999px; background: var(--ajh-bg); color: var(--ajh-text); font-variant-numeric: tabular-nums; }
     .title { display: flex; gap: .75rem; align-items: center; min-width: 0; }
     .job { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .desc { justify-content: flex-end; gap: 1rem; align-items: center; }
     .overdue { color: var(--ajh-danger); font-weight: 600; }
     .body { display: grid; gap: 1rem; padding-top: .5rem; }
     h4 { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--ajh-muted); }
-    .timeline { display: grid; gap: .75rem; padding-left: .25rem; }
-    .tl-item { display: flex; gap: .75rem; align-items: flex-start; }
-    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--ajh-primary); margin-top: .45rem; flex: none; }
-    .tl-item > div { display: grid; gap: .2rem; }
   `]
 })
 export class ApplicationsComponent {
   private readonly api = inject(ApiService);
   private readonly notify = inject(NotifyService);
   readonly applications = signal<JobApplication[]>([]);
-  readonly statuses = signal<string[]>([]);
-  private readonly statusOptionsByCurrent = computed(() => {
-    const all = this.statuses().map(s => ({ label: s.replace('_', ' '), value: s }));
-    return Object.fromEntries(this.statuses().map(c => [c, all.filter(o => o.value !== c)])) as Record<string, { label: string; value: string }[]>;
+  readonly transitions = signal<ApplicationTransitions | null>(null);
+  readonly jobs = signal<Job[]>([]);
+  readonly view = signal<ApplicationsView>(this.storedView());
+  /** What is shown: while the page loads, and while there is nothing for the board, the list says so. */
+  readonly shownView = computed<ApplicationsView>(() => {
+    if (!this.loaded()) return 'list';
+    if (this.view() === 'offers') return 'offers';
+    return this.view() === 'board' && this.applications().length && this.transitions() ? 'board' : 'list';
   });
+  readonly offers = signal<OfferNote[]>([]);
+  readonly offersById = computed(() => Object.fromEntries(this.offers().map(offer => [offer.applicationId, offer])) as Record<string, OfferNote>);
+  /** The panels open in the list. */
+  openPanels: string[] = [];
+  /** The application whose move on the board is being saved. */
+  readonly moving = signal<string | null>(null);
+  readonly draftProposed = followUpDraftProposed;
 
+  /** Only the moves the state machine allows from where the application stands. */
   statusOptions(current: string): { label: string; value: string }[] {
-    return this.statusOptionsByCurrent()[current] ?? [];
+    return (this.transitions()?.moves[current] ?? []).map(status => ({ label: statusLabel(status), value: status }));
   }
+
+  /** When the app also sets this status by itself, and what setting it by hand does not do. */
+  setByTheApp(status: string): string | null { return this.transitions()?.setByTheApp[status] ?? null; }
   readonly error = signal('');
   readonly busy = signal(false);
   readonly loaded = signal(false);
@@ -188,7 +239,6 @@ export class ApplicationsComponent {
   reviews: Record<string, ApplicationReview> = {};
 
   sponsorshipLabel(status: SponsorshipStatus): string { return sponsorshipDisplay(status).label; }
-  private jobs: Job[] = [];
   readonly submissions = signal<SubmissionPackage[]>([]);
   private answers: Record<string, Record<string, string>> = {};
 
@@ -206,14 +256,15 @@ export class ApplicationsComponent {
 
   constructor() { void this.load(); }
 
-  jobTitle(jobId: string): string { const j = this.jobs.find(x => x.id === jobId); return j ? `${j.title} · ${j.company}` : jobId; }
+  jobTitle(jobId: string): string { const j = this.jobs().find(x => x.id === jobId); return j ? `${j.title} · ${j.company}` : jobId; }
   isDue(app: JobApplication): boolean { return !!app.followUpDueAt && new Date(app.followUpDueAt).getTime() <= Date.now(); }
 
   async load(): Promise<void> {
     try {
-      const [apps, statuses, jobs] = await Promise.all([this.api.applications(), this.api.applicationStatuses(), this.api.jobs()]);
-      this.applications.set(apps); this.statuses.set(statuses); this.jobs = jobs;
+      const [apps, transitions, jobs] = await Promise.all([this.api.applications(), this.api.applicationTransitions(), this.api.jobs()]);
+      this.applications.set(apps); this.transitions.set(transitions); this.jobs.set(jobs);
       this.submissions.set(await this.api.submissions().catch(() => []));
+      this.offers.set(await this.api.offers().catch(() => []));
       for (const a of apps) {
         if (a.followUpDueAt && !this.followUpAt[a.id]) this.followUpAt[a.id] = this.toLocalInput(a.followUpDueAt);
         if (a.followUpNote && !this.followUpNote[a.id]) this.followUpNote[a.id] = a.followUpNote;
@@ -221,9 +272,46 @@ export class ApplicationsComponent {
     } catch (e) { this.error.set(describeError(e)); } finally { this.loaded.set(true); }
   }
 
+  setView(view: ApplicationsView): void {
+    this.view.set(view);
+    try { localStorage.setItem(VIEW_KEY, view); } catch { /* the choice is kept for this visit only */ }
+  }
+
+  /** The note as saved, or null once deleted. */
+  offerChanged(applicationId: string, offer: OfferNote | null): void {
+    this.offers.update(list => [...list.filter(o => o.applicationId !== applicationId), ...(offer ? [offer] : [])]);
+  }
+
+  /** Opens the details of an application in the list. */
+  showDetails(id: string): void {
+    if (!this.openPanels.includes(id)) this.openPanels = [...this.openPanels, id];
+    this.setView('list');
+    setTimeout(() => document.getElementById(`application-${id}`)?.scrollIntoView({ block: 'start' }));
+  }
+
+  /**
+   * Moves an application on the board. The card stands in its new place at once; when the move is refused, it goes
+   * back to where it stood, and the reason is shown.
+   */
+  async move({ application, to }: ApplicationMove): Promise<void> {
+    this.error.set('');
+    this.moving.set(application.id);
+    this.applications.update(list => list.map(a => a.id === application.id ? { ...a, status: to } : a));
+    try {
+      const updated = await this.api.transitionApplication(application.id, to, 'Moved on the board.');
+      this.applications.update(list => list.map(a => a.id === updated.id ? updated : a));
+      this.notify.success(`Moved to ${statusLabel(to)}.`);
+    } catch (e) {
+      this.applications.update(list => list.map(a => a.id === application.id ? application : a));
+      this.error.set(describeError(e));
+    } finally {
+      this.moving.set(null);
+    }
+  }
+
   transition(app: JobApplication): Promise<void> {
     const status = this.nextStatus[app.id];
-    return this.run(async () => { await this.api.transitionApplication(app.id, status, null); delete this.nextStatus[app.id]; this.notify.success(`Moved to ${status.replace('_', ' ')}.`); });
+    return this.run(async () => { await this.api.transitionApplication(app.id, status, null); delete this.nextStatus[app.id]; this.notify.success(`Moved to ${statusLabel(status)}.`); });
   }
   schedule(app: JobApplication): Promise<void> {
     return this.run(async () => { await this.api.scheduleFollowUp(app.id, new Date(this.followUpAt[app.id]).toISOString(), this.followUpNote[app.id] || null); this.notify.success('Follow-up scheduled.'); });
@@ -256,6 +344,13 @@ export class ApplicationsComponent {
   private toLocalInput(iso: string): string {
     const d = new Date(iso); const pad = (n: number) => String(n).padStart(2, '0');
     return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  private storedView(): ApplicationsView {
+    try {
+      const stored = localStorage.getItem(VIEW_KEY) as ApplicationsView | null;
+      return stored && VIEWS.includes(stored) ? stored : 'board';
+    } catch { return 'board'; }
   }
 
   private async run(action: () => Promise<void>, reload = true): Promise<void> {

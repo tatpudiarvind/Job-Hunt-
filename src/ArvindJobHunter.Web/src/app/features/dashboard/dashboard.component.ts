@@ -8,6 +8,7 @@ import { PageHeaderComponent } from '../../shared/page-header.component';
 import { StatusChipComponent } from '../../shared/status-chip.component';
 import { LoadingSkeletonComponent } from '../../shared/loading-skeleton.component';
 import { ButtonModule } from 'primeng/button';
+import { followUpDraftProposed } from '../applications/follow-up';
 
 @Component({
   selector: 'app-dashboard',
@@ -72,8 +73,13 @@ import { ButtonModule } from 'primeng/button';
                 <div class="row between"><a class="title" [routerLink]="['/jobs', f.jobId]">{{ jobTitle(f.jobId) }}</a><app-status-chip [status]="f.status" /></div>
                 <div class="row between">
                   <span class="muted small">due {{ f.followUpDueAt | date:'short' }}@if (f.followUpNote) { · {{ f.followUpNote }}}</span>
+                  @if (draftProposed(f)) {
+                    <a pButton text routerLink="/emails" data-testid="follow-up-proposed"><span class="material-symbols-rounded">drafts</span>Review draft</a>
+                  } @else {
 <button pButton text [disabled]="drafting() === f.id" (click)="draftFollowUp(f)">Draft email</button>
+                  }
                 </div>
+                @if (draftProposed(f)) { <span class="small muted">A draft was proposed for this reminder. Nothing is sent until you approve it.</span> }
                 @if (drafted() === f.id) { <span class="small">Draft created. <a routerLink="/emails">Review and approve it</a>.</span> }
               </div>
             } @empty { <div class="empty"><span class="material-symbols-rounded">notifications_off</span>No follow-ups due.</div> }
@@ -109,6 +115,7 @@ export class DashboardComponent {
   readonly error = signal('');
   readonly drafting = signal<string | null>(null);
   readonly drafted = signal<string | null>(null);
+  readonly draftProposed = followUpDraftProposed;
   private jobs: Job[] = [];
 
   async draftFollowUp(app: JobApplication): Promise<void> {

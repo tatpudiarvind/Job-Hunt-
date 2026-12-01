@@ -212,7 +212,29 @@ export interface JobApplication {
   id: string; jobId: string; status: string; resumeVersionId: string | null; coverLetterDraftId: string | null;
   notes: string | null; createdAt: string; updatedAt: string; history: ApplicationTransition[];
   followUpDueAt?: string | null; followUpNote?: string | null;
+  /** The due time the app proposed a follow-up draft for. */
+  followUpProposedFor?: string | null;
 }
+
+/** A column of the application board: the statuses of one part of the pipeline. */
+export interface ApplicationStage { key: string; label: string; statuses: string[]; }
+/** The moves the state machine allows from each status, the stages of the board, and what the app sets by itself. */
+export interface ApplicationTransitions { moves: Record<string, string[]>; stages: ApplicationStage[]; setByTheApp: Record<string, string>; }
+
+export type OfferPayPeriod = 'YEAR' | 'MONTH' | 'DAY' | 'HOUR';
+export type OfferWorkMode = 'REMOTE' | 'HYBRID' | 'ONSITE';
+/** The notes of an offer as the user entered them; nothing in them is converted or compared with a market. Dates are days (yyyy-MM-dd). */
+export interface OfferNote {
+  applicationId: string; jobId: string; basePay: number | null; currency: string | null; payPeriod: OfferPayPeriod | null;
+  bonus: string | null; equity: string | null; location: string | null; workMode: OfferWorkMode | null;
+  startDate: string | null; respondBy: string | null; benefits: string | null; notes: string | null; createdAt: string; updatedAt: string;
+}
+export type OfferNoteRequest = Omit<OfferNote, 'applicationId' | 'jobId' | 'createdAt' | 'updatedAt' | 'payPeriod' | 'workMode'>
+  & { payPeriod: string | null; workMode: string | null };
+
+/** One thing that happened to an application, or is still to come, with the record it comes from. */
+export interface TimelineEntry { at: string; kind: string; title: string; detail: string | null; source: string; sourceId: string; upcoming: boolean; }
+export interface ApplicationTimeline { applicationId: string; jobId: string; entries: TimelineEntry[]; }
 
 export interface ApprovalRequest {
   id: string; actionType: string; targetType: string; targetId: string; payloadHash: string; summary: string; mode: ExecutionMode;
@@ -410,6 +432,22 @@ export interface JobPostingDraft { url: string; title: string | null; company: s
 export interface InterviewResource { title: string; url: string; provider: string; kind: 'video' | 'website' | 'search'; why: string | null; }
 export interface InterviewResourceGroup { topic: string; resources: InterviewResource[]; }
 export interface InterviewPrepPlan { jobId: string; jobTitle: string; company: string; focusSkills: string[]; groups: InterviewResourceGroup[]; generatedAt: string; }
+
+export type InterviewQuestionKind = 'SKILL' | 'RESPONSIBILITY' | 'SENIORITY';
+/** A point of an answer, made of the verified facts it cites: their own words (RULES), or the AI provider's wording of them (AI). */
+export interface OutlinePoint { text: string; factIds: string[]; source: 'RULES' | 'AI'; }
+export interface InterviewQuestion {
+  id: string; kind: InterviewQuestionKind; text: string; restsOn: string; outline: OutlinePoint[]; userNotes: string | null;
+  /** Kept for the user's notes, although the posting no longer leads to it. */
+  noLongerInPosting: boolean; isGap: boolean;
+}
+export type InterviewKind = 'SCREENING' | 'TECHNICAL' | 'HR' | 'ONSITE' | 'OTHER';
+export interface ScheduledInterview { id: string; kind: InterviewKind; at: string | null; notes: string | null; createdAt: string; }
+export interface InterviewPlan {
+  jobId: string; rulesVersion: number; questions: InterviewQuestion[]; interviews: ScheduledInterview[]; builtAt: string | null; updatedAt: string;
+  wordedBy: string | null; wordedByModel: string | null; buildNotes: string[] | null;
+}
+export interface InterviewRequest { kind: string; at: string | null; notes: string | null; }
 
 export interface SubmissionField { label: string; value: string | null; required: boolean; source: string; }
 export interface SubmissionPackage {
