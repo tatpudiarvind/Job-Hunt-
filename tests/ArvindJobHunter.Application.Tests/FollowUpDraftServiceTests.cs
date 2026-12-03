@@ -10,11 +10,11 @@ public sealed class FollowUpDraftServiceTests
     public void Compose_MentionsRoleCompanyAndCandidate()
     {
         var job = Job.Create("Engineer", "Contoso", "Berlin", "MANUAL", null, "C# role");
-        var (subject, body) = FollowUpDraftService.Compose(job, JobApplication.Create(job.Id), "Arvind");
+        var (subject, body) = FollowUpDraftService.Compose(job, JobApplication.Create(job.Id), "Jordan");
 
         Assert.Contains("Engineer", subject);
         Assert.Contains("Contoso", body);
-        Assert.Contains("Arvind", body);
+        Assert.Contains("Jordan", body);
         Assert.StartsWith("Hello,", body);
     }
 

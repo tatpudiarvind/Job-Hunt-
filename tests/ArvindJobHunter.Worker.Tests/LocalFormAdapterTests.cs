@@ -58,12 +58,12 @@ public sealed class LocalFormAdapterTests : IAsyncLifetime
     {
         if (skipReason is not null) return;
         var (page, resume) = await OpenAsync(FormHtml);
-        var answers = new Dictionary<string, string> { ["First name"] = "Arvind", ["Email"] = "a@b.com", ["Sponsorship"] = "No" };
+        var answers = new Dictionary<string, string> { ["First name"] = "Jordan", ["Email"] = "a@b.com", ["Sponsorship"] = "No" };
 
         var result = await Adapter().FillAsync(page, new FillPreviewRequest("about:blank", resume, null, answers, "company"), CancellationToken.None);
 
         Assert.Null(result.Blocker);
-        Assert.Equal("Arvind", await page.InputValueAsync("#fn"));
+        Assert.Equal("Jordan", await page.InputValueAsync("#fn"));
         Assert.Equal("No", await page.InputValueAsync("#sp"));
         Assert.Contains(result.Unanswered, u => u.StartsWith("Why do you want"));
         Assert.DoesNotContain("Thank you", await page.InnerTextAsync("body"));
@@ -96,7 +96,7 @@ public sealed class LocalFormAdapterTests : IAsyncLifetime
     {
         if (skipReason is not null) return;
         var (page, resume) = await OpenAsync(FormHtml);
-        var answers = new Dictionary<string, string> { ["First name"] = "Arvind", ["Email"] = "a@b.com", ["Sponsorship"] = "No", ["Why do you want this job?"] = "Mission" };
+        var answers = new Dictionary<string, string> { ["First name"] = "Jordan", ["Email"] = "a@b.com", ["Sponsorship"] = "No", ["Why do you want this job?"] = "Mission" };
         var adapter = Adapter();
         await adapter.FillAsync(page, new FillPreviewRequest("about:blank", resume, null, answers, "company"), CancellationToken.None);
 

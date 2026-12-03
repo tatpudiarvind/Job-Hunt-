@@ -31,11 +31,41 @@ public sealed class OpenXmlResumeDocumentService(ILogger<OpenXmlResumeDocumentSe
         using var document = WordprocessingDocument.Open(path, isEditable: false);
         var body = document.MainDocumentPart?.Document.Body ?? throw new InvalidOperationException("Document has no body.");
         var paragraphs = body.Descendants<Paragraph>()
-            .Select((p, index) => new ResumeParagraph(index, p.InnerText, p.ParagraphProperties?.ParagraphStyleId?.Val?.Value))
+            .Select((p, index) => new ResumeParagraph(index, p.InnerText, p.ParagraphProperties?.ParagraphStyleId?.Val?.Value, DisplayText(p)))
             .Where(p => !string.IsNullOrWhiteSpace(p.Text))
             .ToList();
         logger?.LogInformation("Read {ParagraphCount} paragraph(s) from Word master resume {File}", paragraphs.Count, Path.GetFileName(path));
         return Task.FromResult(new ResumeDocument(paragraphs));
+    }
+
+    /// <summary>
+    /// The paragraph as a reader sees it. Word stores a tab and a line break as elements, so <c>InnerText</c> leaves
+    /// them out ("Engineer at Contoso", a tab, "2021" reads there as "Engineer at Contoso2021"); here they are a tab
+    /// and a line break. Left out here, though <c>InnerText</c> has them: text deleted with change tracking on, the
+    /// instructions of a field, and the paragraphs of a text box, which are read as paragraphs of their own.
+    /// Null when the paragraph has none of these, so that it reads exactly as <c>InnerText</c>.
+    /// </summary>
+    private static string? DisplayText(Paragraph paragraph)
+    {
+        if (!paragraph.Descendants().Any(ReadsDifferently)) return null;
+
+        var text = new System.Text.StringBuilder();
+        foreach (var child in paragraph.ChildElements) Append(child);
+        return text.ToString();
+
+        void Append(DocumentFormat.OpenXml.OpenXmlElement element)
+        {
+            if (element is TabChar or PositionalTab) text.Append('\t');
+            else if (element is Break or CarriageReturn) text.Append('\n');
+            else if (IsNotShown(element)) return;
+            else if (!element.HasChildren) text.Append(element.InnerText);
+            else foreach (var child in element.ChildElements) Append(child);
+        }
+
+        static bool IsNotShown(DocumentFormat.OpenXml.OpenXmlElement element) => element is DeletedText or FieldCode or DeletedFieldCode or Paragraph;
+
+        static bool ReadsDifferently(DocumentFormat.OpenXml.OpenXmlElement element) =>
+            element is TabChar or PositionalTab or Break or CarriageReturn || IsNotShown(element);
     }
 
     public Task<ResumeChangeReport> ApplyChangesAsync(string masterPath, string outputPath, IReadOnlyList<ResumeChange> changes, CancellationToken cancellationToken)

@@ -1,5 +1,7 @@
 # PrimeNG Full Migration Plan (Option B)
 
+> Historical working notes. This migration was merged into `main` as pull request #10 (commit `1af0f93`).
+
 Branch: `Arvind/primeng-full-migration`
 Goal: replace Angular Material in `src/ArvindJobHunter.Web` with PrimeNG and keep the current look and behavior.
 

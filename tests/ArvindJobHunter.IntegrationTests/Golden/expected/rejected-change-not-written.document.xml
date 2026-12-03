@@ -1,0 +1,131 @@
+<w:document xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Title" />
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Jordan Avery</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b />
+        </w:rPr>
+        <w:t xml:space="preserve">Email: </w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">jordan@example.com</w:t>
+      </w:r>
+      <w:r>
+        <w:tab />
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">Berlin, Germany</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1" />
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Summary</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">Backend engineer with nine </w:t>
+      </w:r>
+      <w:r>
+        <w:rPr>
+          <w:i />
+        </w:rPr>
+        <w:t xml:space="preserve">years of experience</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve"> building payment services for European banks.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1" />
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Experience</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:rPr>
+          <w:b />
+        </w:rPr>
+        <w:t xml:space="preserve">Senior Software Engineer</w:t>
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">, Contoso GmbH</w:t>
+      </w:r>
+      <w:r>
+        <w:tab />
+      </w:r>
+      <w:r>
+        <w:t xml:space="preserve">03/2021 – 05/2024</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="ListBullet" />
+        <w:numPr>
+          <w:ilvl w:val="0" />
+          <w:numId w:val="1" />
+        </w:numPr>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Built payment APIs in C# on Azure.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="ListBullet" />
+        <w:numPr>
+          <w:ilvl w:val="0" />
+          <w:numId w:val="1" />
+        </w:numPr>
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Led the team's migration to Docker containers.</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1" />
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Skills</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">C#, Azure, Docker</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr>
+        <w:pStyle w:val="Heading1" />
+      </w:pPr>
+      <w:r>
+        <w:t xml:space="preserve">Education</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:r>
+        <w:t xml:space="preserve">BSc Computer Science, 2016</w:t>
+      </w:r>
+    </w:p>
+    <w:sectPr>
+      <w:headerReference xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" w:type="default" r:id="rIdHeader" />
+      <w:pgSz w:w="11906" w:h="16838" />
+      <w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0" />
+    </w:sectPr>
+  </w:body>
+</w:document>

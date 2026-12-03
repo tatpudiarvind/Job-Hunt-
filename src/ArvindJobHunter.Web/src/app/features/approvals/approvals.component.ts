@@ -19,7 +19,7 @@ import { ProgressBarModule } from 'primeng/progressbar';
   imports: [ButtonModule, TooltipModule, ProgressBarModule, DatePipe, SlicePipe, TabsModule, BadgeModule, PageHeaderComponent, StatusChipComponent, LoadingSkeletonComponent],
   template: `
     <div class="page">
-      <app-page-header eyebrow="Human in the loop" title="Approvals" icon="fact_check" subtitle="Nothing leaves this machine until you approve it here and then explicitly execute it. Each approval is bound to the exact content you reviewed.">
+      <app-page-header eyebrow="Human in the loop" title="Approvals" icon="fact_check" subtitle="No email is sent, no application is submitted and no document is written until you approve it here and then explicitly execute it. Each approval is bound to the exact content you reviewed.">
         <button pButton outlined (click)="load()" [disabled]="busy()"><span class="material-symbols-rounded">refresh</span>Refresh</button>
       </app-page-header>
 

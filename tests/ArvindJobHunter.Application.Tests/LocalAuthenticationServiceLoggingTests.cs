@@ -29,7 +29,7 @@ public sealed class LocalAuthenticationServiceLoggingTests
     {
         var log = new CapturingLogger<LocalAuthenticationService>();
         var service = new LocalAuthenticationService(new InMemoryJsonStore<LocalAccountRecord>(), log);
-        Assert.True(await service.SignupAsync("arvind", Password, CancellationToken.None));
+        Assert.True((await service.SignupAsync("jordan", Password, CancellationToken.None)).Succeeded);
         return (service, log);
     }
 
@@ -49,11 +49,11 @@ public sealed class LocalAuthenticationServiceLoggingTests
     {
         var (service, log) = await CreateAsync();
 
-        Assert.Null(await service.LoginAsync("arvind", "not-the-password", CancellationToken.None));
-        Assert.NotNull(await service.LoginAsync("ARVIND", Password, CancellationToken.None));
+        Assert.Null(await service.LoginAsync("jordan", "not-the-password", CancellationToken.None));
+        Assert.NotNull(await service.LoginAsync("JORDAN", Password, CancellationToken.None));
 
-        Assert.Contains("Login failed for arvind: wrong password", log.Messages);
-        Assert.Contains(log.Messages, m => m.StartsWith("Login succeeded for arvind", StringComparison.Ordinal));
+        Assert.Contains("Login failed for jordan: wrong password", log.Messages);
+        Assert.Contains(log.Messages, m => m.StartsWith("Login succeeded for jordan", StringComparison.Ordinal));
         Assert.DoesNotContain(log.Messages, m => m.Contains("not-the-password", StringComparison.Ordinal) || m.Contains(Password, StringComparison.Ordinal));
     }
 
@@ -62,8 +62,9 @@ public sealed class LocalAuthenticationServiceLoggingTests
     {
         var (service, log) = await CreateAsync();
 
-        Assert.False(await service.ResetPasswordAsync("s3cret-typed-here", "current-password", "another-long-password", CancellationToken.None));
+        Assert.False((await service.ResetPasswordAsync("s3cret-typed-here", "current-password", null, "another-long-password", CancellationToken.None)).Succeeded);
 
         Assert.DoesNotContain(log.Messages, m => m.Contains("s3cret-typed-here", StringComparison.Ordinal));
+        Assert.Contains("Password reset rejected: the username does not match the local account", log.Messages);
     }
 }

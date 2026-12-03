@@ -46,7 +46,7 @@ interface NavItem { path: string; label: string; icon: string; }
         </nav>
         <div class="sidenav-footer muted small">
           <span class="material-symbols-rounded">verified_user</span>
-          Nothing leaves this machine without your approval.
+          No email, application or document goes out without your approval.
         </div>
     </ng-template>
 
@@ -129,11 +129,14 @@ export class ShellComponent {
     { path: '/jobs', label: 'Jobs', icon: 'work' },
     { path: '/approvals', label: 'Approvals', icon: 'fact_check' },
     { path: '/applications', label: 'Applications', icon: 'assignment_turned_in' },
+    { path: '/insights', label: 'Insights', icon: 'insights' },
     { path: '/emails', label: 'Emails', icon: 'mail' },
     { path: '/interview-prep', label: 'Interview prep', icon: 'school' }
   ];
   readonly secondary: NavItem[] = [
     { path: '/profile', label: 'Profile', icon: 'person' },
+    { path: '/linkedin-review', label: 'LinkedIn review', icon: 'rate_review' },
+    { path: '/portfolio-review', label: 'GitHub review', icon: 'code_blocks' },
     { path: '/activity', label: 'Activity', icon: 'history' },
     { path: '/help', label: 'Help', icon: 'help' },
     { path: '/settings', label: 'Settings', icon: 'settings' }

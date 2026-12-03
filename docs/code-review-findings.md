@@ -1,5 +1,7 @@
 # Code review findings — October 2026
 
+> Historical record. Some of the open items below were fixed after this review. For the current state see [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md).
+
 Scope: the whole solution (Domain, Application, Agents, Infrastructure, ResumeAutomation, Worker, API, Angular web app, tests and docs).
 Method: read every source file, ran the existing suites (67 .NET + 13 Vitest tests, all green), then ran the API and worker end-to-end against a throw-away data directory.
 

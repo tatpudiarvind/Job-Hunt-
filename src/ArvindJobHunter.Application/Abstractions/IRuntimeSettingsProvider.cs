@@ -21,6 +21,8 @@ public sealed record RuntimeSettings
     public IReadOnlyList<ArvindJobHunter.Domain.Entities.SiteSettings> Sites { get; init; } = [];
     /// <summary>Job-site search pages the user runs on demand in the visible browser. Never fetched in the background.</summary>
     public IReadOnlyList<SavedSearch> SavedSearches { get; init; } = [];
+    /// <summary>What the user pays a provider for a model, as they entered it. A cost is shown only from these.</summary>
+    public IReadOnlyList<LlmPrice> LlmPrices { get; init; } = [];
 
     public string MasterResumeFor(string? countryCode) =>
         countryCode is not null && CountryResumePaths.TryGetValue(countryCode, out var path) && !string.IsNullOrWhiteSpace(path) ? path : MasterResumePath;
@@ -42,6 +44,9 @@ public interface IRuntimeSettingsProvider
 }
 
 public sealed record SavedSearch(string Name, string Url);
+
+/// <summary>The price of a model at a provider, per million tokens sent (input) and received (output), as the user entered it.</summary>
+public sealed record LlmPrice(string Provider, string Model, decimal InputPerMillion, decimal OutputPerMillion, string Currency);
 
 public sealed record ResumeLibraryEntry(string Path, string Label, IReadOnlyList<string> Keywords, string Kind = ResumeLibraryEntry.ResumeKind)
 {

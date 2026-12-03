@@ -38,7 +38,8 @@ public static class ReadModelEndpoints
                 (await executions.ListAsync(ct)).Count(r => r.Mode == ExecutionMode.LIVE),
                 (await facts.ListVerifiedAsync(ct)).Count,
                 current.Mode.ToString(),
-                (await llm.ResolveAsync(ct)).Name);
+                (await llm.ResolveAsync(ct)).Name,
+                await facts.CountNeedingReviewAsync(ct));
         }).WithTags("Dashboard");
 
         api.MapGet("/settings", async (IRuntimeSettingsProvider settings, OpenAiOptions openAi, CancellationToken ct) =>
@@ -73,10 +74,13 @@ public static class ReadModelEndpoints
             if (OpenAiLlmProvider.Handles(provider))
             {
                 if (string.IsNullOrWhiteSpace(baseUrl)) errors["llmBaseUrl"] = ["Base URL is required for OpenAI-compatible providers."];
-                else if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out _)) errors["llmBaseUrl"] = ["Base URL must be an absolute URL."];
+                else if (LlmEndpoint.Problem(baseUrl) is { } problem) errors["llmBaseUrl"] = [problem];
                 if (string.IsNullOrWhiteSpace(apiKey)) errors["llmApiKey"] = ["API key is required for OpenAI-compatible providers."];
                 if (string.IsNullOrWhiteSpace(model)) errors["llmModel"] = ["Model is required for OpenAI-compatible providers."];
             }
+            // The offline provider has no address, and its form shows none. What the request still carries is kept
+            // only when it could be used, so an address that was refused a moment ago is not saved by choosing Demo.
+            else if (LlmEndpoint.Problem(baseUrl) is not null) baseUrl = current.LlmBaseUrl;
 
             if (errors.Count > 0) return Results.ValidationProblem(errors);
 
@@ -91,53 +95,19 @@ public static class ReadModelEndpoints
                 MasterResumePath = request.MasterResumePath ?? current.MasterResumePath
             };
             await settings.SaveAsync(updated, ct);
-            await audit.RecordAsync(user.UserId(), "SETTINGS_UPDATED", "RuntimeSettings", "local", "SUCCESS", $"Mode={updated.Mode}; Llm={updated.LlmProvider}; DisplayName={updated.LlmDisplayName}; BaseUrl={updated.LlmBaseUrl}; Model={updated.LlmModel}", ct);
+            await audit.RecordAsync(user.UserId(), "SETTINGS_UPDATED", "RuntimeSettings", "local", "SUCCESS", $"Mode={updated.Mode}; Llm={updated.LlmProvider}; DisplayName={updated.LlmDisplayName}; BaseUrl={LlmEndpoint.ForDisplay(updated.LlmBaseUrl)}; Model={updated.LlmModel}", ct);
             // Same shape as GET: the API key is write-only and never echoed back to the browser.
             return Results.Ok(ToSettingsResponse(updated, openAi, dataDirectory));
         }).WithTags("Settings");
 
-        api.MapGet("/settings/job-search-preferences", async (IJobSearchPreferencesProvider preferences, CancellationToken ct) =>
-            ToJobSearchPreferencesResponse(await preferences.GetAsync(ct))).WithTags("Settings");
+        // Validation, the starting values and the audit event are the service's. The endpoints only transport.
+        api.MapGet("/settings/job-search-preferences", (JobSearchPreferencesService preferences, CancellationToken ct) =>
+            preferences.GetAsync(ct)).WithTags("Settings");
 
-        api.MapPut("/settings/job-search-preferences", async Task<IResult> (UpdateJobSearchPreferencesRequest request, ClaimsPrincipal user, IJobSearchPreferencesProvider preferences, AuditService audit, CancellationToken ct) =>
+        api.MapPut("/settings/job-search-preferences", async Task<IResult> (UpdateJobSearchPreferencesRequest request, ClaimsPrincipal user, JobSearchPreferencesService preferences, CancellationToken ct) =>
         {
-            var countries = CleanList(request.PreferredCountries);
-            var roles = CleanList(request.PreferredRoles);
-            var linkedInUrl = CleanOptional(request.LinkedInProfileUrl);
-            var workMode = CleanOptional(request.WorkMode);
-            var salaryExpectation = CleanOptional(request.SalaryExpectation);
-            var workAuthorization = CleanOptional(request.WorkAuthorization);
-            var errors = new Dictionary<string, string[]>();
-
-            if (linkedInUrl is not null)
-            {
-                if (!Uri.TryCreate(linkedInUrl, UriKind.Absolute, out var linkedInUri)) errors["linkedInProfileUrl"] = ["LinkedIn profile URL must be an absolute URL."];
-                else if (!(linkedInUri.Host.Contains("linkedin.com", StringComparison.OrdinalIgnoreCase) || linkedInUri.Host.Contains("lnkd.in", StringComparison.OrdinalIgnoreCase))) errors["linkedInProfileUrl"] = ["LinkedIn profile URL must point to LinkedIn."];
-            }
-
-            if (workMode is not null && !new[] { "Remote", "Hybrid", "Onsite", "Flexible" }.Contains(workMode, StringComparer.OrdinalIgnoreCase))
-            {
-                errors["workMode"] = ["Work mode must be Remote, Hybrid, Onsite, or Flexible."];
-            }
-
-            if (errors.Count > 0) return Results.ValidationProblem(errors);
-
-            var current = await preferences.GetAsync(ct);
-            var updated = new JobSearchPreferences
-            {
-                PreferredCountries = countries,
-                LinkedInProfileUrl = linkedInUrl,
-                ResumeLinkedInProfileUrl = current.ResumeLinkedInProfileUrl,
-                PreferredRoles = roles,
-                WorkMode = workMode,
-                SalaryExpectation = salaryExpectation,
-                WorkAuthorization = workAuthorization
-            };
-
-            await preferences.SaveAsync(updated, ct);
-            await audit.RecordAsync(user.UserId(), "JOB_SEARCH_PREFERENCES_UPDATED", "JobSearchPreferences", "local", "SUCCESS",
-                $"Countries={updated.PreferredCountries.Count}; Roles={updated.PreferredRoles.Count}; WorkMode={updated.WorkMode ?? "(none)"}; LinkedIn={(updated.EffectiveLinkedInProfileUrl is null ? "missing" : "set")}", ct);
-            return Results.Ok(ToJobSearchPreferencesResponse(updated));
+            var result = await preferences.UpdateAsync(user.UserId(), request, ct);
+            return result.Saved ? Results.Ok(result.Preferences) : Results.ValidationProblem(result.Errors.ToDictionary(error => error.Key, error => error.Value));
         }).WithTags("Settings");
 
         api.MapGet("/settings/google-oauth", async (IGoogleOAuthSettingsProvider googleSettings, CancellationToken ct) =>
@@ -165,7 +135,7 @@ public static class ReadModelEndpoints
             return Results.Ok(new GoogleOAuthSettingsResponse(updated.ClientId, updated.RedirectUri, true, true));
         }).WithTags("Settings");
 
-        api.MapPost("/settings/master-resume", async Task<IResult> (HttpRequest request, string? country, ClaimsPrincipal user, IRuntimeSettingsProvider settings, ResumeAnalysisService analysis, AuditService audit, CancellationToken ct) =>
+        api.MapPost("/settings/master-resume", async Task<IResult> (HttpRequest request, string? country, ClaimsPrincipal user, IRuntimeSettingsProvider settings, AuditService audit, CancellationToken ct) =>
         {
             var countryCode = CountryProfiles.Normalize(country);
             if (!string.IsNullOrWhiteSpace(country) && countryCode is null)
@@ -207,11 +177,12 @@ public static class ReadModelEndpoints
                 return Results.Ok(new { masterResumePath = targetPath, country = countryCode, fileName = file.FileName, size = file.Length, warning = MasterResumeLayout.WarningFor(targetPath) });
             }
             // Only the path changes; LLM provider, model and API key must survive a resume upload.
+            // The upload stores the file and nothing else: facts, profile and LinkedIn URL change only through the
+            // import preview, after the user accepts them (POST /api/candidate-profile/import/preview and /confirm).
             var updated = current with { MasterResumePath = targetPath };
             await settings.SaveAsync(updated, ct);
-            var summary = await analysis.AnalyzeAndSaveAsync(targetPath, user.UserId(), ct);
             await audit.RecordAsync(user.UserId(), "MASTER_RESUME_UPLOADED", "RuntimeSettings", "local", "SUCCESS", $"{file.FileName} ({file.Length} bytes) -> {targetPath}", ct);
-            return Results.Ok(new { masterResumePath = targetPath, fileName = file.FileName, size = file.Length, analysis = summary, warning = MasterResumeLayout.WarningFor(targetPath) });
+            return Results.Ok(new { masterResumePath = targetPath, fileName = file.FileName, size = file.Length, importReviewAvailable = true, warning = MasterResumeLayout.WarningFor(targetPath) });
         }).WithTags("Settings").DisableAntiforgery();
 
         api.MapDelete("/settings/country-resumes/{country}", async Task<IResult> (string country, ClaimsPrincipal user, IRuntimeSettingsProvider settings, AuditService audit, CancellationToken ct) =>
@@ -232,25 +203,42 @@ public static class ReadModelEndpoints
             return Results.File(bytes, "application/zip", $"arvind-job-hunter-{DateTimeOffset.UtcNow:yyyyMMdd-HHmmss}.zip");
         }).WithTags("Data");
 
-        api.MapPost("/data/import", async Task<IResult> (HttpRequest request, ClaimsPrincipal user, DataPortabilityService portability, IEnumerable<ICacheInvalidatable> caches, AuditService audit, CancellationToken ct) =>
+        api.MapPost("/data/import", async Task<IResult> (HttpRequest request, ClaimsPrincipal user, DataPortabilityService portability, IEnumerable<ICacheInvalidatable> caches, AutoVerifiedFactMigration factReview, AuditService audit, ILoggerFactory loggers, CancellationToken ct) =>
         {
+            var logger = loggers.CreateLogger("ArvindJobHunter.Api.DataImport");
             if (!request.HasFormContentType || request.Form.Files.Count != 1)
             {
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["file"] = ["Upload exactly one .zip export file."] });
             }
 
+            DataPortabilityService.ImportResult result;
             try
             {
                 await using var stream = request.Form.Files[0].OpenReadStream();
-                var result = await portability.ImportAsync(stream, ct);
+                result = await portability.ImportAsync(stream, ct);
                 foreach (var cache in caches) cache.Invalidate();
-                await audit.RecordAsync(user.UserId(), "DATA_IMPORTED", "DataDirectory", "local", "SUCCESS", $"Files: {string.Join(", ", result.ImportedFiles)}; backup: {result.BackupDirectory}", ct);
-                return Results.Ok(result);
             }
             catch (Exception ex) when (ex is InvalidOperationException or InvalidDataException or System.Text.Json.JsonException)
             {
                 return Results.BadRequest(new { error = ex.Message });
             }
+
+            // An export made by an earlier version can bring back resume facts that were verified without asking.
+            // The files are already replaced, so this runs to the end even if the client goes away, and a failure
+            // does not undo the import: such facts are unused in any case and are tidied up at the next start.
+            var factsReset = 0;
+            try
+            {
+                factsReset = (await factReview.RunAsync(user.UserId(), CancellationToken.None)).Reset;
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "The imported candidate facts could not be checked for verification the user never gave. Such facts stay unused; the check runs again at the next start");
+            }
+
+            await audit.RecordAsync(user.UserId(), "DATA_IMPORTED", "DataDirectory", "local", "SUCCESS",
+                $"Files: {string.Join(", ", result.ImportedFiles)}; backup: {result.BackupDirectory}; facts reset for review: {factsReset}", CancellationToken.None);
+            return Results.Ok(new { result.ImportedFiles, result.SkippedEntries, result.BackupDirectory, FactsResetForReview = factsReset });
         }).WithTags("Data").DisableAntiforgery();
 
         var google = endpoints.MapGroup("/api/integrations/google").WithTags("Integrations");
@@ -312,19 +300,6 @@ public static class ReadModelEndpoints
             current.LlmModel, !string.IsNullOrWhiteSpace(openAi.ApiKey), current.MasterResumePath,
             !string.IsNullOrWhiteSpace(current.MasterResumePath) && File.Exists(current.MasterResumePath), dataDirectory,
             MasterResumeLayout.WarningFor(current.MasterResumePath),
-            current.CountryResumePaths.Count == 0 ? null : current.CountryResumePaths.ToDictionary(p => p.Key, p => p.Value));
-
-    private static JobSearchPreferencesResponse ToJobSearchPreferencesResponse(JobSearchPreferences preferences) =>
-        new(preferences.PreferredCountries, preferences.LinkedInProfileUrl, preferences.ResumeLinkedInProfileUrl,
-            preferences.EffectiveLinkedInProfileUrl, preferences.PreferredRoles, preferences.WorkMode,
-            preferences.SalaryExpectation, preferences.WorkAuthorization);
-
-    private static IReadOnlyList<string> CleanList(IReadOnlyList<string>? values) =>
-        (values ?? [])
-            .Where(v => !string.IsNullOrWhiteSpace(v))
-            .Select(v => v.Trim())
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-    private static string? CleanOptional(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+            current.CountryResumePaths.Count == 0 ? null : current.CountryResumePaths.ToDictionary(p => p.Key, p => p.Value),
+            OpenAiLlmProvider.Handles(current.LlmProvider) ? LlmEndpoint.Warning(current.LlmBaseUrl) : null);
 }

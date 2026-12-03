@@ -5,6 +5,7 @@ import { firstValueFrom } from 'rxjs';
 import { ConfirmDialogComponent, ConfirmDialogData } from './confirm-dialog.component';
 import { ResumePreview } from '../core/models';
 import { ResumePreviewDialogComponent } from './resume-preview-dialog.component';
+import { ReasonAnswer, ReasonDialogComponent, ReasonDialogData } from './reason-dialog.component';
 
 /** Centralized toasts and confirmation dialogs so pages never call window.confirm/prompt. */
 @Injectable({ providedIn: 'root' })
@@ -24,6 +25,12 @@ export class NotifyService {
   async prompt(data: ConfirmDialogData & { promptLabel: string }): Promise<string | null> {
     const result = await this.open(ConfirmDialogComponent, data, '440px');
     return typeof result === 'string' ? result : null;
+  }
+
+  /** Resolves null when cancelled; otherwise the reason chosen, or none, and the note that goes with it. */
+  async chooseReason(data: ReasonDialogData): Promise<ReasonAnswer | null> {
+    const result = await this.open(ReasonDialogComponent, data, '480px');
+    return result && typeof result === 'object' ? result as ReasonAnswer : null;
   }
 
   previewResume(data: ResumePreview): void {

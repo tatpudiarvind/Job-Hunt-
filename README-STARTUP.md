@@ -37,7 +37,15 @@ Same functionality as the batch script, works on any OS with Node.js installed.
 
 ### Option 3: PowerShell
 
-PowerShell script creation is in progress. You can also run directly:
+```powershell
+.\jobhunter.ps1 start     # Worker, API and frontend, each in its own window
+.\jobhunter.ps1 status
+.\jobhunter.ps1 stop
+```
+
+Unlike the two scripts above, `jobhunter.ps1` skips the clean-and-build step and also starts the Worker, which is needed only for the browser features (see `docs/BROWSER_AUTO_APPLY.md`).
+
+You can also run each step directly:
 
 ```powershell
 cd D:\Job-Hunt-
@@ -60,10 +68,10 @@ Both scripts support skip flags:
 # Skip build, only start services
 jobhunter-start.bat --skip-build
 
-# Skip frontend build and startup
+# Skip backend build and startup (frontend only)
 jobhunter-start.bat --skip-backend
 
-# Skip backend build and startup  
+# Skip frontend build and startup (backend only)
 jobhunter-start.bat --skip-frontend
 ```
 
@@ -162,8 +170,8 @@ node start.js
 
 After building:
 
-- **Backend**: `bin/Debug/net10.0/`
-- **Frontend**: `dist/arvind-job-hunter-web/`
+- **Backend**: `bin/<project name>/Debug/net10.0/` at the repository root, for example `bin/ArvindJobHunter.Api/Debug/net10.0/`
+- **Frontend**: `bin/ArvindJobHunter.Web/browser/` (the site files are in its `browser` subfolder)
 
 ## Next Steps
 

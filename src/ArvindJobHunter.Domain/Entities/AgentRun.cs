@@ -30,4 +30,6 @@ public sealed record AgentToolCall(
     string OutputSummary,
     bool Succeeded,
     DateTimeOffset At,
-    long DurationMs);
+    long DurationMs,
+    // The prompt the tool asked the AI provider with, and its version (job-analysis@1); none when no model was asked.
+    string? Prompt = null);

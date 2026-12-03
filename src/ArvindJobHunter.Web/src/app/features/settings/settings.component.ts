@@ -1,13 +1,13 @@
-import { Component, inject, signal } from '@angular/core';
+import { Component, inject, signal, viewChild } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { AccordionModule } from 'primeng/accordion';
 import { SelectModule } from 'primeng/select';
-import { MultiSelectModule } from 'primeng/multiselect';
+
 import { RadioButtonModule } from 'primeng/radiobutton';
 import { ApiService } from '../../core/api.service';
-import { GoogleOAuthSettings, GoogleStatus, JobSearchPreferences, Settings, SiteSetting } from '../../core/models';
+import { GoogleOAuthSettings, GoogleStatus, Settings, SiteSetting } from '../../core/models';
 import { SettingsStateService } from '../../core/settings-state.service';
 import { describeError } from '../../core/auth.interceptor';
 import { PageHeaderComponent } from '../../shared/page-header.component';
@@ -16,14 +16,18 @@ import { LoadingSkeletonComponent } from '../../shared/loading-skeleton.componen
 import { NotifyService } from '../../shared/notify.service';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
-import { TextareaModule } from 'primeng/textarea';
 import { TooltipModule } from 'primeng/tooltip';
 import { ProgressBarModule } from 'primeng/progressbar';
+import { AccountRecoveryComponent } from './account-recovery.component';
+import { JobSearchPreferencesComponent } from './job-search-preferences.component';
+import { LlmNoticeComponent } from '../../shared/llm-notice.component';
+import { LlmUsageComponent } from './llm-usage.component';
+import { SetupCheckComponent } from './setup-check.component';
 
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [ButtonModule, InputTextModule, TextareaModule, TooltipModule, ProgressBarModule, DecimalPipe, FormsModule, AccordionModule, SelectModule, MultiSelectModule, RadioButtonModule, PageHeaderComponent, StatusChipComponent, LoadingSkeletonComponent],
+  imports: [ButtonModule, InputTextModule, TooltipModule, ProgressBarModule, DecimalPipe, FormsModule, RouterLink, AccordionModule, SelectModule, RadioButtonModule, PageHeaderComponent, StatusChipComponent, LoadingSkeletonComponent, AccountRecoveryComponent, JobSearchPreferencesComponent, LlmNoticeComponent, LlmUsageComponent, SetupCheckComponent],
   template: `
     <div class="page">
       <app-page-header eyebrow="Configuration" title="Settings" icon="settings" subtitle="Control how far the assistant is allowed to go. Changes take effect immediately." />
@@ -72,7 +76,7 @@ import { ProgressBarModule } from 'primeng/progressbar';
               <div class="modes" role="radiogroup" aria-label="Execution mode">
                 <label class="mode" [class.selected]="form.mode === 'DEMO'">
                   <p-radiobutton name="mode" value="DEMO" [(ngModel)]="form.mode" />
-                  <div><div class="row"><b>Demo</b><app-status-chip status="DEMO" /></div><span class="muted small">Nothing external, no files written. Safe for exploring.</span></div>
+                  <div><div class="row"><b>Demo</b><app-status-chip status="DEMO" /></div><span class="muted small">Approved actions are only recorded: no email is sent and no document is written. Safe for exploring.</span></div>
                 </label>
                 <label class="mode" [class.selected]="form.mode === 'DRY_RUN'">
                   <p-radiobutton name="mode" value="DRY_RUN" [(ngModel)]="form.mode" />
@@ -80,9 +84,10 @@ import { ProgressBarModule } from 'primeng/progressbar';
                 </label>
                 <label class="mode" [class.selected]="form.mode === 'LIVE'">
                   <p-radiobutton name="mode" value="LIVE" [(ngModel)]="form.mode" />
-                  <div><div class="row"><b>Live</b><app-status-chip status="LIVE" /></div><span class="muted small">Real resume files and Gmail — only after you approve and execute each action.</span></div>
+                  <div><div class="row"><b>Live</b><app-status-chip status="LIVE" /></div><span class="muted small">Executing an approved action writes the resume or cover-letter document, uses Gmail, or submits the application form on the job site. Nothing runs before you approve and execute it.</span></div>
                 </label>
               </div>
+              <app-llm-notice />
 
               @if (llmHelp()) {
                 <div class="alert info">
@@ -142,61 +147,7 @@ import { ProgressBarModule } from 'primeng/progressbar';
             </form>
           </section>
 
-          <section class="card">
-            <div class="card-title"><span class="material-symbols-rounded">travel_explore</span>Job search preferences</div>
-            <p class="muted small">Choose the European countries and profile signals used during job discovery. Resume facts drive the matching; your LinkedIn URL is stored for auto-fill and future enrichment.</p>
-            <form class="stack" (ngSubmit)="saveJobSearchPreferences()">
-              <div class="field">
-                <label class="field-label" for="preferred-countries">Preferred countries</label>
-                <p-multiselect inputId="preferred-countries" name="preferredCountries" [(ngModel)]="jobSearchForm.preferredCountries" [options]="countryOptions" display="chip" placeholder="Choose countries" appendTo="body" />
-                <small class="field-hint">Select one or more target countries for job discovery.</small>
-              </div>
-
-              <div class="field">
-                <label class="field-label" for="f-linkedInProfileUrl">LinkedIn profile URL</label>
-                <input id="f-linkedInProfileUrl" pInputText name="linkedInProfileUrl" [(ngModel)]="jobSearchForm.linkedInProfileUrl" placeholder="https://www.linkedin.com/in/..." />
-                <small class="field-hint">Manual URL takes priority; if your resume contains LinkedIn, this field is prefilled automatically.</small>
-              </div>
-
-              @if (preferences(); as p) {
-                <div class="alert info compact">
-                  <span class="material-symbols-rounded">person_search</span>
-                  <span>
-                    Effective LinkedIn URL: <span class="mono">{{ p.effectiveLinkedInProfileUrl || 'not available yet' }}</span>
-                    @if (p.resumeLinkedInProfileUrl) {
-                      <span class="muted small"> · Resume-detected: <span class="mono">{{ p.resumeLinkedInProfileUrl }}</span></span>
-                    }
-                  </span>
-                </div>
-              }
-
-              <div class="field">
-                <label class="field-label" for="f-preferredRolesText">Preferred roles</label>
-                <textarea id="f-preferredRolesText" pTextarea name="preferredRolesText" [(ngModel)]="jobSearchForm.preferredRolesText" rows="3" placeholder="Backend Engineer, Senior .NET Developer, Platform Engineer"></textarea>
-                <small class="field-hint">Separate multiple roles with commas or new lines.</small>
-              </div>
-
-              <div class="field">
-                <label class="field-label" for="work-mode">Work mode</label>
-                <p-select inputId="work-mode" name="workMode" [(ngModel)]="jobSearchForm.workMode" [options]="workModeSelectOptions" optionLabel="label" optionValue="value" appendTo="body" />
-              </div>
-
-              <div class="field">
-                <label class="field-label" for="f-salaryExpectation">Salary expectation</label>
-                <input id="f-salaryExpectation" pInputText name="salaryExpectation" [(ngModel)]="jobSearchForm.salaryExpectation" placeholder="e.g. €85,000 or £75,000" />
-              </div>
-
-              <div class="field">
-                <label class="field-label" for="f-workAuthorization">Work authorization</label>
-                <textarea id="f-workAuthorization" pTextarea name="workAuthorization" [(ngModel)]="jobSearchForm.workAuthorization" rows="2" placeholder="e.g. Requires visa sponsorship / Eligible to work across the EU"></textarea>
-              </div>
-
-              <div class="row between">
-                <span class="muted small">These values are saved locally in the app data directory.</span>
-                <button pButton type="submit" [disabled]="busy()">Save job preferences</button>
-              </div>
-            </form>
-          </section>
+          <app-job-search-preferences />
 
           <section class="card">
             <div class="card-title"><span class="material-symbols-rounded">description</span>Master resume</div>
@@ -211,6 +162,14 @@ import { ProgressBarModule } from 'primeng/progressbar';
             </div>
             @if (s.masterResumeWarning) {
               <div class="alert warn mt"><span class="material-symbols-rounded">warning</span><span>{{ s.masterResumeWarning }}</span></div>
+            }
+            @if (resumeUploaded()) {
+              <div class="alert info mt" data-testid="resume-uploaded-notice">
+                <span class="material-symbols-rounded">info</span>
+                <span>The resume is stored. Nothing was added to your profile or facts. <a routerLink="/profile/import">Review what this resume adds</a> and choose what to keep.</span>
+              </div>
+            } @else if (s.masterResumeExists) {
+              <p class="muted small mt">Uploading does not change your profile. <a routerLink="/profile/import">Add facts from this resume</a> when you are ready to review them.</p>
             }
 
             <div class="dropzone mt" [class.drag]="dragging()" (dragover)="onDragOver($event)" (dragleave)="dragging.set(false)" (drop)="onDrop($event)" (click)="resumeInput.click()">
@@ -243,7 +202,7 @@ import { ProgressBarModule } from 'primeng/progressbar';
               <form class="stack" (ngSubmit)="save()">
                 <div class="field">
                   <label class="field-label" for="f-resume">Path to .docx or .pdf</label>
-                  <input id="f-resume" pInputText name="resume" [(ngModel)]="form.masterResumePath" placeholder="D:\\Documents\\Arvind-Resume.docx" />
+                  <input id="f-resume" pInputText name="resume" [(ngModel)]="form.masterResumePath" placeholder="D:\\Documents\\Resume.docx" />
                 </div>
                 <div class="row end"><button pButton outlined type="submit" [disabled]="busy()">Save path</button></div>
               </form>
@@ -306,7 +265,7 @@ import { ProgressBarModule } from 'primeng/progressbar';
 
             <section class="card">
               <div class="card-title"><span class="material-symbols-rounded">backup</span>Backup &amp; restore</div>
-              <p class="muted small">Exports jobs, applications, approvals, resumes, emails, receipts, audit log, profile and settings as a .zip. Secrets (login hash, Google tokens, encryption keys) are never exported.</p>
+              <p class="muted small">Exports jobs, applications, approvals, resume versions, emails, receipts, browser applications, the audit log, your profile and facts, your search preferences and the settings as a .zip. Secrets (the account file, API keys, Google tokens, encryption keys) are never exported. The resume documents themselves are not part of it: keep your own copy of them.</p>
               <div class="row mt">
                 <button pButton outlined [disabled]="busy()" (click)="exportData()"><span class="material-symbols-rounded">download</span>Download export</button>
               </div>
@@ -316,8 +275,12 @@ import { ProgressBarModule } from 'primeng/progressbar';
                 <button pButton severity="danger" [disabled]="busy() || !importFile" (click)="importData()">Import &amp; replace</button>
               </div>
             </section>
+
+            <app-account-recovery />
           </div>
         </div>
+        <app-setup-check />
+        <app-llm-usage />
       } @else if (!error()) { <app-loading-skeleton variant="form" [rows]="5" label="Loading settings" /> }
     </div>
   `,
@@ -352,7 +315,8 @@ export class SettingsComponent {
   private readonly settingsState = inject(SettingsStateService);
   private readonly notify = inject(NotifyService);
   readonly settings = signal<Settings | null>(null);
-  readonly preferences = signal<JobSearchPreferences | null>(null);
+  /** The job search preferences have their own form, which loads and saves by itself. */
+  private readonly jobSearchPreferences = viewChild(JobSearchPreferencesComponent);
   readonly google = signal<GoogleStatus | null>(null);
   readonly llmHelp = signal(false);
   readonly googleHelp = signal(false);
@@ -360,24 +324,19 @@ export class SettingsComponent {
   readonly showGoogleSecret = signal(false);
   readonly error = signal('');
   readonly busy = signal(false);
-  readonly countryOptions = [
-    'United Kingdom', 'Germany', 'Netherlands', 'Ireland', 'France', 'Belgium', 'Luxembourg', 'Switzerland',
-    'Sweden', 'Norway', 'Denmark', 'Finland', 'Iceland', 'Austria', 'Spain', 'Portugal', 'Italy', 'Malta', 'Greece', 'Cyprus', 'Poland', 'Slovakia', 'Bulgaria', 'Croatia', 'Slovenia', 'Serbia', 'Estonia', 'Latvia', 'Lithuania',
-    'Czech Republic', 'Hungary', 'Romania', 'Other European Countries', 'Singapore', 'United Arab Emirates'
-  ];
-  readonly workModeOptions = ['Remote', 'Hybrid', 'Onsite', 'Flexible'];
-  readonly workModeSelectOptions = [{ label: 'No preference', value: '' }, ...this.workModeOptions.map(m => ({ label: m, value: m }))];
   readonly providerOptions = [
     { label: 'Demo (offline, deterministic)', value: 'Demo' },
     { label: 'OpenAI-compatible API', value: 'OpenAI' },
     { label: 'Google Gemini', value: 'Gemini' }
   ];
   form = { mode: 'DEMO', llmProvider: 'Demo', llmDisplayName: 'Demo', llmBaseUrl: 'https://api.openai.com/v1/', llmApiKey: '', llmModel: 'gpt-4o-mini', masterResumePath: '' };
-  jobSearchForm = { preferredCountries: [] as string[], linkedInProfileUrl: '', preferredRolesText: '', workMode: '', salaryExpectation: '', workAuthorization: '' };
+
   googleForm = { clientId: '', clientSecret: '', redirectUri: 'http://localhost:5228/api/integrations/google/callback', clientSecretConfigured: false, configured: false };
   importFile: File | null = null;
   resumeFile: File | null = null;
   readonly dragging = signal(false);
+  /** Set after the default master resume is uploaded, to say that the upload itself added nothing to the profile. */
+  readonly resumeUploaded = signal(false);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
 
@@ -416,29 +375,20 @@ export class SettingsComponent {
 
   async load(): Promise<void> {
     try {
-      const [s, p, g, go] = await Promise.all([
+      const [s, g, go] = await Promise.all([
         this.api.settings(),
-        this.api.jobSearchPreferences(),
         this.api.googleStatus().catch(() => ({ configured: false, connected: false }) as GoogleStatus),
         this.api.googleOAuthSettings().catch(() => ({ clientId: '', redirectUri: 'http://localhost:5228/api/integrations/google/callback', clientSecretConfigured: false, configured: false }) as GoogleOAuthSettings)
       ]);
-      this.settings.set(s); this.settingsState.update(s); this.preferences.set(p); this.google.set(g);
+      this.settings.set(s); this.settingsState.update(s); this.google.set(g);
       this.sites.set(await this.api.sites().catch(() => []));
       this.googleForm = { clientId: go.clientId, clientSecret: '', redirectUri: go.redirectUri, clientSecretConfigured: go.clientSecretConfigured, configured: go.configured };
       this.form = { mode: s.mode, llmProvider: s.llmProvider, llmDisplayName: s.llmDisplayName, llmBaseUrl: s.llmBaseUrl, llmApiKey: '', llmModel: s.llmModel, masterResumePath: s.masterResumePath };
-      this.jobSearchForm = {
-        preferredCountries: [...p.preferredCountries],
-        linkedInProfileUrl: p.linkedInProfileUrl ?? p.resumeLinkedInProfileUrl ?? '',
-        preferredRolesText: p.preferredRoles.join(', '),
-        workMode: p.workMode ?? '',
-        salaryExpectation: p.salaryExpectation ?? '',
-        workAuthorization: p.workAuthorization ?? ''
-      };
     } catch (e) { this.error.set(describeError(e)); }
   }
 
   async save(): Promise<void> {
-    if (this.form.mode === 'LIVE' && !await this.notify.confirm({ title: 'Switch to LIVE mode?', message: 'LIVE mode allows approved actions to write resume files and use Gmail. Every action still requires your approval and explicit execution.', confirmLabel: 'Enable LIVE', danger: true })) return;
+    if (this.form.mode === 'LIVE' && !await this.notify.confirm({ title: 'Switch to LIVE mode?', message: 'In LIVE mode, executing an approved action writes resume and cover-letter documents, uses Gmail, and submits application forms on job sites. Every action still requires your approval and explicit execution.', confirmLabel: 'Enable LIVE', danger: true })) return;
     await this.run(async () => {
       await this.api.updateSettings(this.form);
       this.notify.success('Settings saved locally.');
@@ -456,23 +406,7 @@ export class SettingsComponent {
     this.form = { ...this.form, llmDisplayName: preset.name, llmBaseUrl: preset.baseUrl, llmModel: preset.model, llmApiKey: '' };
   }
 
-  saveJobSearchPreferences() {
-    const preferredRoles = this.jobSearchForm.preferredRolesText
-      .split(/[\n]/)
-      .map(value => value.trim())
-      .filter(Boolean);
-    return this.run(async () => {
-      await this.api.updateJobSearchPreferences({
-        preferredCountries: this.jobSearchForm.preferredCountries,
-        linkedInProfileUrl: this.jobSearchForm.linkedInProfileUrl.trim() || null,
-        preferredRoles,
-        workMode: this.jobSearchForm.workMode || null,
-        salaryExpectation: this.jobSearchForm.salaryExpectation.trim() || null,
-        workAuthorization: this.jobSearchForm.workAuthorization.trim() || null
-      });
-      this.notify.success('Job search preferences saved.');
-    });
-  }
+
   googleConfigured() { return !!this.googleForm.clientId.trim() && !!this.googleForm.redirectUri.trim() && (this.googleForm.clientSecretConfigured || !!this.googleForm.clientSecret.trim()); }
   saveGoogleOAuth() {
     return this.run(async () => {
@@ -517,7 +451,8 @@ export class SettingsComponent {
       const result = await this.api.uploadMasterResume(this.resumeFile!, this.resumeCountry || undefined);
       this.resumeFile = null;
       this.settings.set(await this.api.settings());
-      this.notify.success(`${this.resumeCountry ? this.resumeCountry + ' resume' : 'Master resume'} uploaded: ${result.fileName}.`);
+      this.resumeUploaded.set(result.importReviewAvailable === true);
+      this.notify.success(`${this.resumeCountry ? this.resumeCountry + ' resume' : 'Master resume'} uploaded: ${result.fileName}.${result.importReviewAvailable ? ' Nothing was added to your profile.' : ''}`);
     });
   }
 
@@ -537,7 +472,12 @@ export class SettingsComponent {
     await this.run(async () => {
       const result = await this.api.importData(this.importFile!);
       this.importFile = null;
+      // The import replaced the preferences file behind the form, so the form reads them again.
+      await this.jobSearchPreferences()?.reload();
       this.notify.success(`Imported ${result.importedFiles.length} file(s). Previous files backed up to ${result.backupDirectory}.`);
+      if (result.factsResetForReview > 0) {
+        this.notify.info(`${result.factsResetForReview} resume fact(s) in the import had been marked verified without your review. They are unverified now; review them on the Profile page.`);
+      }
     });
   }
 

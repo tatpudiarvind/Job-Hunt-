@@ -25,8 +25,10 @@ public sealed class ApplicationPackageService(
     IRepository<Job> jobs,
     IRepository<ResumeVersion> resumes,
     IRepository<EmailDraft> emails,
+    IJobSearchPreferencesProvider preferences,
     AuditService audit,
-    ILogger<ApplicationPackageService> logger)
+    ILogger<ApplicationPackageService> logger,
+    TimeProvider? clock = null)
 {
     public async Task<ApplicationReview?> ReviewAsync(Guid applicationId, CancellationToken cancellationToken)
     {
@@ -34,10 +36,17 @@ public sealed class ApplicationPackageService(
         if (application is null) return null;
         var job = await jobs.GetAsync(application.JobId, cancellationToken);
         if (job is null) return null;
-        if (job.Sponsorship is null || job.Sponsorship.IsStale(DateTimeOffset.UtcNow))
+        // A job saved before sponsorship was read by the current rules is read now, and the reading is kept.
+        var now = (clock ?? TimeProvider.System).GetUtcNow();
+        var read = SponsorshipClassifier.For(job, now);
+        if (!ReferenceEquals(read, job.Sponsorship))
         {
-            job = job with { Sponsorship = JobDiscoveryService.EvaluateSponsorship(job.Title, job.Description, job.Location, job.Source) };
-            await jobs.UpsertAsync(job, cancellationToken);
+            // Kept on the job as it is stored now, so that a status the user set a moment ago is not overwritten.
+            job = await jobs.UpdateAsync(job.Id, stored =>
+            {
+                var current = SponsorshipClassifier.For(stored, now);
+                return ReferenceEquals(current, stored.Sponsorship) ? stored : stored with { Sponsorship = current };
+            }, cancellationToken) ?? job with { Sponsorship = read };
         }
 
         var resume = application.ResumeVersionId is { } resumeId ? await resumes.GetAsync(resumeId, cancellationToken) : null;
@@ -46,7 +55,7 @@ public sealed class ApplicationPackageService(
             .Where(p => p.ApplicationId == applicationId)
             .MaxBy(p => p.Version);
 
-        var issues = CheckConsistency(application, job, resume, cover);
+        var issues = CheckConsistency(application, job, resume, cover, (await preferences.GetAsync(cancellationToken)).SponsorshipMode);
         var current = latest is not null && latest.PackageHash == PackageHash(job, resume, cover);
         return new ApplicationReview(application, job, resume, cover, latest, current, issues);
     }
@@ -90,7 +99,12 @@ public sealed class ApplicationPackageService(
         return package;
     }
 
-    public static IReadOnlyList<string> CheckConsistency(JobApplication application, Job job, ResumeVersion? resume, EmailDraft? cover)
+    /// <summary>
+    /// What stands against freezing this application. A posting that refuses sponsorship counts only while the
+    /// user's sponsorship setting considers sponsorship at all.
+    /// </summary>
+    public static IReadOnlyList<string> CheckConsistency(JobApplication application, Job job, ResumeVersion? resume, EmailDraft? cover,
+        SponsorshipFilterMode sponsorshipMode = SponsorshipFilterMode.RELAXED)
     {
         var issues = new List<string>();
         if (resume is null) issues.Add("No tailored resume is attached.");
@@ -107,8 +121,10 @@ public sealed class ApplicationPackageService(
                 issues.Add($"The cover letter does not mention {job.Company}.");
         }
 
-        if (job.Sponsorship is { Status: SponsorshipStatus.EXCLUDED })
-            issues.Add("The posting states that visa sponsorship is not available.");
+        if (sponsorshipMode != SponsorshipFilterMode.OFF && job.Sponsorship is { } refused && refused.SaysNotAvailable())
+            issues.Add(refused.Correction is null
+                ? "The posting states that visa sponsorship is not available."
+                : "You recorded that visa sponsorship is not available for this job.");
         if (application.Status is ApplicationStatus.CLOSED or ApplicationStatus.WITHDRAWN)
             issues.Add($"The application is {application.Status}.");
         return issues;

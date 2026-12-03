@@ -1,5 +1,7 @@
 # Production Deployment Guide - Google OAuth Integration
 
+> Status note, November 2026: nothing in this guide is exercised by a test or by CI, and the repository contains no deployment files (no Dockerfile, no publish profile). The application is a single-user, local-first tool: one local account, JSON files on disk, and a Worker that accepts loopback connections only. The API and the Worker answer only requests addressed to this computer (`AllowedHosts`, see [local-development.md](local-development.md)), so exposing the API beyond localhost means changing that on purpose. Before doing so, read the open items in [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md), sections 5 and 11.
+
 ## Overview
 
 This guide explains how to deploy the OAuth-enabled ArvindJobHunter application to production with proper Google OAuth configuration.
@@ -285,7 +287,9 @@ az webapp config appsettings set \
 
 ```bash
 curl https://yourdomain.com/health
-# Expected response: {"status":"ok","phase":"phase-3-approval-first-core"}
+# Expected response: {"status":"ok"}
+# The setup check (data folder, data files, Worker, AI provider settings, follow-up task) is GET /api/diagnostics,
+# for the signed-in user, and the Setup check card in Settings.
 ```
 
 ### 2. OAuth Configuration Check

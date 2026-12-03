@@ -45,11 +45,14 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
 
     public ApprovalFirstWorkflowTests(ApiFactory factory) => this.factory = factory;
 
+    private static async Task<JsonElement> ApplicationOfAsync(HttpClient client, Guid jobId) =>
+        (await client.GetFromJsonAsync<JsonElement>("/api/applications")).EnumerateArray().Single(a => a.GetProperty("jobId").GetGuid() == jobId);
+
     private async Task<HttpClient> AuthenticatedClientAsync()
     {
         var client = factory.CreateClient();
         var status = await client.GetFromJsonAsync<JsonElement>("/api/auth/status");
-        var credentials = new { username = "arvind", password = "correct-horse-battery-staple" };
+        var credentials = new { username = "jordan", password = "correct-horse-battery-staple" };
         if (!status.GetProperty("configured").GetBoolean())
         {
             var setup = await client.PostAsJsonAsync("/api/auth/setup", credentials);
@@ -96,7 +99,7 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
         using var isolatedFactory = new ApiFactory();
         var client = isolatedFactory.CreateClient();
         var status = await client.GetFromJsonAsync<JsonElement>("/api/auth/status");
-        var credentials = new { username = "arvind", password = "correct-horse-battery-staple" };
+        var credentials = new { username = "jordan", password = "correct-horse-battery-staple" };
         if (!status.GetProperty("configured").GetBoolean())
         {
             var setup = await client.PostAsJsonAsync("/api/auth/setup", credentials);
@@ -155,7 +158,7 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
         using var isolatedFactory = new ApiFactory();
         var client = isolatedFactory.CreateClient();
         var status = await client.GetFromJsonAsync<JsonElement>("/api/auth/status");
-        var credentials = new { username = "arvind", password = "correct-horse-battery-staple" };
+        var credentials = new { username = "jordan", password = "correct-horse-battery-staple" };
         if (!status.GetProperty("configured").GetBoolean())
         {
             var setup = await client.PostAsJsonAsync("/api/auth/setup", credentials);
@@ -216,12 +219,23 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
             company = "Test GmbH",
             location = "Remote",
             source = "MANUAL",
-            description = "Looking for C#, .NET, ASP.NET Core, Azure, microservices, LLMs and RAG experience. Healthcare a plus."
+            description = "Looking for C#, .NET, ASP.NET Core, Azure, microservices, LLMs and RAG experience. Kubernetes a plus."
         });
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var job = await created.Content.ReadFromJsonAsync<JsonElement>();
         var jobId = job.GetProperty("id").GetGuid();
         Assert.Equal("DISCOVERED", job.GetProperty("status").GetString());
+
+        // A resume change rewrites a paragraph of the resume on file and names verified facts, so both must exist.
+        const string summary = "Senior engineer with ten years of experience building .NET services on Azure for business customers.";
+        using (var form = new MultipartFormDataContent())
+        {
+            var file = new ByteArrayContent(TestDocuments.Docx("Jordan Avery", summary, "Skills", "C#, .NET, Azure"));
+            file.Headers.ContentType = new MediaTypeHeaderValue("application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+            form.Add(file, "file", "Resume.docx");
+            var uploaded = await client.PostAsync("/api/settings/master-resume", form);
+            Assert.True(uploaded.IsSuccessStatusCode, await uploaded.Content.ReadAsStringAsync());
+        }
 
         var analyzed = await client.PostAsync($"/api/jobs/{jobId}/analyze", null);
         analyzed.EnsureSuccessStatusCode();
@@ -233,14 +247,27 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
         var prepared = await client.PostAsync($"/api/jobs/{jobId}/prepare", null);
         prepared.EnsureSuccessStatusCode();
         var preparedResult = await prepared.Content.ReadFromJsonAsync<JsonElement>();
-        var approval = preparedResult.GetProperty("resumeApproval");
+        // The changes wait for the user's decisions: nothing is put up for approval yet.
+        Assert.Equal(JsonValueKind.Null, preparedResult.GetProperty("resumeApproval").ValueKind);
+        Assert.Equal("DRAFT", preparedResult.GetProperty("coverLetter").GetProperty("status").GetString());
+        var resumeId = preparedResult.GetProperty("resume").GetProperty("id").GetGuid();
+        var change = Assert.Single(preparedResult.GetProperty("resume").GetProperty("changes").EnumerateArray());
+        Assert.Equal(summary, change.GetProperty("oldText").GetString());
+        Assert.NotEmpty(change.GetProperty("evidence").EnumerateArray());
+        Assert.Equal(("c1", "PROPOSED"), (change.GetProperty("id").GetString(), change.GetProperty("decision").GetString()));
+        Assert.Empty(preparedResult.GetProperty("notes").EnumerateArray());
+        Assert.Equal("RESUME_PREPARED", (await ApplicationOfAsync(client, jobId)).GetProperty("status").GetString());
+
+        var tooEarly = await client.PostAsync($"/api/resumes/{resumeId}/request-approval", null);
+        Assert.Equal(HttpStatusCode.Conflict, tooEarly.StatusCode);
+        var accepted = await client.PostAsJsonAsync($"/api/resumes/{resumeId}/changes/c1/decision", new { status = "ACCEPTED" });
+        accepted.EnsureSuccessStatusCode();
+        var requested = await client.PostAsync($"/api/resumes/{resumeId}/request-approval", null);
+        requested.EnsureSuccessStatusCode();
+        var approval = await requested.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("PENDING", approval.GetProperty("status").GetString());
         var approvalId = approval.GetProperty("id").GetGuid();
-        Assert.Equal("DRAFT", preparedResult.GetProperty("coverLetter").GetProperty("status").GetString());
-
-        var applications = await client.GetFromJsonAsync<JsonElement>("/api/applications");
-        var app = applications.EnumerateArray().Single(a => a.GetProperty("jobId").GetGuid() == jobId);
-        Assert.Equal("AWAITING_APPROVAL", app.GetProperty("status").GetString());
+        Assert.Equal("AWAITING_APPROVAL", (await ApplicationOfAsync(client, jobId)).GetProperty("status").GetString());
 
         var key = $"k-{Guid.NewGuid():N}";
         var premature = await client.PostAsJsonAsync($"/api/approvals/{approvalId}/execute", new { idempotencyKey = key });
@@ -249,12 +276,19 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
         var approved = await client.PostAsJsonAsync($"/api/approvals/{approvalId}/approve", new { note = "ok" });
         approved.EnsureSuccessStatusCode();
         Assert.Equal("APPROVED", (await approved.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+        // The application moves with the approval of its resume changes.
+        var afterApproval = await ApplicationOfAsync(client, jobId);
+        Assert.Equal("APPROVED", afterApproval.GetProperty("status").GetString());
+        var lastMove = afterApproval.GetProperty("history").EnumerateArray().Last();
+        Assert.Equal(("AWAITING_APPROVAL", "You approved the resume changes."), (lastMove.GetProperty("from").GetString(), lastMove.GetProperty("reason").GetString()));
 
         var executed = await client.PostAsJsonAsync($"/api/approvals/{approvalId}/execute", new { idempotencyKey = key });
         executed.EnsureSuccessStatusCode();
         var receipt = await executed.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("SUCCESS", receipt.GetProperty("result").GetString());
         Assert.Equal("DEMO", receipt.GetProperty("mode").GetString());
+        // Carrying the changes out does not take the application back to preparing: from there it can be marked applied.
+        Assert.Equal("APPROVED", (await ApplicationOfAsync(client, jobId)).GetProperty("status").GetString());
 
         var replay = await client.PostAsJsonAsync($"/api/approvals/{approvalId}/execute", new { idempotencyKey = key });
         replay.EnsureSuccessStatusCode();
@@ -276,24 +310,24 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
     {
         using var isolatedFactory = new ApiFactory();
         var client = isolatedFactory.CreateClient();
-        var signup = await client.PostAsJsonAsync("/api/auth/signup", new { username = "arvind", password = "correct-horse-battery-staple" });
+        var signup = await client.PostAsJsonAsync("/api/auth/signup", new { username = "jordan", password = "correct-horse-battery-staple" });
         signup.EnsureSuccessStatusCode();
 
-        var login = await client.PostAsJsonAsync("/api/auth/login", new { username = "arvind", password = "correct-horse-battery-staple" });
+        var login = await client.PostAsJsonAsync("/api/auth/login", new { username = "jordan", password = "correct-horse-battery-staple" });
         login.EnsureSuccessStatusCode();
         var session = await login.Content.ReadFromJsonAsync<JsonElement>();
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.GetProperty("token").GetString());
 
-        var reset = await client.PostAsJsonAsync("/api/auth/reset-password", new { username = "arvind", currentPassword = "correct-horse-battery-staple", newPassword = "new-correct-horse-battery-staple" });
+        var reset = await client.PostAsJsonAsync("/api/auth/reset-password", new { username = "jordan", currentPassword = "correct-horse-battery-staple", newPassword = "new-correct-horse-battery-staple" });
         reset.EnsureSuccessStatusCode();
 
         var oldSessionResponse = await client.GetAsync("/api/jobs");
         Assert.Equal(HttpStatusCode.Unauthorized, oldSessionResponse.StatusCode);
 
-        var oldPasswordLogin = await isolatedFactory.CreateClient().PostAsJsonAsync("/api/auth/login", new { username = "arvind", password = "correct-horse-battery-staple" });
+        var oldPasswordLogin = await isolatedFactory.CreateClient().PostAsJsonAsync("/api/auth/login", new { username = "jordan", password = "correct-horse-battery-staple" });
         Assert.Equal(HttpStatusCode.Unauthorized, oldPasswordLogin.StatusCode);
 
-        var newPasswordLogin = await isolatedFactory.CreateClient().PostAsJsonAsync("/api/auth/login", new { username = "arvind", password = "new-correct-horse-battery-staple" });
+        var newPasswordLogin = await isolatedFactory.CreateClient().PostAsJsonAsync("/api/auth/login", new { username = "jordan", password = "new-correct-horse-battery-staple" });
         newPasswordLogin.EnsureSuccessStatusCode();
     }
 
@@ -302,13 +336,13 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
     {
         using var isolatedFactory = new ApiFactory();
         var client = isolatedFactory.CreateClient();
-        var signup = await client.PostAsJsonAsync("/api/auth/signup", new { username = "arvind", password = "correct-horse-battery-staple" });
+        var signup = await client.PostAsJsonAsync("/api/auth/signup", new { username = "jordan", password = "correct-horse-battery-staple" });
         signup.EnsureSuccessStatusCode();
 
-        var reset = await client.PostAsJsonAsync("/api/auth/reset-password", new { username = "arvind", currentPassword = "wrong-current-password", newPassword = "new-correct-horse-battery-staple" });
+        var reset = await client.PostAsJsonAsync("/api/auth/reset-password", new { username = "jordan", currentPassword = "wrong-current-password", newPassword = "new-correct-horse-battery-staple" });
         Assert.Equal(HttpStatusCode.BadRequest, reset.StatusCode);
 
-        var oldPasswordLogin = await isolatedFactory.CreateClient().PostAsJsonAsync("/api/auth/login", new { username = "arvind", password = "correct-horse-battery-staple" });
+        var oldPasswordLogin = await isolatedFactory.CreateClient().PostAsJsonAsync("/api/auth/login", new { username = "jordan", password = "correct-horse-battery-staple" });
         oldPasswordLogin.EnsureSuccessStatusCode();
     }
 
@@ -358,6 +392,11 @@ public sealed class ApprovalFirstWorkflowTests : IClassFixture<ApiFactory>
 
         var provided = await client.PutAsJsonAsync($"/api/jobs/{jobId}/recruiter-contact", new { status = "USER_PROVIDED", name = "Jane", email = "jane@contact.example", source = "Company careers page" });
         provided.EnsureSuccessStatusCode();
+
+        // An email is written only from verified facts, so one must exist whatever ran before this test.
+        var fact = await client.PostAsJsonAsync("/api/candidate-profile/facts", new { factType = "SKILL", name = "C#", value = "C#", sourceReference = "Test setup" });
+        fact.EnsureSuccessStatusCode();
+        (await client.PostAsync($"/api/candidate-profile/facts/{(await fact.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid()}/verify", null)).EnsureSuccessStatusCode();
 
         var drafted = await client.PostAsJsonAsync($"/api/jobs/{jobId}/recruiter-email", new { recipient = (string?)null });
         drafted.EnsureSuccessStatusCode();
