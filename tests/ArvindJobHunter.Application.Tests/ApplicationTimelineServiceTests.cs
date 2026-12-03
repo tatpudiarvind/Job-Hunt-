@@ -155,4 +155,27 @@ public sealed class ApplicationTimelineServiceTests
         Assert.Equal([("Application created as discovered", "Created"), ("Moved to closed", "Not for me")], timeline.Entries.Select(entry => (entry.Title, entry.Detail!)));
         Assert.Null(await Service().GetAsync(Guid.NewGuid(), None));
     }
+
+    [Fact]
+    public async Task TheReasonTheUserGave_ForDismissingTheJob_AndForWhyTheApplicationClosed_IsShownWhenItWasGiven_WithTheirNote()
+    {
+        var job = Job.Create("Backend Engineer", "Contoso GmbH", "Berlin, Germany", "MANUAL", null, "C#") with { CreatedAt = Day(1) };
+        await jobs.UpsertAsync(job.Dismiss(new OutcomeReason("PAY", "Below my range.", Day(2))), None);
+        var application = JobApplication.Create(job.Id) with
+        {
+            History = [new ApplicationTransition(null, ApplicationStatus.DISCOVERED, Day(1), "Created"), new ApplicationTransition(ApplicationStatus.DISCOVERED, ApplicationStatus.CLOSED, Day(2), "Dismissed")],
+            Status = ApplicationStatus.CLOSED
+        };
+        await applications.UpsertAsync(application.WithClosingReason(new OutcomeReason("RETIRED_CODE", null, Day(3))), None);
+
+        var timeline = (await Service().GetAsync(application.Id, None))!;
+
+        Assert.Equal(
+            [(Day(2), "DISMISSED", "Job dismissed: Pay", "Below my range.", job.Id.ToString()), (Day(3), "REASON_GIVEN", "Reason it closed: RETIRED_CODE", null, application.Id.ToString())],
+            timeline.Entries.Where(entry => entry.Kind is "DISMISSED" or "REASON_GIVEN").Select(entry => (entry.At, entry.Kind, entry.Title, entry.Detail, entry.SourceId)));
+
+        // A job taken up again is no longer dismissed, whatever reason it still holds.
+        await jobs.UpsertAsync(job with { Dismissal = new OutcomeReason("PAY", null, Day(2)) }, None);
+        Assert.DoesNotContain((await Service().GetAsync(application.Id, None))!.Entries, entry => entry.Kind == "DISMISSED");
+    }
 }

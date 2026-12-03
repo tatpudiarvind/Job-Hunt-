@@ -50,6 +50,9 @@ public sealed class ApplicationTimelineService(
                 $"{job.Title} at {job.Company}", nameof(Job), job.Id);
             if (job.Analysis is { } analysis) Add(analysis.AnalyzedAt, "ANALYZED", "Job analysed", $"{analysis.RequiredSkills.Count} required skill(s)", nameof(Job), job.Id);
             if (job.Match is { } match) Add(match.MatchedAt, "MATCHED", "Matched against your verified facts", $"Score {match.Score}", nameof(Job), job.Id);
+            // A dismissal is shown when it has a reason, which records when it was given; without one, no record says when.
+            if (job.Status == JobStatus.DISMISSED && job.Dismissal is { } dismissal)
+                Add(dismissal.At, "DISMISSED", $"Job dismissed: {OutcomeReasons.LabelOf(OutcomeReasons.Dismissal, dismissal.Code)}", dismissal.Note, nameof(Job), job.Id);
         }
 
         var versions = (await resumes.ListAsync(cancellationToken)).Where(version => version.JobId == application.JobId).Select(version => version.WithChangeIds()).ToList();
@@ -112,6 +115,8 @@ public sealed class ApplicationTimelineService(
 
         foreach (var move in application.History)
             Add(move.At, "MOVED", move.From is null ? $"Application created as {Words(move.To)}" : $"Moved to {Words(move.To)}", move.Reason, nameof(JobApplication), application.Id);
+        if (application.ClosingReason is { } closing)
+            Add(closing.At, "REASON_GIVEN", $"Reason it closed: {OutcomeReasons.LabelOf(OutcomeReasons.Closing, closing.Code)}", closing.Note, nameof(JobApplication), application.Id);
         if (application.FollowUpDueAt is { } due)
             Add(due, "FOLLOW_UP_DUE", application.FollowUpProposedFor == due ? "Follow-up reminder; a draft was proposed" : "Follow-up reminder", application.FollowUpNote,
                 nameof(JobApplication), application.Id);

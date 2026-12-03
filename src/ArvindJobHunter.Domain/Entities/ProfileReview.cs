@@ -17,7 +17,9 @@ public sealed record ProfileReview(
     IReadOnlyList<string> Notes,
     int RulesVersion,
     string? LlmProvider = null,
-    string? LlmModel = null)
+    string? LlmModel = null,
+    // The prompt the AI provider drafted with, and its version (linkedin-suggestions@1); none when no model drafted.
+    string? LlmPrompt = null)
 {
     /// <summary>The user pasted the sections.</summary>
     public const string Pasted = "PASTED";

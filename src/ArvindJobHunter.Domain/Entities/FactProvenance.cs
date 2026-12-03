@@ -13,6 +13,7 @@ namespace ArvindJobHunter.Domain.Entities;
 /// <param name="LlmProvider">The provider that read the document, when a model was used.</param>
 /// <param name="LlmModel">The model that read the document, when a model was used.</param>
 /// <param name="ImportedAt">When the user confirmed the import.</param>
+/// <param name="LlmPrompt">The prompt the model read the document with, and its version (resume-import@1); none for earlier imports.</param>
 public sealed record FactProvenance(
     string DocumentName,
     string DocumentHash,
@@ -22,7 +23,8 @@ public sealed record FactProvenance(
     string Method,
     string? LlmProvider,
     string? LlmModel,
-    DateTimeOffset ImportedAt)
+    DateTimeOffset ImportedAt,
+    string? LlmPrompt = null)
 {
     public const int MaxExcerptLength = 300;
 
@@ -50,7 +52,8 @@ public sealed record FactProvenance(
         string method,
         string? llmProvider,
         string? llmModel,
-        DateTimeOffset importedAt)
+        DateTimeOffset importedAt,
+        string? llmPrompt = null)
     {
         if (string.IsNullOrWhiteSpace(documentName)) throw new ArgumentException("The source document name is required.", nameof(documentName));
         if (!IsSha256(documentHash)) throw new ArgumentException("The document hash must be a SHA-256 value in hexadecimal.", nameof(documentHash));
@@ -69,7 +72,8 @@ public sealed record FactProvenance(
             method,
             byModel ? Clean(llmProvider) : null,
             byModel ? Clean(llmModel) : null,
-            importedAt);
+            importedAt,
+            byModel ? Clean(llmPrompt) : null);
     }
 
     public static bool IsSha256(string? value) =>

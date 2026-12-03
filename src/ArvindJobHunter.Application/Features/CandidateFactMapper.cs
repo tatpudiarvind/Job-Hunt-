@@ -36,5 +36,6 @@ public static class CandidateFactMapper
         source.Method,
         source.LlmProvider,
         source.LlmModel,
-        source.ImportedAt);
+        source.ImportedAt,
+        source.LlmPrompt);
 }

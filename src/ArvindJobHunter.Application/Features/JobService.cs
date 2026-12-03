@@ -23,13 +23,19 @@ public sealed class JobService(IRepository<Job> jobs, IRepository<JobApplication
 
     /// <summary>
     /// Stores a new job. <paramref name="found"/> is what a search knows of the posting at its source; a job that is
-    /// added by hand has none. An address that is no web address is refused (ArgumentException).
+    /// added by hand has none. <paramref name="roleFamily"/> is the user's role the title matched, when a search
+    /// found it. An address that is no web address is refused (ArgumentException).
     /// </summary>
-    public async Task<Job> CreateAsync(string title, string company, string? location, string? source, string? url, string description, Guid userId, CancellationToken cancellationToken, PostingSighting? found = null)
+    public async Task<Job> CreateAsync(string title, string company, string? location, string? source, string? url, string description, Guid userId, CancellationToken cancellationToken,
+        PostingSighting? found = null, string? roleFamily = null)
     {
         var job = Job.Create(title, company, location ?? "", source ?? "MANUAL", url, description);
         if (found is not null) job = job.Sighted(found.SeenAt, null, found.ExternalId, found.PostedAt);
-        job = job with { Sponsorship = SponsorshipClassifier.Classify(job.Title, job.Description, job.Location, job.Source, job.Url, time.GetUtcNow(), job.Company) };
+        job = job with
+        {
+            Sponsorship = SponsorshipClassifier.Classify(job.Title, job.Description, job.Location, job.Source, job.Url, time.GetUtcNow(), job.Company),
+            RoleFamily = string.IsNullOrWhiteSpace(roleFamily) ? null : roleFamily.Trim()
+        };
         await jobs.UpsertAsync(job, cancellationToken);
         await applications.UpsertAsync(JobApplication.Create(job.Id), cancellationToken);
         logger.LogInformation("Job {JobId} created for {Company}: {Title} (source={Source})", job.Id, job.Company, job.Title, job.Source);
@@ -126,17 +132,27 @@ public sealed class JobService(IRepository<Job> jobs, IRepository<JobApplication
         return WithCurrentSponsorship(updated);
     }
 
-    public async Task<Job?> DismissAsync(Guid id, Guid userId, CancellationToken cancellationToken)
+    /// <summary>
+    /// Dismisses a job, with the reason the user gave (<see cref="OutcomeReasons.Dismissal"/>) or none. Dismissing a
+    /// dismissed job again replaces its reason.
+    /// </summary>
+    /// <exception cref="ArgumentException">The reason is not one of the list, or its note is too long. Nothing is changed.</exception>
+    public async Task<Job?> DismissAsync(Guid id, Guid userId, CancellationToken cancellationToken, string? reasonCode = null, string? note = null)
     {
-        var dismissed = await jobs.UpdateAsync(id, stored => stored.Dismiss(), cancellationToken);
+        if (string.IsNullOrWhiteSpace(reasonCode) && !string.IsNullOrWhiteSpace(note))
+            throw new ArgumentException("A note goes with a reason: choose the reason first.", nameof(note));
+        var reason = string.IsNullOrWhiteSpace(reasonCode) ? null : OutcomeReasons.Given(OutcomeReasons.Dismissal, reasonCode, note, time.GetUtcNow());
+        var dismissed = await jobs.UpdateAsync(id, stored => stored.Dismiss(reason), cancellationToken);
         if (dismissed is null)
         {
             logger.LogWarning("Job {JobId} could not be dismissed because it was not found", id);
             return null;
         }
 
-        logger.LogInformation("Job {JobId} dismissed", id);
-        await audit.RecordAsync(userId, "JOB_DISMISSED", "Job", id.ToString(), "SUCCESS", null, cancellationToken);
+        logger.LogInformation("Job {JobId} dismissed ({Reason})", id, reason?.Code ?? "no reason given");
+        // The reason is recorded; what the user wrote beside it stays in the job, not in the audit log.
+        await audit.RecordAsync(userId, "JOB_DISMISSED", "Job", id.ToString(), "SUCCESS",
+            reason is null ? null : $"Reason: {reason.Code}{(reason.Note is null ? "" : "; note recorded")}", cancellationToken);
         return WithCurrentSponsorship(dismissed);
     }
 

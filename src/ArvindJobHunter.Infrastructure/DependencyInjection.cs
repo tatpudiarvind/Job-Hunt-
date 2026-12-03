@@ -52,6 +52,8 @@ public static class DependencyInjection
         AddListRepository<OfferNote>(services, dataDirectory, "offers.json", o => o.ApplicationId);
         // One plan for each job, so the job's id is the key.
         AddListRepository<InterviewPlan>(services, dataDirectory, "interview-plans.json", p => p.JobId);
+        // Calls to the AI provider by month, model and prompt; the key is worked out from those (LlmUsage.KeyOf).
+        AddListRepository<LlmUsage>(services, dataDirectory, "llm-usage.json", u => u.Id);
 
         services.AddSingleton<ICandidateProfileRepository, CandidateProfileRepository>();
         services.AddSingleton<ICacheInvalidatable>(sp => (ICacheInvalidatable)sp.GetRequiredService<ICandidateProfileRepository>());

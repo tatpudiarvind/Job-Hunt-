@@ -185,6 +185,19 @@ public sealed class JobStoreCompatibilityTests : IDisposable
     }
 
     [Fact]
+    public async Task AJobOfAnEarlierBuild_HasNoDismissalReasonNorRoleFamily_AndAReasonGivenNowIsWrittenAndReadBack()
+    {
+        Assert.All(await Jobs().ListAsync(CancellationToken.None), job => Assert.Equal(((OutcomeReason?)null, (string?)null), (job.Dismissal, job.RoleFamily)));
+
+        await Service().DismissAsync(Guid.Parse(Offer), Guid.NewGuid(), CancellationToken.None, "pay", "  Below my range.  ");
+
+        var dismissed = Assert.Single(await Jobs().ListAsync(CancellationToken.None), job => job.Id == Guid.Parse(Offer));
+        Assert.Equal((JobStatus.DISMISSED, "PAY", "Below my range."), (dismissed.Status, dismissed.Dismissal!.Code, dismissed.Dismissal.Note));
+        // The reason is audited; what the user wrote beside it stays with the job.
+        Assert.Equal("Reason: PAY; note recorded", Assert.Single(audited, e => e.Action == "JOB_DISMISSED").Details);
+    }
+
+    [Fact]
     public async Task AChangeToAJob_ReturnsItAsItIsListed_AndLeavesInTheFileWhatItDidNotTouch()
     {
         var updated = await Service().UpdateAsync(Guid.Parse(RefusalReadAsMention), stored => stored with { Location = "Manchester, United Kingdom" }, CancellationToken.None);

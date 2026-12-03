@@ -56,7 +56,7 @@ Every API response carries an `X-Correlation-Id` header. The same id appears
 * as `correlationId` on the **audit events** created by that request — the Activity page shows it as `log #…`;
 * inside the `traceId` of ProblemDetails error responses (`00-<correlation id>-…-00`).
 
-To investigate something you saw in the UI, take the id from the Activity page (or the browser's network tab) and search the day's log for it.
+To investigate something you saw in the UI, take the id from the Activity page (or the browser's network tab) and search the day's log for it. When a request fails with a 5xx status, the web app's message ends with **(Reference: …)**: that is the request's correlation id.
 
 ## What is logged
 
@@ -67,7 +67,7 @@ To investigate something you saw in the UI, take the id from the Activity page (
 | Authentication | Sign-up, login success/failure (with reason), logout, session expiry, password reset and its refusals with the reason, a new recovery code (WARN). Passwords, recovery codes and tokens are never logged, and a username that does not match the account is not logged either (it may be a password typed into the wrong box). Account creation, password resets, refused resets and recovery codes are also audit events. |
 | Audit trail | Every audit event (approvals requested/approved/rejected/invalidated, executions, settings changes, facts, jobs, emails, follow-ups, data import/export, resume uploads, agent runs) is mirrored into the log. Problem outcomes (`BLOCKED`, `FAILED`, `UNKNOWN`) are WARN. |
 | Approvals & execution | Execution start, idempotent replays, guard violations, results with duration, approval expiry and supersede (which are not audited). |
-| Agents & LLM | Run start/end with duration and tool count, every tool call with duration and summary or error (+ exception), match score vs. threshold, LLM latency and token usage, the provider's error message when a call fails, a one-time warning when the selected provider cannot be used. |
+| Agents & LLM | Run start/end with duration and tool count, every tool call with duration and summary or error (+ exception), match score vs. threshold, LLM latency and token usage with the prompt and its version (`job-analysis@1`), each attempt made again with its wait, an answer of the wrong shape with the reason (never its text), the provider's error message when a call fails, a one-time warning when the selected provider cannot be used. |
 | Integrations | Google OAuth start/connect/disconnect and token-exchange failures (Google's error body), Gmail sends/drafts with recipient, status and Gmail id, job-import fetches and blocked (private/redirected) URLs, resume worker calls and fallbacks. |
 | Persistence | Corrupt JSON files quarantined and restored from backup (ERROR), saves at DEBUG, data import (WARN) and export. |
 | Browser | Unexpected Angular errors are posted to `POST /api/client-logs` and written under the `Web.Client` source with the browser stack. HTTP errors are not re-reported because the API already logged them. |
@@ -84,6 +84,8 @@ Before anything is written, messages and exception texts pass through a redactor
 
 `RuntimeSettings.ToString()` also masks the API key, and the worker's generated one-time secret is printed to the console only.
 Log files can still contain personal data (your email address, recruiter addresses, file paths, and what the audit trail records, such as the names of your facts and of the jobs you added), so keep them local.
+
+The diagnostics file of the setup check (Settings, `GET /api/diagnostics/bundle`) holds the last 200 lines of the latest log. They pass through the same redactor again, every secret the installation holds (the AI provider's API key, the Worker's shared secret, the Google client secret) is replaced by `[secret]` wherever it stands, and the user's folder is written as `%USERPROFILE%`. The lines still name jobs, companies and files, which is why the page asks the user to read the file before sharing it.
 
 ## Configuration
 

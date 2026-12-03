@@ -168,7 +168,9 @@ public interface IJobDiscoverySource
 /// <summary>Which skills the stored postings in scope ask for. <c>JobDiscoveryService</c> answers it.</summary>
 public interface ISkillDemandSource
 {
-    Task<SkillDemandReport> SkillDemandAsync(CancellationToken cancellationToken);
+    /// <param name="from">When set, only jobs found from then on.</param>
+    /// <param name="to">When set, only jobs found before then.</param>
+    Task<SkillDemandReport> SkillDemandAsync(CancellationToken cancellationToken, DateTimeOffset? from = null, DateTimeOffset? to = null);
 }
 
 public sealed record SkillDemand(string Skill, int Postings, int PercentOfPostings, bool OnResume);

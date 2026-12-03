@@ -101,6 +101,46 @@ public sealed class PipelineStoreCompatibilityTests : IDisposable
         Assert.Equal(["A note of the build."], read.BuildNotes);
     }
 
+    [Fact]
+    public async Task AnApplicationOfAnEarlierBuild_HasNoClosingReason_AndOneGivenWhenItClosesIsReadBackByBothBuilds()
+    {
+        File.WriteAllText(Path.Combine(directory, "applications.json"), EarlierApplications);
+        var loaded = Assert.Single(await Applications().ListAsync(CancellationToken.None));
+        Assert.Null(loaded.ClosingReason);
+        // An application that is still open has no reason to give.
+        Assert.Throws<InvalidOperationException>(() => loaded.WithClosingReason(OutcomeReasons.Given(OutcomeReasons.Closing, "PAY", null, DueAt)));
+
+        var closed = loaded.TransitionTo(ApplicationStatus.REJECTED, "Turned down")
+            .WithClosingReason(OutcomeReasons.Given(OutcomeReasons.Closing, "no_reason_given", " By email. ", DueAt));
+        await Applications().UpsertAsync(closed, CancellationToken.None);
+
+        var read = Assert.Single(await Applications().ListAsync(CancellationToken.None));
+        Assert.Equal(new OutcomeReason("NO_REASON_GIVEN", "By email.", DueAt), read.ClosingReason);
+        var earlier = Assert.Single(JsonSerializer.Deserialize<EarlierEnvelope>(File.ReadAllText(Path.Combine(directory, "applications.json")), EarlierOptions)!.Data);
+        Assert.Equal(ApplicationStatus.REJECTED, earlier.Status);
+    }
+
+    [Fact]
+    public async Task AnAgentRunOfAnEarlierBuild_HasToolCallsWithoutAPrompt_AndAPromptRecordedNowIsReadBack()
+    {
+        // As the builds before Phase 6 wrote it: a tool call names no prompt.
+        var runId = Guid.NewGuid();
+        File.WriteAllText(Path.Combine(directory, "agent-runs.json"), $$"""
+            {"schemaVersion":1,"lastUpdated":"2026-11-13T09:00:05+00:00","data":[
+              {"id":"{{runId}}","agentName":"JobApplicationAgent","workflow":"AnalyzeAndMatch","jobId":"{{JobId}}","status":"COMPLETED","mode":"DEMO",
+               "startedBy":"{{Guid.Empty}}","startedAt":"2026-11-13T09:00:00+00:00","completedAt":"2026-11-13T09:00:05+00:00","error":null,"llmProvider":"OpenAI",
+               "toolCalls":[{"toolName":"AnalyzeJobTool","inputSummary":"{}","outputSummary":"3 required","succeeded":true,"at":"2026-11-13T09:00:04+00:00","durationMs":4000}]}]}
+            """);
+        JsonListRepository<AgentRun> Runs() => new(new JsonFileStore<List<AgentRun>>(directory, "agent-runs.json"), run => run.Id);
+
+        var loaded = Assert.Single(await Runs().ListAsync(CancellationToken.None));
+        Assert.Null(Assert.Single(loaded.ToolCalls).Prompt);
+
+        await Runs().UpsertAsync(loaded.WithToolCall(new AgentToolCall("CustomizeResumeTool", "{}", "1 change", true, DueAt, 5, "resume-changes@1")), CancellationToken.None);
+
+        Assert.Equal([null, "resume-changes@1"], Assert.Single(await Runs().ListAsync(CancellationToken.None)).ToolCalls.Select(call => call.Prompt));
+    }
+
     // An application as a build from before Phase 5 reads it.
     private sealed record EarlierApplication(
         Guid Id, Guid JobId, ApplicationStatus Status, Guid? ResumeVersionId, Guid? CoverLetterDraftId, string? Notes,

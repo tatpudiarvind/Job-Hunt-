@@ -195,7 +195,7 @@ public sealed class LinkedInProfileReviewTests : IDisposable
         Assert.Equal(ProfileSuggestion.Question, drafted[3].Kind);
         Assert.Contains("It cites no verified fact.", drafted[3].Reason);
         Assert.Empty(drafted[3].SupportingFactIds);
-        Assert.Equal(("OpenAI", "gpt-test"), (review.LlmProvider, review.LlmModel));
+        Assert.Equal(("OpenAI", "gpt-test", "linkedin-suggestions@1"), (review.LlmProvider, review.LlmModel, review.LlmPrompt));
         Assert.Contains(review.Notes, note => note.Contains("drafted 4 suggestion(s). 3 of them state something that the facts they cite do not, and are shown as questions."));
 
         // What was sent: the verified facts and the text, never the fact that is not verified.
@@ -203,6 +203,29 @@ public sealed class LinkedInProfileReviewTests : IDisposable
         Assert.Contains(f.Facts["Costs"].ToString(), prompt);
         Assert.DoesNotContain(f.Facts["Go"].ToString(), prompt);
         Assert.Contains("### LINKEDIN_TEXT:\nHEADLINE: Engineer at Contoso", prompt);
+    }
+
+    [Fact]
+    public async Task ADraftThatLeavesOutAPart_IsJudgedOnItsOwn_AndTheOtherDraftsAreStillUsed()
+    {
+        // Models leave out what they have nothing for. A draft without facts is a question, one without a section is
+        // dropped, and the answer is not refused for either.
+        string? csharp = null, azure = null;
+        var llm = new ResumeImportTestKit.ScriptedLlm("OpenAI", _ => $$"""
+            {"suggestions":[
+              {"section":"HEADLINE","text":"Senior Backend Engineer | C# and Azure","factIds":["{{csharp}}","{{azure}}"]},
+              {"section":"EXPERIENCE","text":"Led the platform team"},
+              {"text":"A draft that names no section"}]}
+            """, "gpt-test");
+        var f = await FixtureAsync(llm);
+        (csharp, azure) = (f.Facts["C#"].ToString(), f.Facts["Azure"].ToString());
+
+        var review = await ReviewAsync(f, withModel: true);
+
+        var drafted = review.Suggestions.Where(s => s.DraftedBy == ProfileSuggestion.Llm).ToList();
+        Assert.Equal([(ProfileSuggestion.Headline, ProfileSuggestion.Statement), (ProfileSuggestion.Experience, ProfileSuggestion.Question)],
+            drafted.Select(s => (s.Section, s.Kind)));
+        Assert.Contains("It cites no verified fact.", drafted[1].Reason);
     }
 
     [Fact]
@@ -421,7 +444,7 @@ public sealed class LinkedInProfileReviewTests : IDisposable
 
     private sealed class FixedDemand(SkillDemandReport report) : ISkillDemandSource
     {
-        public Task<SkillDemandReport> SkillDemandAsync(CancellationToken cancellationToken) => Task.FromResult(report);
+        public Task<SkillDemandReport> SkillDemandAsync(CancellationToken cancellationToken, DateTimeOffset? from = null, DateTimeOffset? to = null) => Task.FromResult(report);
     }
 
     private sealed class InMemoryReviews : IRepository<ProfileReview>

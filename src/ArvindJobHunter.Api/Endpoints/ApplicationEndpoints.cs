@@ -60,7 +60,25 @@ public static class ApplicationEndpoints
             Enum.GetValues<ApplicationStatus>().ToDictionary(status => status.ToString(),
                 status => (IReadOnlyList<string>)JobApplication.NextStatuses(status).Select(next => next.ToString()).ToList()),
             ApplicationStage.All.Select(stage => new ApplicationStageResponse(stage.Key, stage.Label, stage.Statuses.Select(status => status.ToString()).ToList())).ToList(),
-            ApplicationStage.SetByTheApp.ToDictionary(pair => pair.Key.ToString(), pair => pair.Value)));
+            ApplicationStage.SetByTheApp.ToDictionary(pair => pair.Key.ToString(), pair => pair.Value),
+            OutcomeReasons.Closing.Select(choice => new ReasonChoiceResponse(choice.Code, choice.Label)).ToList()));
+
+        // Why a closed application closed, as the user says it. It records no move and changes no status.
+        group.MapPut("/{id:guid}/closing-reason", async Task<IResult> (Guid id, ClosingReasonRequest request, ClaimsPrincipal user, ApplicationService service, CancellationToken ct) =>
+        {
+            try
+            {
+                return await service.SetClosingReasonAsync(id, request.ReasonCode, request.Note, user.UserId(), ct) is { } updated ? Results.Ok(updated) : Results.NotFound();
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { [ex.ParamName == "note" ? "note" : "reasonCode"] = [ex.Message.Split(" (Parameter")[0]] });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return Results.Problem(ex.Message, statusCode: StatusCodes.Status409Conflict, title: "The application is not closed");
+            }
+        });
 
         group.MapGet("/follow-ups/due", (ApplicationService service, CancellationToken ct) => service.DueFollowUpsAsync(ct));
 

@@ -176,8 +176,33 @@ public sealed class InterviewPlanServiceTests
         // A question the provider did not word keeps the facts' own words.
         Assert.Equal(OutlinePoint.Rules, Assert.Single(Asking(plan, "Senior").Outline).Source);
         Assert.Equal("OpenAI", plan.WordedBy);
+        Assert.Equal("interview-outlines@1", plan.WordedWithPrompt);
+        Assert.Equal(PromptCatalog.InterviewOutlines, Assert.Single(llm.Requests).Prompt);
         Assert.Contains("3 point(s) it drafted stated more than the facts they cite, or cited none, and were left out.", Assert.Single(plan.BuildNotes!));
         Assert.EndsWith("outlines worded by OpenAI (test-model)", auditStore.Events[^1].Details);
+    }
+
+    [Fact]
+    public async Task AnOutlineOrAPointThatLeavesOutAPart_IsJudgedOnItsOwn_AndTheOthersAreStillWorded()
+    {
+        // Models leave out what they have nothing for. A point without facts is left out and counted, an outline
+        // without points words nothing, and the answer is not refused for either.
+        var (job, _, experience) = await TypicalAsync();
+        var csharp = InterviewQuestion.IdFor(InterviewQuestion.Skill, "C#");
+        var payments = InterviewQuestion.IdFor(InterviewQuestion.Responsibility, "Design and operate payment services for European banks");
+        llm = new ResumeImportTestKit.ScriptedLlm("OpenAI", _ => $$"""
+            {"outlines":[
+              {"questionId":"{{csharp}}","points":[
+                {"text":"I built payment services for European banks in C#.","factIds":["{{experience.Id}}"]},
+                {"text":"A point that cites nothing."}]},
+              {"questionId":"{{payments}}"}]}
+            """);
+
+        var plan = (await Service().BuildAsync(job.Id, wordWithAi: true, User, None))!;
+
+        Assert.Equal([("I built payment services for European banks in C#.", OutlinePoint.Ai)], Asking(plan, "C#").Outline.Select(point => (point.Text, point.Source)));
+        Assert.All(Asking(plan, "Design and operate payment services for European banks").Outline, point => Assert.Equal(OutlinePoint.Rules, point.Source));
+        Assert.Contains("1 point(s) it drafted stated more than the facts they cite, or cited none, and were left out.", Assert.Single(plan.BuildNotes!));
     }
 
     [Fact]
@@ -189,6 +214,7 @@ public sealed class InterviewPlanServiceTests
 
         Assert.Empty(llm.Requests);
         Assert.Null(plan.WordedBy);
+        Assert.Null(plan.WordedWithPrompt);
         Assert.Equal(["No AI provider is configured, so the outlines are your facts in their own words. Nothing was sent."], plan.BuildNotes);
     }
 

@@ -8,7 +8,7 @@ import { AccordionModule } from 'primeng/accordion';
 import { PaginatorModule, PaginatorState } from 'primeng/paginator';
 import { ApiService } from '../../core/api.service';
 import { HttpErrorResponse } from '@angular/common/http';
-import { BorderlinePosting, hasScore, Job, JobMatch, JobSourceStatus, noLongerListed, SkillDemandReport, SponsorshipMode, SponsorshipStatus } from '../../core/models';
+import { BorderlinePosting, hasScore, Job, JobMatch, JobSourceStatus, noLongerListed, ReasonChoice, SkillDemandReport, SponsorshipMode, SponsorshipStatus } from '../../core/models';
 import { describePrepared } from './prepared-result';
 import { SPONSORSHIP_CAVEAT, SPONSORSHIP_MODES, SPONSORSHIP_STATUSES, SponsorshipDisplay, describeSponsorshipMode, passesSponsorshipSetting, sponsorshipDisplay, sponsorshipOf } from './sponsorship';
 import { describeError } from '../../core/auth.interceptor';
@@ -225,6 +225,9 @@ const FIT_REASON_PARTS = ['ROLE', 'LOCATION', 'SPONSORSHIP'];
 				  <span><span class="material-symbols-rounded">public</span>@if (j.url) { <a [href]="j.url" target="_blank" rel="noopener noreferrer">{{ j.source }}</a> } @else { {{ j.source }} }</span>
 				  <span><span class="material-symbols-rounded">calendar_today</span>{{ j.createdAt | date:'mediumDate' }}</span>
 				</div>
+				@if (j.status === 'DISMISSED' && j.dismissal; as d) {
+				  <p class="small dismissal" data-testid="dismissal-reason">Dismissed: {{ dismissalLabel(d.code) }}@if (d.note) { · {{ d.note }} }</p>
+				}
 				@if (j.match; as m) {
 				  <div class="chips">
 					@for (s of m.matchedSkills.slice(0, 4); track s) { <span class="chip success"><span class="material-symbols-rounded">check</span>{{ s }}</span> }
@@ -277,6 +280,7 @@ const FIT_REASON_PARTS = ['ROLE', 'LOCATION', 'SPONSORSHIP'];
     @media (max-width: 640px) { .toolbar .search-box { max-width: none; flex-basis: 100%; } .toolbar .sort, .toolbar .sponsorship { flex: 1; width: auto; } }
     .job { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 1rem 1.25rem; align-items: center; }
     .job.dismissed { opacity: .65; }
+    .job .dismissal { margin: 0; overflow-wrap: anywhere; }
     .job .body { display: grid; gap: .45rem; min-width: 0; }
     .job .head { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .75rem; min-width: 0; }
     .job .title { font-weight: 600; font-size: 1rem; color: var(--ajh-text); text-decoration: none; }
@@ -310,6 +314,8 @@ export class JobsComponent {
   readonly sourceStatuses = signal<JobSourceStatus[]>([]);
   /** The job that a posting the user tried to add is already, so that the error can lead to it. */
   readonly existingJobId = signal<string | null>(null);
+  /** The reasons a job can be dismissed for, once read. */
+  readonly dismissalChoices = signal<ReasonChoice[]>([]);
 
   /** Whether the posting was gone from its source when the source was last read in full. */
   gone(job: Job): boolean { return noLongerListed(job); }
@@ -390,6 +396,8 @@ export class JobsComponent {
     this.sponsorshipMode.set(preferences.status === 'fulfilled' ? preferences.value.sponsorshipMode ?? 'RELAXED' : 'RELAXED');
     if (jobs.status === 'fulfilled') this.jobs.set(jobs.value); else this.error.set(describeError(jobs.reason));
     this.loaded.set(true);
+    // A dismissed job shows the reason the user gave, in the words of the list.
+    if (this.jobs().some(job => job.dismissal)) void this.readDismissalChoices();
     try { this.demand.set(await this.api.skillDemand()); } catch { this.demand.set(null); }
   }
 
@@ -583,8 +591,23 @@ export class JobsComponent {
     });
   }
   async dismiss(j: Job): Promise<void> {
-    if (!await this.notify.confirm({ title: 'Dismiss job?', message: `${j.title} at ${j.company} will be hidden from the active list.`, confirmLabel: 'Dismiss' })) return;
-    await this.run(() => this.api.dismissJob(j.id).then(() => undefined));
+    const answer = await this.notify.chooseReason({
+      title: 'Dismiss job?', icon: 'visibility_off', confirmLabel: 'Dismiss', choices: await this.readDismissalChoices(),
+      message: `${j.title} at ${j.company} will be hidden from the active list.`
+    });
+    if (!answer) return;
+    await this.run(() => this.api.dismissJob(j.id, answer).then(() => undefined));
+  }
+
+  /** The words of a reason a job was dismissed for; the code itself until the list is read, or once it no longer has it. */
+  dismissalLabel(code: string): string { return this.dismissalChoices().find(choice => choice.code === code)?.label ?? code; }
+
+  /** The reasons a job can be dismissed for, read when first needed. Without them a job is dismissed with no reason. */
+  private async readDismissalChoices(): Promise<ReasonChoice[]> {
+    if (!this.dismissalChoices().length) {
+      try { this.dismissalChoices.set(await this.api.dismissalReasons()); } catch { /* the dialog then only asks to confirm */ }
+    }
+    return this.dismissalChoices();
   }
 
   private async run(action: () => Promise<void>, reload = true): Promise<void> {

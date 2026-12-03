@@ -16,8 +16,10 @@ function Expect([string]$what, $actual, $expected) {
 }
 # Idempotency keys are global: a fixed key would replay the receipt of an earlier run instead of executing.
 $key = "smoke-$([guid]::NewGuid().ToString('N'))"
+# The figures checked at the end are of the jobs this run finds, so data an earlier version wrote does not count.
+$runStarted = [DateTimeOffset]::UtcNow.AddMinutes(-1).ToString('o')
 
-Write-Host "health:" (Invoke-RestMethod "$base/health").phase
+Expect 'health' (Invoke-RestMethod "$base/health").status 'ok'
 $status = Invoke-RestMethod "$base/api/auth/status"
 Write-Host "configured:" $status.configured
 if (-not $status.configured) { Invoke-RestMethod -Method Post "$base/api/auth/setup" -ContentType 'application/json' -Body (J @{username='jordan';password='correct-horse-battery-staple'}) | Out-Null }
@@ -102,6 +104,26 @@ Expect 'application status after execution' ($apps | Where-Object { $_.jobId -eq
 # The board offers only the moves the state machine allows.
 $transitions = Invoke-RestMethod "$base/api/applications/transitions" -Headers $h
 Expect 'moves from APPROVED' ($transitions.moves.APPROVED -join ',') 'APPLIED,AWAITING_APPROVAL,RESUME_PREPARED,WITHDRAWN'
+
+# A job is dismissed with a reason from its list, and the reason is the user's: one the list does not have is refused.
+$other = Invoke-RestMethod -Method Post "$base/api/jobs" -Headers $h -ContentType 'application/json' -Body (J @{
+  title='Data Analyst'; company='Other Company Ltd'; location='Germany'; source='MANUAL'; description='SQL and Excel.'
+})
+Expect 'dismissal reasons offered' ((Items (Invoke-RestMethod "$base/api/jobs/dismissal-reasons" -Headers $h)).Count -gt 0) $true
+Expect 'a reason the list does not have' (StatusOf { Invoke-RestMethod -Method Post "$base/api/jobs/$($other.id)/dismiss" -Headers $h -ContentType 'application/json' -Body (J @{reasonCode='NO_SUCH_REASON'}) }) 400
+$dismissed = Invoke-RestMethod -Method Post "$base/api/jobs/$($other.id)/dismiss" -Headers $h -ContentType 'application/json' -Body (J @{reasonCode='ROLE'})
+Expect 'dismissed with its reason' "$($dismissed.status) $($dismissed.dismissal.code)" 'DISMISSED ROLE'
+
+# The figures are counted from the records, and every move the app made in this run is in the audit log as well.
+$insights = Invoke-RestMethod "$base/api/analytics?from=$([uri]::EscapeDataString($runStarted))" -Headers $h
+Write-Host "insights: jobs found" $insights.jobsFound "- reached approval" (($insights.funnel | Where-Object { $_.key -eq 'APPROVED' }).reached)
+Expect 'the jobs of this run are counted' (((Items $insights.funnel[0].jobIds) -contains $job.id) -and ((Items $insights.funnel[0].jobIds) -contains $other.id)) $true
+Expect 'moves without their audit event' $insights.reconciliation.movesWithoutEventCount 0
+Expect 'audit events without their move' $insights.reconciliation.eventsWithoutMoveCount 0
+# The setup check reads the data folder and its files, and calls nothing.
+$check = Invoke-RestMethod "$base/api/diagnostics" -Headers $h
+foreach ($part in (Items $check.checks)) { Write-Host "setup check:" $part.key $part.status }
+Expect 'setup check of the data folder and files' ((Items ($check.checks | Where-Object { $_.key -in 'DATA_FOLDER', 'DATA_FILES' -and $_.status -eq 'FAIL' })).Count) 0
 
 $dash = Invoke-RestMethod "$base/api/dashboard" -Headers $h
 Write-Host "dashboard:" (J $dash)

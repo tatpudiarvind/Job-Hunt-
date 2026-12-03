@@ -14,7 +14,8 @@ const transitions: ApplicationTransitions = {
     { key: 'PREPARING', label: 'Preparing', statuses: ['RESUME_PREPARED', 'AWAITING_APPROVAL', 'APPROVED'] },
     { key: 'CLOSED', label: 'Closed', statuses: ['REJECTED', 'WITHDRAWN', 'CLOSED'] }
   ],
-  setByTheApp: { APPROVED: 'Set by the app when you approve the resume changes. Set by hand, no approval is recorded.' }
+  setByTheApp: { APPROVED: 'Set by the app when you approve the resume changes. Set by hand, no approval is recorded.' },
+  closingReasons: [{ code: 'NO_RESPONSE', label: 'No response' }, { code: 'ANOTHER_OFFER', label: 'Took another offer' }]
 };
 
 const matched: JobApplication = {
@@ -48,9 +49,10 @@ describe('ApplicationsComponent', () => {
       submissions: vi.fn().mockResolvedValue([]),
       offers: vi.fn().mockResolvedValue([]),
       applicationTimeline: vi.fn().mockResolvedValue({ applicationId: 'a1', jobId: 'j1', entries: [] }),
-      transitionApplication: vi.fn()
+      transitionApplication: vi.fn(),
+      setClosingReason: vi.fn().mockResolvedValue(matched)
     };
-    notify = { success: vi.fn(), info: vi.fn(), error: vi.fn() };
+    notify = { success: vi.fn(), info: vi.fn(), error: vi.fn(), chooseReason: vi.fn() };
     TestBed.configureTestingModule({
       imports: [ApplicationsComponent],
       providers: [provideRouter([]), providePrimeNG(), { provide: ApiService, useValue: api }, { provide: NotifyService, useValue: notify }]
@@ -137,5 +139,46 @@ describe('ApplicationsComponent', () => {
     expect(page().querySelector('app-application-board')).toBeNull();
     expect(page().querySelector('app-offer-comparison thead')!.textContent).toContain('Backend Engineer');
     expect(page().querySelector('.view-switch .count')!.textContent).toBe('1');
+  });
+
+  describe('the reason an application closed', () => {
+    const rejected: JobApplication = { ...matched, id: 'a5', status: 'REJECTED' };
+    const given = { code: 'ANOTHER_OFFER', note: 'Signed elsewhere.', at: '2026-11-28T09:00:00Z' };
+
+    it('is asked for from the card on the board, from the reasons the API lists, and saved as the user gave it', async () => {
+      api['applications'].mockResolvedValue([matched, rejected]);
+      notify['chooseReason'].mockResolvedValue({ code: 'NO_RESPONSE', note: 'Two weeks of silence.' });
+      await render();
+
+      page().querySelector<HTMLButtonElement>('article[data-application="a5"] .reason-button')!.click();
+      await settle();
+
+      expect(notify['chooseReason']).toHaveBeenCalledWith(expect.objectContaining({
+        title: 'Why did it close?', message: 'Backend Engineer · Contoso was rejected.', choices: transitions.closingReasons, current: null
+      }));
+      expect(api['setClosingReason']).toHaveBeenCalledWith('a5', 'NO_RESPONSE', 'Two weeks of silence.');
+      expect(notify['success']).toHaveBeenCalledWith('Reason saved.');
+      expect(api['applications']).toHaveBeenCalledTimes(2);
+    });
+
+    it('is shown in the list, and nothing is saved when the user cancels or changes nothing, while clearing it is saved', async () => {
+      const closedWithReason = { ...rejected, closingReason: given };
+      api['applications'].mockResolvedValue([closedWithReason]);
+      await render('list');
+      fixture.componentInstance.openPanels = ['a5'];
+      fixture.detectChanges();
+      expect(page().querySelector('[data-testid="closing-reason"]')!.textContent).toContain('Reason it closed: Took another offer · Signed elsewhere.');
+
+      notify['chooseReason'].mockResolvedValueOnce(null).mockResolvedValueOnce({ code: 'ANOTHER_OFFER', note: 'Signed elsewhere.' });
+      await fixture.componentInstance.giveClosingReason(closedWithReason);
+      await fixture.componentInstance.giveClosingReason(closedWithReason);
+      expect(notify['chooseReason']).toHaveBeenLastCalledWith(expect.objectContaining({ title: 'Change the reason it closed', current: given }));
+      expect(api['setClosingReason']).not.toHaveBeenCalled();
+
+      notify['chooseReason'].mockResolvedValueOnce({ code: null, note: null });
+      await fixture.componentInstance.giveClosingReason(closedWithReason);
+      expect(api['setClosingReason']).toHaveBeenCalledWith('a5', null, null);
+      expect(notify['success']).toHaveBeenCalledWith('Reason cleared.');
+    });
   });
 });

@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using ArvindJobHunter.Application.Abstractions;
 using ArvindJobHunter.Domain;
 using ArvindJobHunter.Domain.Entities;
@@ -12,6 +11,9 @@ public sealed record ToolContext(Guid UserId, ExecutionMode Mode, ILlmProvider L
 
 public sealed record ToolResult<T>(bool Succeeded, T? Value, string Summary, string? Error = null)
 {
+    /// <summary>The prompt the tool asked the AI provider with, when it asked one; recorded on the run's tool call.</summary>
+    public PromptId? Prompt { get; init; }
+
     public static ToolResult<T> Ok(T value, string summary) => new(true, value, summary);
     public static ToolResult<T> Fail(string error) => new(false, default, error, error);
 }
@@ -63,7 +65,10 @@ public static class ToolInvoker
         }
 
         watch.Stop();
-        var run = context.Run.WithToolCall(new AgentToolCall(tool.Name, Summarize(input), result.Summary, result.Succeeded, DateTimeOffset.UtcNow, watch.ElapsedMilliseconds));
+        // An answer of the wrong shape names the prompt it answered, so a failed call records it as well.
+        var prompt = result.Prompt ?? (failure as LlmAnswerException)?.Prompt;
+        var run = context.Run.WithToolCall(new AgentToolCall(tool.Name, Summarize(input), result.Summary, result.Succeeded, DateTimeOffset.UtcNow, watch.ElapsedMilliseconds,
+            prompt?.ToString()));
         if (logger is not null)
         {
             if (result.Succeeded)
@@ -83,19 +88,5 @@ public static class ToolInvoker
     {
         var text = value is string s ? s : JsonSerializer.Serialize(value);
         return text.Length <= 200 ? text : text[..200] + "…";
-    }
-}
-
-internal static class LlmJson
-{
-    // Real models sometimes return numbers as strings ("85") or with decimals (85.0); accept both.
-    private static readonly JsonSerializerOptions Options = new() { PropertyNameCaseInsensitive = true, NumberHandling = JsonNumberHandling.AllowReadingFromString };
-
-    public static T Parse<T>(string content)
-    {
-        var start = content.IndexOf('{');
-        var end = content.LastIndexOf('}');
-        var json = start >= 0 && end > start ? content[start..(end + 1)] : content;
-        return JsonSerializer.Deserialize<T>(json, Options) ?? throw new InvalidOperationException("LLM returned an empty object.");
     }
 }

@@ -82,10 +82,20 @@ builder.Services.AddAgents(new OpenAiOptions
     Model = builder.Configuration["OpenAI:Model"] ?? builder.Configuration["Runtime:LlmModel"] ?? "gpt-4o-mini",
     BaseUrl = builder.Configuration["OpenAI:BaseUrl"] ?? builder.Configuration["Runtime:LlmBaseUrl"] ?? "https://api.openai.com/v1/",
     DisplayName = builder.Configuration["Runtime:LlmDisplayName"] ?? "OpenAI"
+},
+// How long a call to the AI provider may take, and how often a failure that may pass is tried again (Llm:*).
+new LlmCallOptions
+{
+    MaxRetries = Math.Clamp(builder.Configuration.GetValue("Llm:MaxRetries", 2), 0, 5),
+    AttemptTimeout = TimeSpan.FromSeconds(Math.Clamp(builder.Configuration.GetValue("Llm:AttemptTimeoutSeconds", 100), 5, 600)),
+    CallTimeout = TimeSpan.FromSeconds(Math.Clamp(builder.Configuration.GetValue("Llm:CallTimeoutSeconds", 120), 5, 1800))
 });
 // Proposes follow-up drafts for due reminders (FollowUps:ProposeDrafts, FollowUps:CheckEveryMinutes). Drafts only:
-// nothing is sent or put up for approval.
+// nothing is sent or put up for approval. Its status is what the setup check reports.
+builder.Services.AddSingleton<FollowUpTaskStatus>();
 builder.Services.AddHostedService<FollowUpProposalHostedService>();
+builder.Services.AddSingleton(new ArvindJobHunter.Api.Diagnostics.DiagnosticsOptions(dataDirectory));
+builder.Services.AddScoped<ArvindJobHunter.Api.Diagnostics.DiagnosticsService>();
 var dataProtection = builder.Services.AddDataProtection()
     .SetApplicationName("ArvindJobHunter")
     .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDirectory, "keys")));
@@ -139,7 +149,8 @@ app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapGet("/health", () => Results.Ok(new { status = "ok", phase = "phase-3-approval-first-core" })).AllowAnonymous();
+// Anonymous, and says only that the API answers. The setup check (GET /api/diagnostics) is for the signed-in user.
+app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
 app.MapAuthEndpoints();
 app.MapCandidateProfileEndpoints();
 app.MapCandidateFactEndpoints();
@@ -149,6 +160,9 @@ app.MapResumeImportEndpoints();
 app.MapJobEndpoints();
 app.MapApprovalEndpoints();
 app.MapApplicationEndpoints();
+app.MapAnalyticsEndpoints();
+app.MapLlmUsageEndpoints();
+app.MapDiagnosticsEndpoints();
 app.MapSubmissionEndpoints(dataDirectory);
 app.MapResumeEndpoints();
 app.MapEmailEndpoints();

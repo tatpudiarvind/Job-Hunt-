@@ -23,7 +23,8 @@ const transitions: ApplicationTransitions = {
     CLOSED: []
   },
   stages,
-  setByTheApp: { APPROVED: 'Set by the app when you approve the resume changes. Set by hand, no approval is recorded.' }
+  setByTheApp: { APPROVED: 'Set by the app when you approve the resume changes. Set by hand, no approval is recorded.' },
+  closingReasons: [{ code: 'NO_RESPONSE', label: 'No response' }, { code: 'ANOTHER_OFFER', label: 'Took another offer' }]
 };
 
 function application(id: string, status: string): JobApplication {
@@ -187,5 +188,26 @@ describe('ApplicationBoardComponent', () => {
     expect(link.textContent).toContain('Follow-up draft ready');
     expect(link.getAttribute('href')).toBe('/emails');
     expect(page().querySelector('article[data-application="a2"] [data-testid="follow-up-proposed"]')).toBeNull();
+  });
+
+  it('shows on a closed card the reason the user gave, in the words of the list, and asks for one only there', () => {
+    const asked: JobApplication[] = [];
+    fixture.componentInstance.reason.subscribe(app => asked.push(app));
+    const rejected = { ...application('a5', 'REJECTED'), closingReason: { code: 'ANOTHER_OFFER', note: 'Signed elsewhere.', at: '2026-11-28T09:00:00Z' } };
+    const retired = { ...application('a6', 'WITHDRAWN'), closingReason: { code: 'RETIRED_CODE', note: null, at: '2026-11-28T09:00:00Z' } };
+    fixture.componentRef.setInput('applications', [matched, closedOne, rejected, retired]);
+    fixture.detectChanges();
+    const card = (id: string) => page().querySelector<HTMLElement>(`article[data-application="${id}"]`)!;
+
+    expect(card('a5').querySelector('[data-testid="closing-reason"]')!.textContent!.trim()).toBe('Reason: Took another offer');
+    expect(card('a6').querySelector('[data-testid="closing-reason"]')!.textContent!.trim()).toBe('Reason: RETIRED_CODE');
+    expect(card('a4').querySelector('[data-testid="closing-reason"]')).toBeNull();
+    expect(card('a5').querySelector('.reason-button')!.textContent!.trim()).toBe('Change reason');
+    expect(card('a1').querySelector('.reason-button')).toBeNull();
+
+    card('a4').querySelector<HTMLButtonElement>('.reason-button')!.click();
+
+    expect(card('a4').querySelector('.reason-button')!.textContent!.trim()).toBe('Add a reason');
+    expect(asked).toEqual([closedOne]);
   });
 });

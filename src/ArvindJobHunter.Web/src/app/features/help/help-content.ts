@@ -36,6 +36,18 @@ export const HELP_ARTICLES: HelpArticle[] = [
     ]
   },
   {
+    id: 'setup-check',
+    category: 'Getting Started',
+    title: 'Something does not work. How do I check the setup or ask for help?',
+    summary: 'Open Settings and click “Check again” under Setup check. To ask for help, save the diagnostics file, read it, and quote the reference shown with the error.',
+    keywords: ['setup check', 'diagnostics', 'not working', 'error', 'reference', 'health', 'support', 'help', 'worker', 'troubleshoot'],
+    answer: 'The Setup check card in Settings checks the parts of the app on this computer: that the data folder can be written to and has room, that every data file can be read, that the Worker answers when one is set up, that the AI provider\'s settings can be used, and when the follow-up check last ran. Each part says In order, Look at this, Not working or Not set up, with what to do. Nothing is sent anywhere and the AI provider is not called. When a request fails on the API\'s side, the message ends with “(Reference: …)”; the same reference stands beside what happened in that day\'s log. “Save diagnostics file” saves the checks, your settings without secrets and the last 200 lines of the log, with every secret the app knows taken out and your user folder written as %USERPROFILE%. The log lines still name the jobs and companies you worked on, so read the file before you share it.',
+    references: [
+      { title: 'User Guide', path: 'docs/USER_GUIDE.md' },
+      { title: 'Logging', path: 'docs/logging.md' }
+    ]
+  },
+  {
     id: 'google-oauth-config',
     category: 'Google OAuth',
     title: 'How do I configure Google OAuth in the application?',
@@ -167,6 +179,18 @@ export const HELP_ARTICLES: HelpArticle[] = [
     ]
   },
   {
+    id: 'ai-usage',
+    category: 'Runtime & AI',
+    title: 'What does AI usage count, and where does a cost come from?',
+    summary: 'Every call to an AI provider is counted on this computer by month, model and prompt. A cost is shown only from the prices you enter.',
+    keywords: ['ai usage', 'tokens', 'cost', 'price', 'retry', 'prompt version', 'openai', 'gemini', 'billing'],
+    answer: 'AI usage in Settings counts each call this computer made to an AI provider, by month, provider, model and prompt: how many calls, how many answers could not be used because they lacked a part the feature needs, how many failed, how many attempts were made again, and the tokens the provider reported. A call that fails in a way that may pass, such as too many requests or a fault of the provider, is tried twice more within two minutes. The Demo provider makes no call and is not counted. The app has no price list of its own: enter what you pay per million input and output tokens for a model under Prices, and a cost is shown for it in its currency. No text of a prompt or an answer is kept for the count, and nothing of it is sent anywhere. Each prompt has a version, such as job-analysis@1, which the Activity page names on each tool call that used it.',
+    references: [
+      { title: 'LLM Provider', path: 'docs/llm-provider.md' },
+      { title: 'User Guide', path: 'docs/USER_GUIDE.md' }
+    ]
+  },
+  {
     id: 'json-storage',
     category: 'Data & Storage',
     title: 'Where is application data stored?',
@@ -184,9 +208,20 @@ export const HELP_ARTICLES: HelpArticle[] = [
     title: 'What does a backup contain, and what does it leave out?',
     summary: 'The export holds your data files without any secret. Resume and cover-letter documents are not part of it.',
     keywords: ['backup', 'export', 'import', 'restore', 'zip', 'secrets', 'move', 'new computer'],
-    answer: 'The export under Settings is a .zip of the data files: jobs, applications and their packages, approvals, receipts, resume versions, email drafts, browser applications, agent runs, the audit log, your profile and facts, the job-search preferences and the settings. It never contains the account file with the password and recovery-code hashes, the Google tokens, API keys or the encryption keys, so after restoring on another computer you create the account and enter the keys again. The resume and cover-letter documents in the resumes folder are not exported; copy that folder yourself and upload the master resume again. Importing replaces the current data files and keeps a backup copy of the previous ones in the data directory.',
+    answer: 'The export under Settings is a .zip of the data files: jobs with the reasons you dismissed them for, applications with their packages and the reasons they closed, approvals, receipts, resume versions, email drafts, browser applications, agent runs, the audit log, your profile and facts, the LinkedIn and GitHub reviews, offer notes, interview plans, the AI usage counts, the job-search preferences and the settings. It never contains the account file with the password and recovery-code hashes, the Google tokens, API keys or the encryption keys, so after restoring on another computer you create the account and enter the keys again. The resume and cover-letter documents in the resumes folder are not exported; copy that folder yourself and upload the master resume again. Importing replaces the current data files and keeps a backup copy of the previous ones in the data directory.',
     references: [
       { title: 'JSON Storage', path: 'docs/json-storage.md' },
+      { title: 'User Guide', path: 'docs/USER_GUIDE.md' }
+    ]
+  },
+  {
+    id: 'insights',
+    category: 'Data & Storage',
+    title: 'What do the figures on the Insights page count?',
+    summary: 'They are counted from your records each time you open the page: how far applications got, what came back, and the reasons you gave. Nothing is estimated, stored or sent.',
+    keywords: ['insights', 'analytics', 'funnel', 'response rate', 'interview rate', 'statistics', 'reasons', 'dismissed', 'rejected', 'too few'],
+    answer: 'Insights counts the jobs found in the range you choose, 90 days to start with, from the records on this computer. An application counts at the furthest stage it reached, so one rejected after an interview counts as interviewed. What came back counts the replies, interviews and offers of the applications sent, and apart from them a rejection with nothing before it. The jobs can be grouped by source, role family, country or the master resume a tailored version was made from. A share gets a percentage only when it rests on 20 or more; below that you see the counts, marked too few to compare. The reasons count only what you chose when you dismissed a job or recorded why an application closed; the app never chooses a reason. The Jobs button beside a count lists the jobs it counts, and the last card checks every move of the applications against the audit log and lists any that do not match.',
+    references: [
       { title: 'User Guide', path: 'docs/USER_GUIDE.md' }
     ]
   },

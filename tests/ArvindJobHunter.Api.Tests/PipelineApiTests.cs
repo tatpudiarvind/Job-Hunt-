@@ -38,6 +38,95 @@ public sealed class PipelineApiTests
         Assert.Equal("Set by the app when you approve the resume changes. Set by hand, no approval is recorded.",
             transitions.GetProperty("setByTheApp").GetProperty("APPROVED").GetString());
         Assert.False(transitions.GetProperty("setByTheApp").TryGetProperty("INTERVIEW", out _));
+        var closing = transitions.GetProperty("closingReasons").EnumerateArray().ToList();
+        Assert.Contains(closing, reason => reason.GetProperty("code").GetString() == "ANOTHER_OFFER" && reason.GetProperty("label").GetString() == "Took another offer");
+    }
+
+    [Fact]
+    public async Task AJob_IsDismissedWithAReasonFromItsList_OrNone_AndAnalysingItOnPurposeTakesItUpAgain_WithTheRoleItMatched()
+    {
+        using var factory = new PipelineApiFactory();
+        var client = await SignedInClientAsync(factory);
+        var jobId = await CreateJobAsync(client);
+        Assert.Contains(await ListAsync(client, "/api/jobs/dismissal-reasons"), reason => reason.GetProperty("code").GetString() == "PAY");
+
+        // A reason an application closes for is none a job is dismissed for.
+        var refused = await client.PostAsJsonAsync($"/api/jobs/{jobId}/dismiss", new { reasonCode = "NO_RESPONSE" });
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.True((await refused.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").TryGetProperty("reasonCode", out _));
+        Assert.NotEqual("DISMISSED", (await client.GetFromJsonAsync<JsonElement>($"/api/jobs/{jobId}")).GetProperty("status").GetString());
+
+        var dismissed = await (await client.PostAsJsonAsync($"/api/jobs/{jobId}/dismiss", new { reasonCode = "pay", note = "Below my range." })).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(("DISMISSED", "PAY", "Below my range."), (dismissed.GetProperty("status").GetString(), dismissed.GetProperty("dismissal").GetProperty("code").GetString(),
+            dismissed.GetProperty("dismissal").GetProperty("note").GetString()));
+        Assert.Contains(await AuditAsync(client), entry => entry.GetProperty("action").GetString() == "JOB_DISMISSED" && entry.GetProperty("details").GetString() == "Reason: PAY; note recorded");
+
+        (await client.PostAsync($"/api/jobs/{jobId}/analyze", null)).EnsureSuccessStatusCode();
+
+        var taken = await client.GetFromJsonAsync<JsonElement>($"/api/jobs/{jobId}");
+        Assert.NotEqual("DISMISSED", taken.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, taken.GetProperty("dismissal").ValueKind);
+        // The title matched a starting role, as the fit's role part says.
+        Assert.Equal("Backend Engineer", taken.GetProperty("roleFamily").GetString());
+    }
+
+    [Fact]
+    public async Task AClosedApplication_TakesAReasonFromTheClosingList_AndAnOpenOneIsRefused()
+    {
+        using var factory = new PipelineApiFactory();
+        var client = await SignedInClientAsync(factory);
+        var jobId = await CreateJobAsync(client);
+        var id = (await ApplicationOfAsync(client, jobId)).GetProperty("id").GetGuid();
+
+        var open = await client.PutAsJsonAsync($"/api/applications/{id}/closing-reason", new { reasonCode = "PAY" });
+        Assert.Equal(HttpStatusCode.Conflict, open.StatusCode);
+        Assert.Equal("The application is not closed", (await open.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("title").GetString());
+
+        (await client.PostAsJsonAsync($"/api/applications/{id}/transition", new { status = "CLOSED", reason = "Not for me" })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"/api/applications/{id}/closing-reason", new { reasonCode = "DUPLICATE" })).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.PutAsJsonAsync($"/api/applications/{Guid.NewGuid()}/closing-reason", new { reasonCode = "PAY" })).StatusCode);
+
+        var given = await client.PutAsJsonAsync($"/api/applications/{id}/closing-reason", new { reasonCode = "POSITION_FILLED", note = "Filled internally." });
+
+        given.EnsureSuccessStatusCode();
+        var reason = (await given.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("closingReason");
+        Assert.Equal(("POSITION_FILLED", "Filled internally."), (reason.GetProperty("code").GetString(), reason.GetProperty("note").GetString()));
+        var entries = (await client.GetFromJsonAsync<JsonElement>($"/api/applications/{id}/timeline")).GetProperty("entries").EnumerateArray().ToList();
+        Assert.Contains(entries, entry => entry.GetProperty("kind").GetString() == "REASON_GIVEN" && entry.GetProperty("title").GetString() == "Reason it closed: Position filled or closed");
+    }
+
+    [Fact]
+    public async Task Analytics_CountTheJobsFoundInTheRange_FromTheirRecords_AndTheMovesTheAppMadeReconcileWithTheAuditLog()
+    {
+        using var factory = new PipelineApiFactory();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await factory.CreateClient().GetAsync("/api/analytics")).StatusCode);
+        var client = await SignedInClientAsync(factory);
+        var jobId = await CreateJobAsync(client);
+        (await client.PostAsync($"/api/jobs/{jobId}/analyze", null)).EnsureSuccessStatusCode();
+        var id = (await ApplicationOfAsync(client, jobId)).GetProperty("id").GetGuid();
+        (await client.PostAsJsonAsync($"/api/applications/{id}/transition", new { status = "CLOSED", reason = "Not for me" })).EnsureSuccessStatusCode();
+        (await client.PutAsJsonAsync($"/api/applications/{id}/closing-reason", new { reasonCode = "ROLE" })).EnsureSuccessStatusCode();
+
+        var report = await client.GetFromJsonAsync<JsonElement>("/api/analytics");
+
+        Assert.Equal((1, 20), (report.GetProperty("jobsFound").GetInt32(), report.GetProperty("minimumForRate").GetInt32()));
+        var found = report.GetProperty("funnel")[0];
+        Assert.Equal(("FOUND", 1, jobId), (found.GetProperty("key").GetString(), found.GetProperty("reached").GetInt32(), found.GetProperty("jobIds")[0].GetGuid()));
+        string Label(string groups) => report.GetProperty(groups)[0].GetProperty("label").GetString()!;
+        Assert.Equal(("Added by hand", "Backend Engineer", "Germany", "No tailored resume"), (Label("bySource"), Label("byRoleFamily"), Label("byCountry"), Label("byResume")));
+        var closing = report.GetProperty("closingReasons")[0];
+        Assert.Equal(("ROLE", "The role", 1), (closing.GetProperty("code").GetString(), closing.GetProperty("label").GetString(), closing.GetProperty("count").GetInt32()));
+        var reconciliation = report.GetProperty("reconciliation");
+        Assert.Equal((2, 2, 0, 0), (reconciliation.GetProperty("moves").GetInt32(), reconciliation.GetProperty("events").GetInt32(),
+            reconciliation.GetProperty("movesWithoutEventCount").GetInt32(), reconciliation.GetProperty("eventsWithoutMoveCount").GetInt32()));
+        Assert.Equal(("CLOSED", "FOUND"), (report.GetProperty("jobs")[0].GetProperty("applicationStatus").GetString(), report.GetProperty("jobs")[0].GetProperty("furthestStage").GetString()));
+
+        var tomorrow = DateTimeOffset.UtcNow.AddDays(1);
+        var later = await client.GetFromJsonAsync<JsonElement>($"/api/analytics?from={Uri.EscapeDataString(tomorrow.ToString("O"))}&to={Uri.EscapeDataString(tomorrow.AddDays(7).ToString("O"))}");
+        Assert.Equal(0, later.GetProperty("jobsFound").GetInt32());
+        var backwards = await client.GetAsync("/api/analytics?from=2026-10-01T00:00:00Z&to=2026-09-01T00:00:00Z");
+        Assert.Equal(HttpStatusCode.BadRequest, backwards.StatusCode);
+        Assert.True((await backwards.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("errors").TryGetProperty("to", out _));
     }
 
     [Fact]

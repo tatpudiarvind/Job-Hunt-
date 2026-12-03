@@ -142,6 +142,22 @@ public sealed class JobDiscoveryServiceTests
         Assert.Equal(countsTheRefusal, report.Skills.Any(s => s.Skill == "Scala"));
     }
 
+    [Fact]
+    public async Task SkillDemand_OverADateRange_CountsTheJobsFoundFromItsStart_AndBeforeItsEnd()
+    {
+        var (service, jobs, _) = await SkillDemandServiceAsync(SponsorshipFilterMode.OFF);
+        var start = new DateTimeOffset(2026, 9, 1, 0, 0, 0, TimeSpan.Zero);
+        var end = start.AddDays(30);
+        foreach (var (company, found, skill) in new[] { ("A", start.AddTicks(-1), "Rust"), ("B", start, "Kafka"), ("C", end.AddTicks(-1), "Scala"), ("D", end, "Haskell") })
+            await jobs.UpsertAsync(Job.Create("Engineer", company, "London", "Fake", null, $"{skill} and Java.") with { CreatedAt = found }, CancellationToken.None);
+
+        var report = await service.SkillDemandAsync(CancellationToken.None, start, end);
+
+        Assert.Equal(2, report.Postings);
+        Assert.Equal(["Java", "Kafka", "Scala"], report.Skills.Select(s => s.Skill).Order());
+        Assert.Equal(4, (await service.SkillDemandAsync(CancellationToken.None)).Postings);
+    }
+
     private static async Task<(JobDiscoveryService Service, InMemoryRepository<Job> Jobs, InMemoryAuditStore Audit)> SkillDemandServiceAsync(SponsorshipFilterMode mode, JobSearchPreferences? preferences = null)
     {
         var jobs = new InMemoryRepository<Job>(j => j.Id);
@@ -518,6 +534,28 @@ public sealed class JobDiscoveryServiceTests
         var result = await discovery.Service.DiscoverAsync(Guid.NewGuid(), 1, CancellationToken.None);
 
         Assert.Equal(["Zebra GmbH"], Companies(result));
+    }
+
+    [Fact]
+    public async Task AnImportedJob_KeepsTheRoleFamilyItsTitleMatched_AndNoneForATitleThatMatchedNoneOfTheUsersRoles()
+    {
+        var preferences = new JobSearchPreferences
+        {
+            PreferredCountries = ["Germany"],
+            RoleFamilies = [new RoleFamily { Name = ".NET Developer", Aliases = ["C# Engineer"] }]
+        };
+        var discovery = await DiscoveryAsync(preferences, [Posting("Zebra GmbH", "Berlin, Germany", title: "Senior C# Engineer"), Posting("Aardvark GmbH", "Berlin, Germany", title: "Platform Specialist")]);
+
+        await discovery.Service.DiscoverAsync(Guid.NewGuid(), 10, CancellationToken.None);
+
+        var stored = await discovery.Jobs.ListAsync(CancellationToken.None);
+        Assert.Equal(".NET Developer", Assert.Single(stored, job => job.Company == "Zebra GmbH").RoleFamily);
+        Assert.Null(Assert.Single(stored, job => job.Company == "Aardvark GmbH").RoleFamily);
+
+        // Without a role of the user's own, the profile's current role is looked for, and it is no role family.
+        var currentRoleOnly = await DiscoveryAsync(new JobSearchPreferences { PreferredCountries = ["Germany"] }, [Posting("Zebra GmbH", "Berlin, Germany", title: "Support Consultant")], currentRole: "Support Consultant");
+        await currentRoleOnly.Service.DiscoverAsync(Guid.NewGuid(), 10, CancellationToken.None);
+        Assert.Null(Assert.Single(await currentRoleOnly.Jobs.ListAsync(CancellationToken.None)).RoleFamily);
     }
 
     // Review 3, finding 5. The current role of the profile used to count beside the roles the user saved, so a search

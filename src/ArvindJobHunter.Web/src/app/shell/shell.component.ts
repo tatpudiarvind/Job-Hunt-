@@ -129,6 +129,7 @@ export class ShellComponent {
     { path: '/jobs', label: 'Jobs', icon: 'work' },
     { path: '/approvals', label: 'Approvals', icon: 'fact_check' },
     { path: '/applications', label: 'Applications', icon: 'assignment_turned_in' },
+    { path: '/insights', label: 'Insights', icon: 'insights' },
     { path: '/emails', label: 'Emails', icon: 'mail' },
     { path: '/interview-prep', label: 'Interview prep', icon: 'school' }
   ];

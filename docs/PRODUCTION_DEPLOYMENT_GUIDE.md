@@ -287,7 +287,9 @@ az webapp config appsettings set \
 
 ```bash
 curl https://yourdomain.com/health
-# Expected response: {"status":"ok","phase":"phase-3-approval-first-core"}
+# Expected response: {"status":"ok"}
+# The setup check (data folder, data files, Worker, AI provider settings, follow-up task) is GET /api/diagnostics,
+# for the signed-in user, and the Setup check card in Settings.
 ```
 
 ### 2. OAuth Configuration Check

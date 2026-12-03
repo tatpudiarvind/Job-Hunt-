@@ -140,4 +140,23 @@ public sealed class ToolRobustnessTests
         Assert.Contains("Timeout", result.Error);
         Assert.Single(run.ToolCalls);
     }
+
+    [Fact]
+    public async Task TheToolCall_RecordsThePromptAndVersionItAskedWith_AlsoWhenTheAnswerCouldNotBeUsed()
+    {
+        var (answered, run) = await ToolInvoker.InvokeAsync(new AnalyzeJobTool(), new AnalyzeJobInput(AnalyzedJob()),
+            Context(new StubLlm("""{"requiredSkills":["C#"],"summary":"A C# role."}""")), CancellationToken.None);
+        var (unusable, failedRun) = await ToolInvoker.InvokeAsync(new AnalyzeJobTool(), new AnalyzeJobInput(AnalyzedJob()),
+            Context(new StubLlm("""{"summary":"A C# role."}""")), CancellationToken.None);
+        var (unasked, matchRun) = await ToolInvoker.InvokeAsync(new MatchJobTool(), new MatchJobInput(AnalyzedJob(), AnalyzedJob().Analysis!, []),
+            Context(new StubLlm("{}")), CancellationToken.None);
+
+        Assert.True(answered.Succeeded);
+        Assert.Equal("job-analysis@1", Assert.Single(run.ToolCalls).Prompt);
+        // Nothing is filled in for the skills the answer left out: the analysis fails, and says why.
+        Assert.Equal("The AI provider's answer could not be used: it has no requiredSkills.", unusable.Error);
+        Assert.Equal("job-analysis@1", Assert.Single(failedRun.ToolCalls).Prompt);
+        Assert.True(unasked.Succeeded);
+        Assert.Null(Assert.Single(matchRun.ToolCalls).Prompt);
+    }
 }

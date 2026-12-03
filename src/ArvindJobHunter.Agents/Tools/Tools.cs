@@ -60,13 +60,16 @@ public sealed class AnalyzeJobTool : IAgentTool<AnalyzeJobInput, JobAnalysis>
     {
         var prompt = $"### JOB_TITLE: {Prompts.Line(input.Job.Title)}\n### COMPANY: {Prompts.Line(input.Job.Company)}\n### JOB_DESCRIPTION:\n{Prompts.Data(input.Job.Description)}\n{Prompts.EndOfData}\n\n" +
                      "Return JSON: {\"requiredSkills\":[],\"niceToHaveSkills\":[],\"seniorityLevel\":\"\",\"summary\":\"\",\"responsibilities\":[]}";
-        var response = await context.Llm.CompleteAsync(new LlmRequest(Prompts.Guardrail, [new("user", prompt)], "JobAnalysis"), cancellationToken);
-        var parsed = LlmJson.Parse<AnalysisDto>(response.Content);
-        var analysis = new JobAnalysis(parsed.RequiredSkills ?? [], parsed.NiceToHaveSkills ?? [], parsed.SeniorityLevel ?? "Unknown", parsed.Summary ?? "", parsed.Responsibilities ?? [], DateTimeOffset.UtcNow);
-        return ToolResult<JobAnalysis>.Ok(analysis, $"{analysis.RequiredSkills.Count} required, {analysis.NiceToHaveSkills.Count} nice-to-have skills; {analysis.SeniorityLevel}");
+        var (parsed, _) = await context.Llm.AskAsync<AnalysisDto>(
+            new LlmRequest(Prompts.Guardrail, [new("user", prompt)], "JobAnalysis", Prompt: PromptCatalog.JobAnalysis), cancellationToken);
+        var analysis = new JobAnalysis(parsed.RequiredSkills, parsed.NiceToHaveSkills ?? [], parsed.SeniorityLevel ?? "Unknown", parsed.Summary ?? "", parsed.Responsibilities ?? [], DateTimeOffset.UtcNow);
+        return ToolResult<JobAnalysis>.Ok(analysis, $"{analysis.RequiredSkills.Count} required, {analysis.NiceToHaveSkills.Count} nice-to-have skills; {analysis.SeniorityLevel}")
+            with { Prompt = PromptCatalog.JobAnalysis };
     }
 
-    private sealed record AnalysisDto(List<string>? RequiredSkills, List<string>? NiceToHaveSkills, string? SeniorityLevel, string? Summary, List<string>? Responsibilities);
+    // The required skills are what a match rests on, so an answer without them is of no use; the rest may be left out.
+    private sealed record AnalysisDto(List<string> RequiredSkills, List<string>? NiceToHaveSkills = null, string? SeniorityLevel = null, string? Summary = null,
+        List<string>? Responsibilities = null);
 }
 
 /// <summary>
@@ -170,8 +173,8 @@ public sealed class CustomizeResumeTool : IAgentTool<CustomizeResumeInput, Resum
                      "Propose minimal changes using only verified facts. In \"oldText\" quote the resume exactly as it is written. " +
                      "In \"evidence\" name the verified facts that support the change, exactly as they are listed; a change that names none is discarded. " +
                      "Return JSON: {\"changes\":[{\"section\":\"\",\"oldText\":\"\",\"newText\":\"\",\"evidence\":[]}]}";
-        var response = await context.Llm.CompleteAsync(new LlmRequest(Prompts.Guardrail, [new("user", prompt)], "ResumeChanges"), cancellationToken);
-        var parsed = LlmJson.Parse<ChangesDto>(response.Content);
+        var (parsed, _) = await context.Llm.AskAsync<ChangesDto>(
+            new LlmRequest(Prompts.Guardrail, [new("user", prompt)], "ResumeChanges", Prompt: PromptCatalog.ResumeChanges), cancellationToken);
 
         var factNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var fact in input.VerifiedFacts) factNames.TryAdd(fact.Name.Trim(), fact.Name);
@@ -183,7 +186,7 @@ public sealed class CustomizeResumeTool : IAgentTool<CustomizeResumeInput, Resum
         var unsupported = new List<string>();
         // The resume text as the changes accepted so far leave it.
         var current = paragraphs.Select(p => p.Text).ToList();
-        foreach (var change in parsed.Changes ?? [])
+        foreach (var change in parsed.Changes.OfType<ChangeDto>())
         {
             if (string.IsNullOrWhiteSpace(change.NewText) || string.Equals(change.OldText, change.NewText, StringComparison.Ordinal)) continue;
 
@@ -241,7 +244,7 @@ public sealed class CustomizeResumeTool : IAgentTool<CustomizeResumeInput, Resum
 
         var proposal = new ResumeChangeProposal(changes, withoutEvidence, notInResume, replacedByEarlierChange, overstated,
             unsupported.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
-        return ToolResult<ResumeChangeProposal>.Ok(proposal, Summarize(proposal));
+        return ToolResult<ResumeChangeProposal>.Ok(proposal, Summarize(proposal)) with { Prompt = PromptCatalog.ResumeChanges };
     }
 
     /// <summary>The verified fact a reference names, written as "CandidateFact:C#", "C#" or "SKILL: C#"; null when it names none.</summary>
@@ -269,8 +272,9 @@ public sealed class CustomizeResumeTool : IAgentTool<CustomizeResumeInput, Resum
         return $"{summary} {proposal.LeftOut} suggested change(s) left out: {string.Join(", ", reasons)}.";
     }
 
-    private sealed record ChangesDto(List<ChangeDto>? Changes);
-    private sealed record ChangeDto(string? Section, string? OldText, string? NewText, List<string>? Evidence);
+    // The changes are the answer; each change is judged on its own, so a part a model leaves out of one is absent there.
+    private sealed record ChangesDto(List<ChangeDto?> Changes);
+    private sealed record ChangeDto(string? Section = null, string? OldText = null, string? NewText = null, List<string>? Evidence = null);
 }
 
 public sealed record GenerateEmailInput(Job Job, JobMatch Match, string CandidateName, string Kind, string? Recipient, IReadOnlyList<CandidateFact>? VerifiedFacts = null,
@@ -300,6 +304,7 @@ public sealed class GenerateCoverLetterTool(CountryGuidance? guidance = null) : 
         }
 
         var schema = recruiter ? "RecruiterEmail" : "CoverLetter";
+        var promptId = recruiter ? PromptCatalog.RecruiterEmail : PromptCatalog.CoverLetter;
         var country = input.Job.ResolveCountryCode() is { } code ? (guidance ?? CountryGuidance.BuiltIn).Get(code) : null;
         var style = country is null ? "" : $"### CONVENTIONS: {country.Name}; {country.Spelling} spelling; keep it under one page.\n";
         var sent = verified.Take(Prompts.MaxFacts).ToList();
@@ -307,11 +312,19 @@ public sealed class GenerateCoverLetterTool(CountryGuidance? guidance = null) : 
                      $"### MATCHED_SKILLS: {Prompts.List(Prompts.VerifiedSkills(input.Match, verified))}\n" +
                      $"### VERIFIED_FACTS:\n{Prompts.Facts(sent)}\n" + style + Prompts.EndOfData + "\n\n" +
                      "Use only the verified facts; do not invent employers, numbers or degrees. Return JSON: {\"subject\":\"\",\"body\":\"\"}";
-        var response = await context.Llm.CompleteAsync(new LlmRequest(Prompts.Guardrail, [new("user", prompt)], schema, 0.5), cancellationToken);
-        var parsed = LlmJson.Parse<EmailDto>(response.Content);
+        EmailDto parsed;
+        try
+        {
+            (parsed, _) = await context.Llm.AskAsync<EmailDto>(new LlmRequest(Prompts.Guardrail, [new("user", prompt)], schema, 0.5, promptId), cancellationToken);
+        }
+        catch (LlmAnswerException ex)
+        {
+            return ToolResult<GeneratedEmail>.Fail($"The LLM response did not contain both a subject and a body: {ex.Reason}") with { Prompt = promptId };
+        }
+
         if (string.IsNullOrWhiteSpace(parsed.Subject) || string.IsNullOrWhiteSpace(parsed.Body))
         {
-            return ToolResult<GeneratedEmail>.Fail("The LLM response did not contain both a subject and a body.");
+            return ToolResult<GeneratedEmail>.Fail("The LLM response did not contain both a subject and a body.") with { Prompt = promptId };
         }
 
         var (subject, body) = (parsed.Subject, parsed.Body);
@@ -326,7 +339,7 @@ public sealed class GenerateCoverLetterTool(CountryGuidance? guidance = null) : 
         if (letter.SentencesKept == 0)
         {
             return ToolResult<GeneratedEmail>.Fail(
-                $"The draft stated only what no verified fact states, so no {(recruiter ? "email" : "cover letter")} was kept. It said: {Quote(letter.LeftOut)}");
+                $"The draft stated only what no verified fact states, so no {(recruiter ? "email" : "cover letter")} was kept. It said: {Quote(letter.LeftOut)}") with { Prompt = promptId };
         }
 
         // A subject names the role and the employer, so both stand for it; anything else it states must stand in the facts.
@@ -337,13 +350,15 @@ public sealed class GenerateCoverLetterTool(CountryGuidance? guidance = null) : 
 
         var email = new GeneratedEmail(subject.Trim(), letter.Body, letter.LeftOut);
         return ToolResult<GeneratedEmail>.Ok(email,
-            letter.LeftOut.Count == 0 ? $"Drafted \"{email.Subject}\"" : $"Drafted \"{email.Subject}\"; {letter.LeftOut.Count} sentence(s) left out that no verified fact states.");
+            letter.LeftOut.Count == 0 ? $"Drafted \"{email.Subject}\"" : $"Drafted \"{email.Subject}\"; {letter.LeftOut.Count} sentence(s) left out that no verified fact states.")
+            with { Prompt = promptId };
     }
 
     internal static string Quote(IEnumerable<string> sentences) =>
         string.Join(" ", sentences.Take(3).Select(sentence => $"“{(sentence.Length > 160 ? sentence[..159] + "…" : sentence)}”"));
 
-    private sealed record EmailDto(string? Subject, string? Body);
+    // A letter is its subject and its body: an answer without both is of no use.
+    private sealed record EmailDto(string Subject, string Body);
 }
 
 /// <summary>Marker registrations for high-risk tools. They exist in the registry for visibility but agents cannot resolve them.</summary>

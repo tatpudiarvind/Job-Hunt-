@@ -21,7 +21,9 @@ public sealed record InterviewPlan(
     DateTimeOffset UpdatedAt,
     string? WordedBy = null,
     string? WordedByModel = null,
-    IReadOnlyList<string>? BuildNotes = null)
+    IReadOnlyList<string>? BuildNotes = null,
+    // The prompt the outlines were worded with, and its version (interview-outlines@1); none when no model worded them.
+    string? WordedWithPrompt = null)
 {
     public const int MaxNotesLength = 2000;
 
@@ -31,7 +33,8 @@ public sealed record InterviewPlan(
     /// The questions of a new build, with the user's notes kept: a question that is built again keeps its notes, and
     /// one that is no longer built but has notes stays, marked as no longer in the posting.
     /// </summary>
-    public InterviewPlan Rebuilt(int rulesVersion, IReadOnlyList<InterviewQuestion> questions, string? wordedBy, string? wordedByModel, IReadOnlyList<string> notes, DateTimeOffset now)
+    public InterviewPlan Rebuilt(int rulesVersion, IReadOnlyList<InterviewQuestion> questions, string? wordedBy, string? wordedByModel, IReadOnlyList<string> notes, DateTimeOffset now,
+        string? wordedWithPrompt = null)
     {
         var earlier = Questions.ToDictionary(question => question.Id, StringComparer.Ordinal);
         var built = questions.Select(question => earlier.TryGetValue(question.Id, out var before) ? question with { UserNotes = before.UserNotes } : question).ToList();
@@ -40,7 +43,7 @@ public sealed record InterviewPlan(
         return this with
         {
             RulesVersion = rulesVersion, Questions = [.. built, .. kept], BuiltAt = now, UpdatedAt = now,
-            WordedBy = wordedBy, WordedByModel = wordedByModel, BuildNotes = notes
+            WordedBy = wordedBy, WordedByModel = wordedByModel, BuildNotes = notes, WordedWithPrompt = wordedWithPrompt
         };
     }
 

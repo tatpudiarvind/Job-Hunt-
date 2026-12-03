@@ -18,6 +18,7 @@ export const routes: Routes = [
       { path: 'interview-prep', loadComponent: () => import('./features/interview-prep/interview-prep.component').then(m => m.InterviewPrepComponent) },
       { path: 'approvals', loadComponent: () => import('./features/approvals/approvals.component').then(m => m.ApprovalsComponent) },
       { path: 'applications', loadComponent: () => import('./features/applications/applications.component').then(m => m.ApplicationsComponent) },
+      { path: 'insights', loadComponent: () => import('./features/insights/insights.component').then(m => m.InsightsComponent) },
       { path: 'emails', loadComponent: () => import('./features/emails/emails.component').then(m => m.EmailsComponent) },
       { path: 'help', loadComponent: () => import('./features/help/help.component').then(m => m.HelpComponent) },
       { path: 'profile', loadComponent: () => import('./features/profile/profile.component').then(m => m.ProfileComponent) },

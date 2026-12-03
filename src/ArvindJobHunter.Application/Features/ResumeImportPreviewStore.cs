@@ -16,7 +16,8 @@ public sealed record ResumeImportSession(
     DateTimeOffset ExpiresAt,
     IReadOnlyList<ResumeImportSessionItem> Items,
     IReadOnlyDictionary<string, ExtractedResumeField> ProfileFields,
-    ExtractedResumeField? LinkedInUrl);
+    ExtractedResumeField? LinkedInUrl,
+    string? LlmPrompt = null);
 
 /// <summary>
 /// Keeps recent previews so a confirmation can only accept what the preview actually proposed, with the evidence the

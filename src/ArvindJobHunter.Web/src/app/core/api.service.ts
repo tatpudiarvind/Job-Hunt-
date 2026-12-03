@@ -3,9 +3,9 @@ import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../environments/environment';
 import {
-  AgentRun, ApplicationPackage, ApplicationReview, ApplicationTimeline, ApplicationTransitions, ApprovalRequest, AtsEstimate, AuditEvent, CandidateFact, CandidateProfile, ConfirmResumeImportRequest, Dashboard, DataImportResult, DraftedEmail, EmailDraft, ExecutionReceipt,
-  GoogleOAuthSettings, GoogleStatus, InterviewPlan, InterviewPrepPlan, InterviewRequest, Job, JobApplication, JobDiscoveryResult, JobPipelineResult, JobPostingDraft, JobSearchPreferences, JobSearchPreferencesUpdate, MasterResumeUploadResult,
-  OfferNote, OfferNoteRequest,
+  AgentRun, AnalyticsReport, ApplicationPackage, ApplicationReview, ApplicationTimeline, ApplicationTransitions, ApprovalRequest, AtsEstimate, AuditEvent, CandidateFact, CandidateProfile, ConfirmResumeImportRequest, Dashboard, DataImportResult, DiagnosticsReport, DraftedEmail, EmailDraft, ExecutionReceipt,
+  GoogleOAuthSettings, GoogleStatus, InterviewPlan, InterviewPrepPlan, InterviewRequest, Job, JobApplication, JobDiscoveryResult, JobPipelineResult, JobPostingDraft, JobSearchPreferences, JobSearchPreferencesUpdate, LlmPrice, LlmUsageReport, MasterResumeUploadResult,
+  OfferNote, OfferNoteRequest, ReasonChoice,
   LinkedInExport, LinkedInReviewRequest, PortfolioReview, PortfolioReviewSummary, ProfileReview, ProfileReviewSummary, SuggestionStatus,
   ResumeChangeDecision, ResumeImportPreview, ResumeImportResult, ResumePreview, ResumeReview, ResumeVersion, Settings, SimilarFacts, SkillDemandReport, CountryProfile, SubmissionPackage, SiteSetting, SponsorshipStatus
 } from './models';
@@ -88,7 +88,12 @@ export class ApiService {
   setRecruiterContact(id: string, status: string, name: string | null, email: string | null, source: string | null) {
     return firstValueFrom(this.http.put<Job>(`${this.base}/jobs/${id}/recruiter-contact`, { status, name, email, source }));
   }
-  dismissJob(id: string) { return this.post<Job>(`/jobs/${id}/dismiss`); }
+  /** Dismisses a job, with the reason the user gave, if any; a note goes only with a reason. */
+  dismissJob(id: string, reason: { code: string | null; note: string | null } | null = null) {
+    return this.post<Job>(`/jobs/${id}/dismiss`, reason?.code ? { reasonCode: reason.code, note: reason.note } : {});
+  }
+  /** The reasons a user can give for dismissing a job. */
+  dismissalReasons() { return this.get<ReasonChoice[]>('/jobs/dismissal-reasons'); }
   setJobCountry(id: string, countryCode: string | null) { return firstValueFrom(this.http.put<Job>(`${this.base}/jobs/${id}/country`, { countryCode })); }
   /** The user's own status for what the posting says about sponsorship. With `status` null the posting's own words count again. */
   setJobSponsorship(id: string, status: SponsorshipStatus | null, note: string | null) { return this.put<Job>(`/jobs/${id}/sponsorship`, { status, note }); }
@@ -102,9 +107,23 @@ export class ApiService {
   saveOffer(applicationId: string, offer: OfferNoteRequest) { return this.put<OfferNote>(`/applications/${applicationId}/offer`, offer); }
   deleteOffer(applicationId: string) { return this.delete(`/applications/${applicationId}/offer`); }
   applicationTimeline(applicationId: string) { return this.get<ApplicationTimeline>(`/applications/${applicationId}/timeline`); }
+  /** The figures of the jobs found from `from` (included) to `to` (not included), counted from the records. */
+  analytics(from: Date, to: Date) {
+    return this.get<AnalyticsReport>(`/analytics?from=${encodeURIComponent(from.toISOString())}&to=${encodeURIComponent(to.toISOString())}`);
+  }
+  /** The calls to the AI provider by month, model and prompt, with a cost only where a price was entered. */
+  llmUsage() { return this.get<LlmUsageReport>('/llm-usage'); }
+  /** Replaces the prices with these. */
+  saveLlmPrices(prices: LlmPrice[]) { return this.put<LlmUsageReport>('/llm-usage/prices', { prices }); }
+  /** The setup check of this installation. No call is made to the AI provider. */
+  diagnostics() { return this.get<DiagnosticsReport>('/diagnostics'); }
+  /** The checks, the settings without secrets and the end of the log with secrets taken out, as a file. */
+  diagnosticsBundle() { return firstValueFrom(this.http.get(`${this.base}/diagnostics/bundle`, { responseType: 'blob' })); }
   applicationReview(id: string) { return this.get<ApplicationReview>(`/applications/${id}/review`); }
   createApplicationPackage(id: string) { return this.post<ApplicationPackage>(`/applications/${id}/packages`); }
   transitionApplication(id: string, status: string, reason: string | null) { return this.post<JobApplication>(`/applications/${id}/transition`, { status, reason }); }
+  /** Why a closed application closed, as the user says; with `reasonCode` null the reason is cleared. */
+  setClosingReason(id: string, reasonCode: string | null, note: string | null) { return this.put<JobApplication>(`/applications/${id}/closing-reason`, { reasonCode, note }); }
   dueFollowUps() { return this.get<JobApplication[]>('/applications/follow-ups/due'); }
   scheduleFollowUp(id: string, dueAt: string, note: string | null) { return firstValueFrom(this.http.put<JobApplication>(`${environment.apiBaseUrl}/api/applications/${id}/follow-up`, { dueAt, note })); }
   clearFollowUp(id: string) { return firstValueFrom(this.http.delete<JobApplication>(`${environment.apiBaseUrl}/api/applications/${id}/follow-up`)); }

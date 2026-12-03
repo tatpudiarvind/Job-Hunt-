@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 namespace ArvindJobHunter.Logging;
 
 /// <summary>Masks secrets that must never reach a log file, whatever component produced the message.</summary>
-internal static partial class LogRedactor
+public static partial class LogRedactor
 {
     public const string Mask = "***";
 

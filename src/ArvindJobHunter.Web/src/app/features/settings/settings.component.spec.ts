@@ -48,7 +48,9 @@ describe('SettingsComponent', () => {
       sites: vi.fn().mockResolvedValue([]),
       uploadMasterResume: vi.fn(),
       importData: vi.fn(),
-      updateJobSearchPreferences: vi.fn().mockResolvedValue(preferences)
+      updateJobSearchPreferences: vi.fn().mockResolvedValue(preferences),
+      llmUsage: vi.fn().mockResolvedValue({ months: [], prices: [] }),
+      diagnostics: vi.fn().mockResolvedValue({ checkedAt: '2026-12-01T09:00:00Z', appVersion: '1.0.0', runtime: '.NET 10', operatingSystem: 'Windows', checks: [] })
     };
     notify = { success: vi.fn(), info: vi.fn(), error: vi.fn(), confirm: vi.fn().mockResolvedValue(true) };
     // An account created before recovery codes existed: the API says that it has none.

@@ -12,8 +12,27 @@ public sealed record JobApplication(
     IReadOnlyList<ApplicationTransition> History,
     DateTimeOffset? FollowUpDueAt = null,
     string? FollowUpNote = null,
-    DateTimeOffset? FollowUpProposedFor = null)
+    DateTimeOffset? FollowUpProposedFor = null,
+    // Why the application closed, if the user said; only an application that is closed has one.
+    OutcomeReason? ClosingReason = null)
 {
+    /// <summary>The statuses that end an application: the employer said no, the user withdrew, or it was closed.</summary>
+    public static readonly IReadOnlySet<ApplicationStatus> ClosedStatuses = new HashSet<ApplicationStatus>
+    {
+        ApplicationStatus.REJECTED, ApplicationStatus.WITHDRAWN, ApplicationStatus.CLOSED
+    };
+
+    /// <summary>Whether the application has ended. A method, so that it is not written to the data file.</summary>
+    public bool IsClosed() => ClosedStatuses.Contains(Status);
+
+    /// <summary>Records why the application closed, or with none, forgets it. It is the user's word, not a move.</summary>
+    /// <exception cref="InvalidOperationException">The application is not closed.</exception>
+    public JobApplication WithClosingReason(OutcomeReason? reason)
+    {
+        if (!IsClosed()) throw new InvalidOperationException($"Only a closed application has a reason; this one is {Status}.");
+        return this with { ClosingReason = reason, UpdatedAt = DateTimeOffset.UtcNow };
+    }
+
     private static readonly Dictionary<ApplicationStatus, ApplicationStatus[]> Allowed = new()
     {
         [ApplicationStatus.DISCOVERED] = [ApplicationStatus.MATCHED, ApplicationStatus.CLOSED],

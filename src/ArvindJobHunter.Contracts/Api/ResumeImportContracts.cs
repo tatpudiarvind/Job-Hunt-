@@ -12,7 +12,8 @@ public sealed record FactProvenanceResponse(
     string Method,
     string? LlmProvider,
     string? LlmModel,
-    DateTimeOffset ImportedAt);
+    DateTimeOffset ImportedAt,
+    string? LlmPrompt = null);
 
 /// <summary>A candidate fact as returned by the API. <c>NeedsReview</c> marks a document fact the user has not verified.</summary>
 public sealed record CandidateFactResponse(

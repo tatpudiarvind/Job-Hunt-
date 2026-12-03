@@ -56,3 +56,40 @@ No provider is asked for the keyword estimate or the comparison of a master with
 Text from outside (a posting, the resume of an import) is put between markers in a prompt. In the resume of an import every kind of line break becomes a plain one and a run of three or more `#` anywhere becomes two, as in the LinkedIn review, so the text cannot write the marker that ends it; in a posting such a run becomes one `#`.
 
 Providers never receive OAuth tokens, passwords, the recovery code or the Worker secret, and they cannot invoke high-risk actions. Known gap: contact details in the resume text are not masked before it is sent. The match score no longer comes from a provider ([IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md), risk R8).
+
+## Answers of the wrong shape
+
+Every feature reads the provider's answer as the shape it asked for (`Application/Features/LlmAnswer.cs`): the JSON object in the text, with each part it requires present and not null, and every part of its kind. A model may write a number as a string ("85"); nothing else is bent to fit. An answer that is not of the shape is refused with the reason, such as "The AI provider's answer could not be used: it has no requiredSkills." Nothing of it is used, and nothing is filled in for what it lacks.
+
+| Prompt | Required parts | When the answer is refused |
+|---|---|---|
+| `job-analysis` | `requiredSkills` (the other parts may be left out) | The analysis fails with the reason. |
+| `resume-changes` | `changes` | No change is proposed; the reason is shown. |
+| `cover-letter`, `recruiter-email` | `subject` and `body` | No draft is kept: "The LLM response did not contain both a subject and a body: …". |
+| `resume-import` | none: a model leaves out what the resume does not state | An answer that is no JSON object, or has a part of another kind, is read with the built-in rules instead, and the page says that the resume text was sent. |
+| `linkedin-suggestions` | `suggestions` | Only the built-in rules draft suggestions; the review's notes say why and what was sent. |
+| `interview-outlines` | `outlines` | The outlines keep your facts' own words; the plan's notes say why and what was sent. |
+
+The answers of the Demo provider are read the same way.
+
+## Retries and time limits
+
+A call that fails in a way that may pass is tried again: a `408` or `429` answer, a `5xx` answer other than `501` and `505`, no answer in time, and no connection. Every other answer, a redirect, and an answer that is no chat completion fail at once. The waits between attempts are 1 second, then 2, or what the provider's `Retry-After` asks for. The limits come from configuration and are kept within bounds when read (`Program.cs`):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `Llm:MaxRetries` | `2` | The most attempts made again after the first (0 to 5). |
+| `Llm:AttemptTimeoutSeconds` | `100` | How long one attempt may take (5 to 600). |
+| `Llm:CallTimeoutSeconds` | `120` | How long the whole call may take, its attempts and waits included (5 to 1800). |
+
+A wait that would end after the call's time is not waited for: the call fails then, and the message says how long the provider asked to wait. When a call fails after more than one attempt, the message says how many were made ("It was tried 3 times."). A request the user cancels is not tried again. The Demo provider makes no call and is not tried again.
+
+## Prompt versions
+
+Each prompt has a name and a version, listed in `PromptCatalog` (`Application/Abstractions/ILlmProvider.cs`): `job-analysis`, `resume-changes`, `cover-letter`, `recruiter-email`, `resume-import`, `linkedin-suggestions` and `interview-outlines`, all at version 1. Whoever changes the words of a prompt, the shape of the answer it asks for included, raises its version there, so that what the new words produced is told apart from what the old ones did. The prompt and version, such as `job-analysis@1`, are recorded with what the answer produced: on the tool call in the Activity page (`agent-runs.json`), on a fact imported with a model (`provenance[].llmPrompt`), on a LinkedIn review (`llmPrompt`) and on an interview plan (`wordedWithPrompt`) ([json-storage.md](json-storage.md)). The log names the prompt of each request.
+
+## Usage and cost
+
+Every call that went out to a provider is counted on this computer, in `llm-usage.json`, by month, provider, model and prompt: how it ended (answered, answered in the wrong shape, or failed), how many attempts were made again, and the tokens the provider reported in its answer (`usage.prompt_tokens`, `usage.completion_tokens`). No text of a prompt or an answer is kept there. A call that was not made, because the provider has no key or its address may not be used, is not counted, nor is a call the user cancelled, nor one to the Demo provider. Failing to count a call never fails the call.
+
+`GET /api/llm-usage` reports the months, and **AI usage** in Settings shows them. A cost is shown only for a provider and model that the user has entered a price for (`PUT /api/llm-usage/prices`: per million input and output tokens, with a currency of up to 8 characters; the request replaces every price). The app has no price list of its own and converts no currency: costs are added up for each currency apart, and the calls of models without a price are counted as such.

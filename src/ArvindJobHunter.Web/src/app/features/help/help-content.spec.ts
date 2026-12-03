@@ -46,4 +46,13 @@ describe('Help content', () => {
     expect(modes.answer).toContain('Live mode writes the document, uses Gmail or submits the application form in the browser');
     expect(modes.answer).toContain('The mode does not choose who analyses jobs and writes the proposals.');
   });
+
+  it('finds the setup check, Insights and AI usage when asked in the words of their pages', () => {
+    expect(queryHelpArticles(HELP_ARTICLES, 'diagnostics file')[0].id).toBe('setup-check');
+    expect(queryHelpArticles(HELP_ARTICLES, 'Something does not work')[0].id).toBe('setup-check');
+    expect(queryHelpArticles(HELP_ARTICLES, 'What do the Insights figures count?')[0].id).toBe('insights');
+    expect(queryHelpArticles(HELP_ARTICLES, 'response rate')[0].id).toBe('insights');
+    expect(queryHelpArticles(HELP_ARTICLES, 'AI usage cost')[0].id).toBe('ai-usage');
+    expect(queryHelpArticles(HELP_ARTICLES, 'tokens')[0].id).toBe('ai-usage');
+  });
 });

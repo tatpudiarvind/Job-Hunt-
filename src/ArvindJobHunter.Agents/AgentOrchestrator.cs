@@ -334,22 +334,25 @@ public sealed class AgentOrchestrator(
         var verified = await facts.ListVerifiedAsync(cancellationToken);
         var saved = (searchPreferences is null ? new JobSearchPreferences() : await searchPreferences.GetAsync(cancellationToken)).Normalized();
         var profile = await profiles.GetCurrentAsync(cancellationToken);
+        var effective = EffectiveJobSearchPreferences.From(saved, discoveryDefaults);
         var match = await InvokeAsync<MatchJobInput, JobMatch>(session, "MatchJobTool",
-            new MatchJobInput(latest.WithAnalysis(analysis), analysis, verified, EffectiveJobSearchPreferences.From(saved, discoveryDefaults), saved.SponsorshipMode, profile?.CurrentRole, DateTimeOffset.UtcNow),
+            new MatchJobInput(latest.WithAnalysis(analysis), analysis, verified, effective, saved.SponsorshipMode, profile?.CurrentRole, DateTimeOffset.UtcNow),
             cancellationToken);
         if (!match.Succeeded || match.Value is null) throw new InvalidOperationException($"Job matching failed: {match.Error ?? "no output"}");
         var scored = match.Value;
+        // The role the title matched, as the user's roles stand now; kept on the job so that it can be counted by role.
+        var family = RoleFamilyMatch.FamilyOf(scored, effective.RoleFamilies);
         // The analysis and the match are written onto the job as it is stored now, so that what was saved meanwhile
         // (a sponsorship status the user set, a recruiter contact, a country) is kept, and a job that was deleted
         // meanwhile is not brought back. A job the user dismissed meanwhile stays dismissed, and a new score alone
-        // brings no dismissed job back: only analysing it does.
+        // brings no dismissed job back: only analysing it does, and then the reason it was dismissed for goes.
         // From which score a job counts as qualified is the user's setting; the configuration gives the starting value.
         var threshold = JobFitScoring.QualifyingScore(saved.MinimumFitScore, session.Settings.QualificationThreshold);
         job = await jobs.UpdateAsync(job.Id, stored =>
         {
-            var matched = stored.WithAnalysis(analysis).WithMatch(scored, threshold);
+            var matched = stored.WithAnalysis(analysis).WithMatch(scored, threshold) with { RoleFamily = family };
             var staysDismissed = stored.Status == JobStatus.DISMISSED && (!analysedNow || statusAtStart != JobStatus.DISMISSED);
-            return staysDismissed ? matched with { Status = JobStatus.DISMISSED } : matched;
+            return staysDismissed ? matched with { Status = JobStatus.DISMISSED } : matched with { Dismissal = null };
         }, cancellationToken) ?? throw new JobDeletedDuringRunException();
         logger.LogInformation("Job {JobId} scored {Score}/100 against threshold {Threshold} → {Status} (matched: {Matched}; missing: {Missing})",
             job.Id, scored.Score, threshold, job.Status,

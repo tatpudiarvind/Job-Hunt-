@@ -71,6 +71,26 @@ public sealed class EvidenceGuardTests
     }
 
     [Fact]
+    public async Task AChangeThatLeavesOutAPart_IsJudgedOnItsOwn_AndTheAnswerIsNotRefusedForIt()
+    {
+        // Models leave out what they have nothing for. A change without evidence is left out as one without evidence,
+        // and one without a section is filed under GENERAL; the others are still proposed.
+        var llm = new ScriptedLlm($$"""
+            {"changes":[
+              {{Change(Summary, "Backend engineer with nine years of C# experience.", "CandidateFact:C#")}},
+              {"section":"SUMMARY","oldText":"{{Summary}}","newText":"Led a team of twenty engineers."},
+              {"oldText":"C#, Azure","newText":"C#, Azure (in production)","evidence":["CandidateFact:Azure"]}]}
+            """);
+
+        var result = await CustomizeAsync(llm, MatchedJob(matchedSkills: ["C#", "Azure"]), Resume(Summary, "Skills", "C#, Azure"), Verified("SKILL", "C#"), Verified("SKILL", "Azure"));
+
+        Assert.True(result.Succeeded);
+        Assert.Equal([("SUMMARY", "Backend engineer with nine years of C# experience."), ("GENERAL", "C#, Azure (in production)")],
+            result.Value!.Changes.Select(change => (change.Section, change.NewText)));
+        Assert.Equal(1, result.Value.WithoutEvidence);
+    }
+
+    [Fact]
     public async Task AResumeChange_IsLeftOut_WhenItsOriginalTextIsNotInTheResume()
     {
         var llm = new ScriptedLlm(Changes(

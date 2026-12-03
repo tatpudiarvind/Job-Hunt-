@@ -140,6 +140,9 @@ With the API running, this script validates a representative end-to-end path inc
 - approval and execution behavior, and the application moving to `APPROVED` with the approval
 - idempotency checks
 - the moves the board may offer (`GET /api/applications/transitions`)
+- dismissing a job with a reason from its list, and the refusal of a reason the list does not have
+- the Insights figures of this run's jobs, and that every move in their histories has its audit event and every audit event its move (`GET /api/analytics`)
+- the setup check: no failure of the data folder or the data files (`GET /api/diagnostics`)
 - audit coverage
 - logout flow
 
@@ -151,7 +154,21 @@ The script signs up, or signs in as, a fixed test account and adds a job on ever
 
 ## 8. Continuous Integration
 
-`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`: `npm ci`, the Vitest suite, the Angular build, `dotnet build`, the .NET tests (with Chromium installed so the Worker's browser tests run), a NuGet vulnerability check and `npm audit`. Run the same commands locally before opening a pull request.
+`.github/workflows/ci.yml` runs on every pull request and on pushes to `main`: `npm ci`, the Vitest suite, the Angular build, `dotnet build`, the .NET tests (with Chromium installed so the Worker's browser tests run), a NuGet vulnerability check and `npm audit`. After the tests, a smoke-test step starts the API built by the run, in DEMO mode with the Demo provider and on a fresh data directory, waits for `/health`, and runs `scripts/smoke-test.ps1` against it; the API is stopped afterwards whatever the result. Run the same commands locally before opening a pull request.
+
+The Angular CLI's usage analytics are switched off for this workspace (`"cli": { "analytics": false }` in `angular.json`), so neither a build nor CI asks about them or sends any. The app itself sends no telemetry ([ADR-010](adr/ADR-010-no-telemetry.md)).
+
+### AI provider calls
+
+How long a call to the AI provider may take, and how often a failure that may pass is tried again, is configuration (`appsettings.json` or environment variables such as `Llm__MaxRetries`):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `Llm:MaxRetries` | `2` | Attempts made again after a `408`, `429` or `5xx` answer (but `501` and `505`), no answer in time, or no connection (0 to 5). |
+| `Llm:AttemptTimeoutSeconds` | `100` | How long one attempt may take (5 to 600). |
+| `Llm:CallTimeoutSeconds` | `120` | How long a call may take, its attempts and the waits between them included (5 to 1800). |
+
+Values outside the bounds are brought within them. See [llm-provider.md](llm-provider.md) for what is tried again and what is counted.
 
 ---
 

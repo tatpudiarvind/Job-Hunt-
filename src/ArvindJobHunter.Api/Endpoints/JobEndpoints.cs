@@ -241,8 +241,20 @@ public static class JobEndpoints
         group.MapGet("/{id:guid}/country-profile", async Task<IResult> (Guid id, JobService service, CountryGuidance guidance, CancellationToken ct) =>
             await service.GetAsync(id, ct) is { } job ? Results.Ok(guidance.Get(job.ResolveCountryCode())) : Results.NotFound());
 
-        group.MapPost("/{id:guid}/dismiss", async Task<IResult> (Guid id, ClaimsPrincipal user, JobService service, CancellationToken ct) =>
-            await service.DismissAsync(id, user.UserId(), ct) is { } job ? Results.Ok(job) : Results.NotFound());
+        // A reason is the user's to give or not: without a body the job is dismissed with none, as before.
+        group.MapPost("/{id:guid}/dismiss", async Task<IResult> (Guid id, DismissJobRequest? request, ClaimsPrincipal user, JobService service, CancellationToken ct) =>
+        {
+            try
+            {
+                return await service.DismissAsync(id, user.UserId(), ct, request?.ReasonCode, request?.Note) is { } job ? Results.Ok(job) : Results.NotFound();
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.ValidationProblem(new Dictionary<string, string[]> { [ex.ParamName == "note" ? "note" : "reasonCode"] = [ex.Message.Split(" (Parameter")[0]] });
+            }
+        });
+
+        group.MapGet("/dismissal-reasons", () => OutcomeReasons.Dismissal.Select(choice => new ReasonChoiceResponse(choice.Code, choice.Label)).ToList());
 
         group.MapDelete("/{id:guid}", async Task<IResult> (Guid id, ClaimsPrincipal user, JobService service, CancellationToken ct) =>
             await service.DeleteAsync(id, user.UserId(), ct) ? Results.NoContent() : Results.NotFound());

@@ -13,7 +13,8 @@ public sealed class FollowUpProposalHostedService(
     IServiceScopeFactory scopes,
     IConfiguration configuration,
     ILogger<FollowUpProposalHostedService> logger,
-    TimeProvider? clock = null) : BackgroundService
+    TimeProvider? clock = null,
+    FollowUpTaskStatus? status = null) : BackgroundService
 {
     public const int DefaultMinutes = 60;
     public const int FewestMinutes = 5;
@@ -22,6 +23,7 @@ public sealed class FollowUpProposalHostedService(
     protected override Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var (proposeDrafts, every) = ReadSettings(configuration, logger);
+        status?.Started(proposeDrafts, every);
         if (!proposeDrafts)
         {
             logger.LogInformation("Follow-up drafts are not proposed for due reminders: FollowUps:ProposeDrafts is off");
@@ -35,8 +37,17 @@ public sealed class FollowUpProposalHostedService(
 
     private async Task ProposeOnceAsync(CancellationToken cancellationToken)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<FollowUpProposalService>().ProposeDueAsync(cancellationToken);
+        try
+        {
+            await using var scope = scopes.CreateAsyncScope();
+            await scope.ServiceProvider.GetRequiredService<FollowUpProposalService>().ProposeDueAsync(cancellationToken);
+            status?.Ran((clock ?? TimeProvider.System).GetUtcNow(), null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            status?.Ran((clock ?? TimeProvider.System).GetUtcNow(), ex.Message);
+            throw;
+        }
     }
 
     /// <summary>

@@ -21,11 +21,13 @@ import { ProgressBarModule } from 'primeng/progressbar';
 import { AccountRecoveryComponent } from './account-recovery.component';
 import { JobSearchPreferencesComponent } from './job-search-preferences.component';
 import { LlmNoticeComponent } from '../../shared/llm-notice.component';
+import { LlmUsageComponent } from './llm-usage.component';
+import { SetupCheckComponent } from './setup-check.component';
 
 @Component({
   selector: 'app-settings',
   standalone: true,
-  imports: [ButtonModule, InputTextModule, TooltipModule, ProgressBarModule, DecimalPipe, FormsModule, RouterLink, AccordionModule, SelectModule, RadioButtonModule, PageHeaderComponent, StatusChipComponent, LoadingSkeletonComponent, AccountRecoveryComponent, JobSearchPreferencesComponent, LlmNoticeComponent],
+  imports: [ButtonModule, InputTextModule, TooltipModule, ProgressBarModule, DecimalPipe, FormsModule, RouterLink, AccordionModule, SelectModule, RadioButtonModule, PageHeaderComponent, StatusChipComponent, LoadingSkeletonComponent, AccountRecoveryComponent, JobSearchPreferencesComponent, LlmNoticeComponent, LlmUsageComponent, SetupCheckComponent],
   template: `
     <div class="page">
       <app-page-header eyebrow="Configuration" title="Settings" icon="settings" subtitle="Control how far the assistant is allowed to go. Changes take effect immediately." />
@@ -277,6 +279,8 @@ import { LlmNoticeComponent } from '../../shared/llm-notice.component';
             <app-account-recovery />
           </div>
         </div>
+        <app-setup-check />
+        <app-llm-usage />
       } @else if (!error()) { <app-loading-skeleton variant="form" [rows]="5" label="Loading settings" /> }
     </div>
   `,

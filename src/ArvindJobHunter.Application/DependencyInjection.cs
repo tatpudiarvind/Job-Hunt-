@@ -45,6 +45,9 @@ public static class DependencyInjection
         services.AddScoped<OfferNoteService>();
         services.AddScoped<InterviewPlanService>();
         services.AddScoped<ApplicationTimelineService>();
+        services.AddScoped<AnalyticsService>();
+        // One for the app: the AI provider's adapter counts every call through it.
+        services.AddSingleton<LlmUsageService>();
         services.AddSingleton<ILocalAuthenticationService, LocalAuthenticationService>();
         services.AddSingleton<IExternalActionGuard, ExternalActionGuard>();
         return services;

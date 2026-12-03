@@ -56,7 +56,7 @@ const VIEWS: readonly ApplicationsView[] = ['board', 'list', 'offers'];
       }
       @case ('board') {
         <app-application-board [applications]="applications()" [transitions]="transitions()!" [jobs]="jobs()" [offers]="offersById()" [moving]="moving()" [disabled]="busy() || moving() !== null"
-          (move)="move($event)" (details)="showDetails($event.id)" />
+          (move)="move($event)" (details)="showDetails($event.id)" (reason)="giveClosingReason($event)" />
       }
       @default {
       <p-accordion [multiple]="true" [(value)]="openPanels">
@@ -87,6 +87,14 @@ const VIEWS: readonly ApplicationsView[] = ['board', 'list', 'offers'];
                     <button pButton [disabled]="busy() || !nextStatus[app.id]" (click)="transition(app)">Update</button>
                   </div>
                   @if (nextStatus[app.id] && setByTheApp(nextStatus[app.id]); as hint) { <span class="muted small" data-testid="move-hint">{{ hint }}</span> }
+                  @if (isClosed(app)) {
+                    <div class="row wrap closing" data-testid="closing-reason">
+                      @if (app.closingReason; as r) {
+                        <span class="small">Reason it closed: <strong>{{ closingLabel(r.code) }}</strong>@if (r.note) { · {{ r.note }} }</span>
+                      } @else { <span class="small muted">No reason recorded.</span> }
+                      <button pButton text type="button" [disabled]="busy()" (click)="giveClosingReason(app)">{{ app.closingReason ? 'Change reason' : 'Add a reason' }}</button>
+                    </div>
+                  }
                   <div class="row wrap">
                     <a pButton text [routerLink]="['/jobs', app.jobId]">Open job<span class="material-symbols-rounded">arrow_forward</span></a>
                     @if (app.resumeVersionId) {
@@ -229,6 +237,28 @@ export class ApplicationsComponent {
 
   /** When the app also sets this status by itself, and what setting it by hand does not do. */
   setByTheApp(status: string): string | null { return this.transitions()?.setByTheApp[status] ?? null; }
+
+  /** Whether the application stands in the Closed stage, where it can be given the reason it closed. */
+  isClosed(app: JobApplication): boolean {
+    return (this.transitions()?.stages.find(stage => stage.key === 'CLOSED')?.statuses ?? []).includes(app.status);
+  }
+
+  closingLabel(code: string): string { return (this.transitions()?.closingReasons ?? []).find(choice => choice.code === code)?.label ?? code; }
+
+  /** Asks the user why the application closed. Nothing is saved when they cancel or change nothing. */
+  async giveClosingReason(app: JobApplication): Promise<void> {
+    const before = app.closingReason ?? null;
+    const answer = await this.notify.chooseReason({
+      title: before ? 'Change the reason it closed' : 'Why did it close?', icon: 'sell', confirmLabel: 'Save reason',
+      message: `${this.jobTitle(app.jobId)} was ${statusLabel(app.status).toLowerCase()}.`,
+      choices: this.transitions()?.closingReasons ?? [], current: before
+    });
+    if (!answer || (answer.code === (before?.code ?? null) && answer.note === (before?.note ?? null))) return;
+    await this.run(async () => {
+      await this.api.setClosingReason(app.id, answer.code, answer.note);
+      this.notify.success(answer.code ? 'Reason saved.' : 'Reason cleared.');
+    });
+  }
   readonly error = signal('');
   readonly busy = signal(false);
   readonly loaded = signal(false);

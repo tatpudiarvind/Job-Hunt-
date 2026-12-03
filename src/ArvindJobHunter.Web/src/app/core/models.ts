@@ -155,7 +155,16 @@ export interface Job {
    * stands on. A job that was added by hand has none of these.
    */
   externalId?: string | null; postedAt?: string | null; lastSeenAt?: string | null; lastCheckedAt?: string | null;
+  /** Why the user dismissed the job, when they said. Cleared when the job is taken up again. */
+  dismissal?: OutcomeReason | null;
+  /** The role family of the user's that the title matched when the job was found or analysed; none for older jobs. */
+  roleFamily?: string | null;
 }
+
+/** Why a job was dismissed or an application closed, as the user said it: never worked out by the app. */
+export interface OutcomeReason { code: string; note: string | null; at: string; }
+/** A reason the user can give, with the words it is shown in. */
+export interface ReasonChoice { code: string; label: string; }
 
 /**
  * Whether the posting was gone from its source when the source was last read in full: a search listed it there
@@ -214,12 +223,17 @@ export interface JobApplication {
   followUpDueAt?: string | null; followUpNote?: string | null;
   /** The due time the app proposed a follow-up draft for. */
   followUpProposedFor?: string | null;
+  /** Why a closed application closed, when the user said. */
+  closingReason?: OutcomeReason | null;
 }
 
 /** A column of the application board: the statuses of one part of the pipeline. */
 export interface ApplicationStage { key: string; label: string; statuses: string[]; }
-/** The moves the state machine allows from each status, the stages of the board, and what the app sets by itself. */
-export interface ApplicationTransitions { moves: Record<string, string[]>; stages: ApplicationStage[]; setByTheApp: Record<string, string>; }
+/**
+ * The moves the state machine allows from each status, the stages of the board, what the app sets by itself, and
+ * the reasons a user can give for an application that closed.
+ */
+export interface ApplicationTransitions { moves: Record<string, string[]>; stages: ApplicationStage[]; setByTheApp: Record<string, string>; closingReasons: ReasonChoice[]; }
 
 export type OfferPayPeriod = 'YEAR' | 'MONTH' | 'DAY' | 'HOUR';
 export type OfferWorkMode = 'REMOTE' | 'HYBRID' | 'ONSITE';
@@ -235,6 +249,52 @@ export type OfferNoteRequest = Omit<OfferNote, 'applicationId' | 'jobId' | 'crea
 /** One thing that happened to an application, or is still to come, with the record it comes from. */
 export interface TimelineEntry { at: string; kind: string; title: string; detail: string | null; source: string; sourceId: string; upcoming: boolean; }
 export interface ApplicationTimeline { applicationId: string; jobId: string; entries: TimelineEntry[]; }
+
+/** A count out of a total; `percent` only when the total is at least the report's minimum, otherwise too few to compare. */
+export interface Ratio { count: number; of: number; percent: number | null; }
+/** A stage of the funnel: the applications that got at least this far, and those that got no further. */
+export interface FunnelStage { key: string; label: string; reached: number; stoppedHere: number; fromPrevious: Ratio | null; jobIds: string[]; }
+export interface ResponseFigures {
+  applied: number; responses: Ratio; replies: number; rejections: number; interviews: Ratio; offers: Ratio; replyJobIds: string[]; rejectionJobIds: string[];
+}
+export interface GroupFigures { label: string; found: number; applied: number; responses: Ratio; interviews: Ratio; offers: number; jobIds: string[]; }
+/** How often a reason was given; `code` null for the jobs or applications with none. */
+export interface ReasonCount { code: string | null; label: string; count: number; jobIds: string[]; }
+export interface StageCount { key: string; label: string; count: number; jobIds: string[]; }
+export interface UnmatchedMove { applicationId: string; jobId: string; from: string | null; to: string; at: string; }
+export interface UnmatchedEvent { eventId: string; applicationId: string; jobId: string; to: string; at: string; }
+/** The moves of the applications counted, checked against the audit log. The lists hold the latest; the counts hold all. */
+export interface AuditReconciliation {
+  applications: number; moves: number; events: number;
+  movesWithoutEventCount: number; movesWithoutEvent: UnmatchedMove[];
+  eventsWithoutMoveCount: number; eventsWithoutMove: UnmatchedEvent[];
+  eventsOfApplicationsNoLongerStored: number;
+}
+export interface AnalyticsJob {
+  jobId: string; applicationId: string | null; title: string; company: string; foundAt: string; status: string; applicationStatus: string | null; furthestStage: string | null;
+}
+/** The figures of the jobs found from `from` (included) to `to` (not included), counted from the records on request. */
+export interface AnalyticsReport {
+  from: string; to: string; minimumForRate: number; jobsFound: number; funnel: FunnelStage[]; responses: ResponseFigures;
+  bySource: GroupFigures[]; byRoleFamily: GroupFigures[]; byCountry: GroupFigures[]; byResume: GroupFigures[];
+  dismissalReasons: ReasonCount[]; closingReasons: ReasonCount[]; rejectedAfter: StageCount[];
+  skillDemand: SkillDemandReport; reconciliation: AuditReconciliation; jobs: AnalyticsJob[];
+}
+
+/** What the user pays a provider for a model, per million tokens sent (input) and received (output). */
+export interface LlmPrice { provider: string; model: string; inputPerMillion: number; outputPerMillion: number; currency: string; }
+/** The calls of a month for one model and prompt. `cost` only from a price the user entered. */
+export interface LlmUsageLine {
+  provider: string; model: string; prompt: string; calls: number; answered: number; unusable: number; failed: number; retries: number;
+  promptTokens: number; completionTokens: number; cost: number | null; currency: string | null;
+}
+export interface LlmCost { currency: string; amount: number; }
+export interface LlmUsageMonth { month: string; calls: number; promptTokens: number; completionTokens: number; costs: LlmCost[]; unpricedLines: number; lines: LlmUsageLine[]; }
+export interface LlmUsageReport { months: LlmUsageMonth[]; prices: LlmPrice[]; }
+
+/** One part of the installation as the setup check found it. OFF: not set up, and it need not be. */
+export interface DiagnosticCheck { key: string; title: string; status: 'OK' | 'WARN' | 'FAIL' | 'OFF'; detail: string; }
+export interface DiagnosticsReport { checkedAt: string; appVersion: string; runtime: string; operatingSystem: string; checks: DiagnosticCheck[]; }
 
 export interface ApprovalRequest {
   id: string; actionType: string; targetType: string; targetId: string; payloadHash: string; summary: string; mode: ExecutionMode;
@@ -295,7 +355,7 @@ export interface EmailDraft {
 /** A drafted recruiter email, with the sentences of the model's draft that were left out and why. */
 export type DraftedEmail = EmailDraft & { notes?: string[] };
 
-export interface AgentToolCall { toolName: string; inputSummary: string; outputSummary: string; succeeded: boolean; at: string; durationMs: number; }
+export interface AgentToolCall { toolName: string; inputSummary: string; outputSummary: string; succeeded: boolean; at: string; durationMs: number; /** The prompt and its version the tool asked the AI provider with. */ prompt?: string | null; }
 export interface AgentRun {
   id: string; agentName: string; workflow: string; jobId: string | null; status: 'RUNNING' | 'COMPLETED' | 'FAILED'; mode: ExecutionMode;
   startedAt: string; completedAt: string | null; error: string | null; llmProvider: string; toolCalls: AgentToolCall[];

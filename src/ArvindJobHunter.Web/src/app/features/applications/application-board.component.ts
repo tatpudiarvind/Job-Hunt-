@@ -54,7 +54,15 @@ interface MoveChoices { id: string; options: string[]; stage: ApplicationStage |
                 @if (offers()[app.id]; as offer) {
                   <span class="offer" data-testid="offer-noted"><span class="material-symbols-rounded" aria-hidden="true">handshake</span>Offer noted@if (pay(offer); as text) { · {{ text }} }</span>
                 }
+                @if (isClosed(app) && app.closingReason; as r) {
+                  <span class="reason" data-testid="closing-reason">Reason: {{ reasonLabel(r.code) }}</span>
+                }
                 <div class="card-foot">
+                  @if (isClosed(app)) {
+                    <button pButton text type="button" class="reason-button" [disabled]="disabled() || moving() === app.id" (click)="reason.emit(app)">
+                      {{ app.closingReason ? 'Change reason' : 'Add a reason' }}
+                    </button>
+                  }
                   <button pButton text type="button" class="move-toggle" [id]="'move-' + app.id"
                     [disabled]="disabled() || moving() === app.id || !movesFrom(app).length"
                     [attr.aria-expanded]="choices()?.id === app.id" [attr.aria-controls]="choices()?.id === app.id ? 'moves-' + app.id : null"
@@ -126,7 +134,9 @@ interface MoveChoices { id: string; options: string[]; stage: ApplicationStage |
     .proposed .material-symbols-rounded { font-size: 1.05rem; }
     .offer { display: inline-flex; align-items: center; gap: .3rem; font-size: .82rem; font-weight: 600; color: var(--ajh-text); overflow-wrap: anywhere; }
     .offer .material-symbols-rounded { font-size: 1.05rem; color: var(--ajh-success); }
-    .card-foot { display: flex; justify-content: flex-end; margin-right: -.4rem; }
+    .card-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .25rem; margin-right: -.4rem; }
+    .card-foot .reason-button { margin-right: auto; margin-left: -.6rem; white-space: nowrap; }
+    .reason { font-size: .82rem; color: var(--ajh-text); overflow-wrap: anywhere; }
     .moves { display: grid; gap: .35rem; border-top: 1px solid var(--ajh-border); padding-top: .55rem; margin-bottom: .3rem; cursor: default; }
     .moves-prompt { font-size: .8rem; font-weight: 600; color: var(--ajh-muted); }
     .move-option {
@@ -167,6 +177,8 @@ export class ApplicationBoardComponent {
   readonly move = output<ApplicationMove>();
   /** The user wants the details of an application. */
   readonly details = output<JobApplication>();
+  /** The user wants to give, or change, the reason a closed application closed. */
+  readonly reason = output<JobApplication>();
 
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
@@ -199,6 +211,11 @@ export class ApplicationBoardComponent {
   hint(status: string): string | null { return this.transitions().setByTheApp[status] ?? null; }
   pay(offer: OfferNote): string | null { return basePayText(offer, this.locale); }
   movesFrom(app: JobApplication): string[] { return this.transitions().moves[app.status] ?? []; }
+
+  /** The statuses of the Closed stage: an application there can be given the reason it closed. */
+  private readonly closedStatuses = computed(() => this.transitions().stages.find(stage => stage.key === 'CLOSED')?.statuses ?? []);
+  isClosed(app: JobApplication): boolean { return this.closedStatuses().includes(app.status); }
+  reasonLabel(code: string): string { return (this.transitions().closingReasons ?? []).find(choice => choice.code === code)?.label ?? code; }
 
   /** The statuses of a stage that an application may move to from where it is now. */
   optionsInto(app: JobApplication, stage: ApplicationStage): string[] {

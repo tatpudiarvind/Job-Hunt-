@@ -72,6 +72,31 @@ public sealed class ApplicationService(IRepository<JobApplication> repository, A
         logger.LogInformation("Application {ApplicationId} saved with status {Status}", application.Id, application.Status);
     }
 
+    /// <summary>
+    /// Records why a closed application closed (<see cref="OutcomeReasons.Closing"/>), or with no reason, forgets it.
+    /// Null when there is no such application.
+    /// </summary>
+    /// <exception cref="ArgumentException">The reason is not one of the list, or its note is too long. Nothing is changed.</exception>
+    /// <exception cref="InvalidOperationException">The application is not closed.</exception>
+    public async Task<JobApplication?> SetClosingReasonAsync(Guid id, string? reasonCode, string? note, Guid userId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(reasonCode) && !string.IsNullOrWhiteSpace(note))
+            throw new ArgumentException("A note goes with a reason: choose the reason first.", nameof(note));
+        var reason = string.IsNullOrWhiteSpace(reasonCode) ? null : OutcomeReasons.Given(OutcomeReasons.Closing, reasonCode, note, DateTimeOffset.UtcNow);
+        // Onto the application as it is stored now: a move made meanwhile is kept, and one that reopened it is not overruled.
+        var updated = await repository.UpdateAsync(id, stored => stored.WithClosingReason(reason), cancellationToken);
+        if (updated is null)
+        {
+            logger.LogWarning("Application {ApplicationId} was not found, so no closing reason was recorded", id);
+            return null;
+        }
+
+        logger.LogInformation("Application {ApplicationId} closing reason {Reason}", id, reason?.Code ?? "cleared");
+        await audit.RecordAsync(userId, reason is null ? "APPLICATION_CLOSING_REASON_CLEARED" : "APPLICATION_CLOSING_REASON_SET", "JobApplication", id.ToString(),
+            reason?.Code ?? "CLEARED", reason is null ? null : $"{updated.Status}: {reason.Code}{(reason.Note is null ? "" : "; note recorded")}", cancellationToken);
+        return updated;
+    }
+
     public async Task<JobApplication?> ScheduleFollowUpAsync(Guid id, DateTimeOffset dueAt, string? note, Guid userId, CancellationToken cancellationToken)
     {
         var application = await repository.GetAsync(id, cancellationToken);

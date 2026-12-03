@@ -65,6 +65,35 @@ jobs:
       - name: Test
         run: dotnet test ArvindJobHunter.slnx --no-build --logger trx --results-directory TestResults
 
+      # The smoke test drives the API as the web app does, offline and in a data folder of its own: it signs in, adds,
+      # analyses and prepares a job, approves and carries out the resume changes, dismisses a job with a reason, and
+      # checks the figures against the audit log and the setup check. Windows PowerShell, as the script is written for.
+      - name: Smoke test
+        shell: powershell
+        env:
+          ASPNETCORE_ENVIRONMENT: Development
+          Storage__DataDirectory: ${{ runner.temp }}\ajh-smoke-data
+          Runtime__Mode: DEMO
+          Runtime__LlmProvider: Demo
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'api-smoke.log'
+          $api = Start-Process dotnet -ArgumentList 'run', '--project', 'src/ArvindJobHunter.Api', '--no-build', '--no-launch-profile', '--', '--urls', 'http://localhost:5228' `
+            -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+          try {
+            $deadline = (Get-Date).AddSeconds(120)
+            do {
+              Start-Sleep -Seconds 2
+              try { $up = (Invoke-RestMethod http://localhost:5228/health).status -eq 'ok' } catch { $up = $false }
+            } until ($up -or $api.HasExited -or (Get-Date) -gt $deadline)
+            if (-not $up) { Get-Content $log, "$log.err" -ErrorAction SilentlyContinue; throw 'The API did not start.' }
+            & .\scripts\smoke-test.ps1
+          }
+          finally {
+            # dotnet run starts the API as a child process; stop it as well as the launcher.
+            Get-CimInstance Win32_Process -Filter "ParentProcessId=$($api.Id)" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+            Stop-Process -Id $api.Id -Force -ErrorAction SilentlyContinue
+          }
+
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@v7

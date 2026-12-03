@@ -195,9 +195,11 @@ public sealed class JobDiscoveryService(
             ranked.Add(rankedPosting);
             if (duplicate is null)
             {
-                // The new job's sponsorship evidence is read from the same text when it is created.
+                // The new job's sponsorship evidence is read from the same text when it is created, and the role its
+                // title matched is kept with it.
                 var created = await jobs.CreateAsync(posting.Title, posting.Company, posting.Location, posting.Source, posting.Url, posting.Description, userId, cancellationToken,
-                    new PostingSighting(posting.ExternalId, posting.PostedAt, readAt.GetValueOrDefault(posting.Source, now)));
+                    new PostingSighting(posting.ExternalId, posting.PostedAt, readAt.GetValueOrDefault(posting.Source, now)),
+                    roles.Best(posting.Title) is { Points: > 0 } closest ? RoleFamilyMatch.FamilyOf(closest.Term, effective.RoleFamilies) : null);
                 persisted.Add(created);
                 imported++;
                 known.Add(created);
@@ -514,7 +516,9 @@ public sealed class JobDiscoveryService(
     /// posting is in scope when it is in a target country and the user's sponsorship setting lets it through.
     /// Built from stored jobs only, so it reflects the postings collected so far rather than general market data.
     /// </summary>
-    public async Task<SkillDemandReport> SkillDemandAsync(CancellationToken cancellationToken)
+    /// <param name="from">When set, only jobs found from then on.</param>
+    /// <param name="to">When set, only jobs found before then.</param>
+    public async Task<SkillDemandReport> SkillDemandAsync(CancellationToken cancellationToken, DateTimeOffset? from = null, DateTimeOffset? to = null)
     {
         var saved = await preferences.GetAsync(cancellationToken);
         var effective = EffectiveJobSearchPreferences.From(saved, starting);
@@ -524,6 +528,7 @@ public sealed class JobDiscoveryService(
             .Where(f => f.FactType == "SKILL").Select(f => f.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         // JobService returns each job with its sponsorship read by the current rules.
         var eligible = (await jobs.ListAsync(cancellationToken))
+            .Where(job => (from is null || job.CreatedAt >= from) && (to is null || job.CreatedAt < to))
             .Select(job => (Job: job, Scope: LocationNormalizer.Match(LocationNormalizer.Locate(job.Location, job.Description), countries, effective.IncludeRemoteWithoutArea, effective.LocationKeywords)))
             .Where(listed => listed.Scope.InScope && mode.Accepts(listed.Job.Sponsorship!.Status))
             .ToList();

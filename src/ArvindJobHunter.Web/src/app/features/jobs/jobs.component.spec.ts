@@ -51,7 +51,7 @@ function demand(sponsorshipMode: SponsorshipMode, postings: number, minimumSkill
 
 describe('JobsComponent', () => {
   let api: Record<string, ReturnType<typeof vi.fn>>;
-  let notify: { success: ReturnType<typeof vi.fn>; info: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn>; confirm: ReturnType<typeof vi.fn> };
+  let notify: { success: ReturnType<typeof vi.fn>; info: ReturnType<typeof vi.fn>; error: ReturnType<typeof vi.fn>; confirm: ReturnType<typeof vi.fn>; chooseReason: ReturnType<typeof vi.fn> };
   let fixture: ComponentFixture<JobsComponent>;
   let page: HTMLElement;
 
@@ -87,9 +87,10 @@ describe('JobsComponent', () => {
   beforeEach(() => {
     api = {
       settings: vi.fn().mockResolvedValue(settings), jobs: vi.fn(), jobSearchPreferences: vi.fn(), skillDemand: vi.fn(),
-      createJob: vi.fn(), discoverJobs: vi.fn(), analyzeJob: vi.fn(), prepareJob: vi.fn(), dismissJob: vi.fn()
+      createJob: vi.fn(), discoverJobs: vi.fn(), analyzeJob: vi.fn(), prepareJob: vi.fn(), dismissJob: vi.fn(),
+      dismissalReasons: vi.fn().mockResolvedValue([{ code: 'PAY', label: 'Pay' }, { code: 'SPONSORSHIP', label: 'No visa sponsorship' }])
     };
-    notify = { success: vi.fn(), info: vi.fn(), error: vi.fn(), confirm: vi.fn().mockResolvedValue(true) };
+    notify = { success: vi.fn(), info: vi.fn(), error: vi.fn(), confirm: vi.fn().mockResolvedValue(true), chooseReason: vi.fn() };
     TestBed.configureTestingModule({
       imports: [JobsComponent],
       providers: [provideRouter([]), providePrimeNG(), { provide: ApiService, useValue: api }, { provide: NotifyService, useValue: notify }]
@@ -563,6 +564,53 @@ describe('JobsComponent', () => {
 
       expect(fixture.componentInstance.discoverySummary()).toBe('Found 1 posting(s) in scope with at least 60% of their skills among your verified skills, from Greenhouse, Lever. Sponsorship setting: relaxed. Imported 1, updated 0, skipped 0.');
       expect(notify.success).toHaveBeenCalledWith('Imported 1 role(s).');
+    });
+  });
+
+  describe('dismissing a job', () => {
+    function dismissButton(company: string): HTMLButtonElement {
+      const card = Array.from(page.querySelectorAll('article.job')).find(c => c.textContent!.includes(company))!;
+      return card.querySelector<HTMLButtonElement>('button[aria-label="Dismiss"]')!;
+    }
+
+    it('asks for a reason from the API\'s list, which the user may leave out, and sends only what they chose', async () => {
+      await open('OFF');
+      api['dismissJob'].mockResolvedValue({ ...offer, status: 'DISMISSED' });
+      notify.chooseReason.mockResolvedValueOnce({ code: 'PAY', note: 'Below my range.' }).mockResolvedValueOnce({ code: null, note: null });
+
+      dismissButton('Offers GmbH').click();
+      await settle();
+      dismissButton('Hedges GmbH').click();
+      await settle();
+
+      expect(notify.chooseReason).toHaveBeenCalledWith({
+        title: 'Dismiss job?', icon: 'visibility_off', confirmLabel: 'Dismiss', message: 'Backend Engineer at Offers GmbH will be hidden from the active list.',
+        choices: [{ code: 'PAY', label: 'Pay' }, { code: 'SPONSORSHIP', label: 'No visa sponsorship' }]
+      });
+      expect(api['dismissJob'].mock.calls).toEqual([['offer', { code: 'PAY', note: 'Below my range.' }], ['hedged', { code: null, note: null }]]);
+      expect(api['dismissalReasons']).toHaveBeenCalledTimes(1);
+    });
+
+    it('dismisses nothing when the user cancels, and asks without a list when the list cannot be read', async () => {
+      await open('OFF');
+      api['dismissalReasons'].mockRejectedValue(new Error('offline'));
+      notify.chooseReason.mockResolvedValue(null);
+
+      dismissButton('Offers GmbH').click();
+      await settle();
+
+      expect(notify.chooseReason).toHaveBeenCalledWith(expect.objectContaining({ choices: [] }));
+      expect(api['dismissJob']).not.toHaveBeenCalled();
+    });
+
+    it('shows on a dismissed job the reason the user gave, in the words of the list', async () => {
+      const dismissed: Job = { ...offer, status: 'DISMISSED', dismissal: { code: 'PAY', note: 'Below my range.', at: '2026-11-27T09:00:00Z' } };
+      await open('OFF', [dismissed, silent]);
+      fixture.componentInstance.filter.set('DISMISSED');
+      await settle();
+
+      expect(page.querySelector('[data-testid="dismissal-reason"]')!.textContent!.trim()).toBe('Dismissed: Pay · Below my range.');
+      expect(api['dismissalReasons']).toHaveBeenCalledTimes(1);
     });
   });
 });

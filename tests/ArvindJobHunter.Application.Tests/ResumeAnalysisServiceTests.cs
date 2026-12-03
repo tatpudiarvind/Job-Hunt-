@@ -689,6 +689,7 @@ public sealed class ResumeAnalysisServiceTests : IDisposable
         Assert.Equal(FactProvenance.Heuristic, source.Method);
         Assert.Null(source.LlmProvider);
         Assert.Null(source.LlmModel);
+        Assert.Null(source.LlmPrompt);
         Assert.Equal(kit.Clock.UtcNow, source.ImportedAt);
 
         Assert.Empty(await kit.FactService.ListVerifiedAsync(CancellationToken.None));
@@ -716,6 +717,7 @@ public sealed class ResumeAnalysisServiceTests : IDisposable
         Assert.Equal(FactProvenance.Llm, source.Method);
         Assert.Equal("OpenAI", source.LlmProvider);
         Assert.Equal("gpt-test", source.LlmModel);
+        Assert.Equal("resume-import@1", source.LlmPrompt);
         Assert.Equal("Experience", source.Section);
         Assert.Equal(2, source.Paragraph);
         Assert.True(bullet.Length > FactProvenance.MaxExcerptLength);

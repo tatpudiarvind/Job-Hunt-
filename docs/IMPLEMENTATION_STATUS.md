@@ -7,7 +7,7 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 | Baseline commit | `808da83` on `main` ("Arvind/analyze all jobs (#14)") |
 | Measured | 21–23 November 2026 on Windows 11, .NET SDK 10.0.402, Node 24.18.1, npm 11.16.0 |
 | Scope | 10 source projects, 7 test projects, the Angular app, scripts and docs |
-| Since the baseline | Phase 1 is implemented, has been reviewed and verified (sections 10.5 and 11.6), and is committed on the branch `arvind-tatpudi-global-career-agent`, one commit per step. It consists of PR 1, candidate facts and resume import trust ([section 10](#10-phase-1-pr-1-candidate-facts-and-resume-import-trust)), and the rest of the phase ([section 11](#11-phase-1-the-rest-of-the-phase)). [Section 12](#12-phase-2-file-level-plan) was the plan for Phase 2. Phase 2 is built, reviewed and verified ([section 13](#13-phase-2-as-built)) and is committed on the same branch, one commit per step. [Section 14](#14-phase-3-file-level-plan) was the plan for Phase 3. Phase 3 is built, reviewed and verified ([section 15](#15-phase-3-as-built)) and is committed on the same branch, one commit per step. [Section 16](#16-phase-4-file-level-plan) was the plan for Phase 4. Phase 4 is built, reviewed and verified ([section 17](#17-phase-4-as-built)) and is committed on the same branch, as two commits. [Section 18](#18-phase-5-file-level-plan) was the plan for Phase 5. Phase 5 is built, reviewed and verified ([section 19](#19-phase-5-as-built)) and is committed on the same branch, as two commits. [Section 20](#20-phase-6-file-level-plan) is the plan for Phase 6, which is being built. No phase is pushed yet: this computer has no GitHub login for the repository. Sections 2 to 9 describe the baseline unless a line says otherwise. |
+| Since the baseline | Phase 1 is implemented, has been reviewed and verified (sections 10.5 and 11.6), and is committed on the branch `arvind-tatpudi-global-career-agent`, one commit per step. It consists of PR 1, candidate facts and resume import trust ([section 10](#10-phase-1-pr-1-candidate-facts-and-resume-import-trust)), and the rest of the phase ([section 11](#11-phase-1-the-rest-of-the-phase)). [Section 12](#12-phase-2-file-level-plan) was the plan for Phase 2. Phase 2 is built, reviewed and verified ([section 13](#13-phase-2-as-built)) and is committed on the same branch, one commit per step. [Section 14](#14-phase-3-file-level-plan) was the plan for Phase 3. Phase 3 is built, reviewed and verified ([section 15](#15-phase-3-as-built)) and is committed on the same branch, one commit per step. [Section 16](#16-phase-4-file-level-plan) was the plan for Phase 4. Phase 4 is built, reviewed and verified ([section 17](#17-phase-4-as-built)) and is committed on the same branch, as two commits. [Section 18](#18-phase-5-file-level-plan) was the plan for Phase 5. Phase 5 is built, reviewed and verified ([section 19](#19-phase-5-as-built)) and is committed on the same branch, as two commits. [Section 20](#20-phase-6-file-level-plan) was the plan for Phase 6. Phase 6 is built, reviewed and verified ([section 21](#21-phase-6-as-built)), and is not committed yet. No phase is pushed yet: this computer has no GitHub login for the repository. Sections 2 to 9 describe the baseline unless a line says otherwise. |
 
 **Reading the references.** Code paths are relative to `src/ArvindJobHunter.<Project>/`, so `Application/Features/JobService.cs` means `src/ArvindJobHunter.Application/Features/JobService.cs`. Tests are written `Suite · Class.Method`, where the suite is a project under `tests/` (`Api.Tests` is `tests/ArvindJobHunter.Api.Tests`). Line numbers (`L92`) refer to the baseline commit.
 
@@ -25,7 +25,7 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 3. **The trust gap named in the plan is real, and wider than one line.** CV import marks extracted facts verified, overwrites the profile, deletes earlier CV facts, and turns keywords found in the CV into verified preferences. A nine-line sample CV produced ten verified facts, two of them certifications the CV does not contain (section 6). **Closed by Phase 1, PR 1 (section 10).**
 4. **Generated resume text is not required to carry evidence.** On a fresh install with no verified facts, "Prepare application" proposed a resume change with an empty evidence list and the invented phrase "verified experience in modern .NET technologies", and requested approval for it (R3). **Closed by Phase 1 (section 11.1).**
 5. **Job discovery and browser apply exist.** The README and roadmap said they did not. Discovery is hard-wired for a sponsorship-required search: sponsorship is always required, the 60% skill threshold is a constant, and the default Jobs list hides every job that does not mention sponsorship, including jobs the user adds by hand (R5). The sponsorship check itself can read a refusal as an offer (R6). **Closed by Phase 2 (section 13).**
-6. **Missing entirely:** LinkedIn profile audit, GitHub and portfolio review, ATS keyword estimate, per-edit accept/reject, Kanban board, offer tracker, funnel analytics. **The LinkedIn and GitHub reviews are built in Phase 3 (section 15); a portfolio website is not read. The keyword estimate and per-edit accept/reject are built in Phase 4 (section 17). The board, the offer notes and the rest of the pipeline are built in Phase 5 (section 19). Funnel analytics is planned for Phase 6 (section 20).**
+6. **Missing entirely:** LinkedIn profile audit, GitHub and portfolio review, ATS keyword estimate, per-edit accept/reject, Kanban board, offer tracker, funnel analytics. **The LinkedIn and GitHub reviews are built in Phase 3 (section 15); a portfolio website is not read. The keyword estimate and per-edit accept/reject are built in Phase 4 (section 17). The board, the offer notes and the rest of the pipeline are built in Phase 5 (section 19). Funnel analytics is built in Phase 6 (section 21).**
 7. **First-run seeding of the author's profile is already gone** and has a regression test. Some author-specific strings remain (R21). **Removed in Phase 1 (section 11.3).**
 8. **Security has improved since the October review.** Secrets are in a protected store and password reset needs the current password. Still open: host filtering is off (R4), account setup is not rate limited and authentication changes are not audited (R12). **All three closed by Phase 1 (section 11.4).**
 9. **There was no CI.** Phase 0 adds a workflow and a pull-request template (section 7).
@@ -77,7 +77,7 @@ Phase 0 rebaseline of the repository against the [Global Career Agent plan](GLOB
 
 ### 3.1 API endpoints
 
-96 endpoints in `Api/Endpoints/*.cs` and `Api/Program.cs` at the baseline. 87 require a session token; 9 are anonymous. The OpenAPI document is served in Development only. Phase 1 adds four that require a token (100 in total), marked below. The later phases list the endpoints they add in their own sections (13.3, 15.4, 17.6 and 19.4) and do not change this table: after Phase 4 the API has 116 endpoints, after Phase 5 it has 128.
+96 endpoints in `Api/Endpoints/*.cs` and `Api/Program.cs` at the baseline. 87 require a session token; 9 are anonymous. The OpenAPI document is served in Development only. Phase 1 adds four that require a token (100 in total), marked below. The later phases list the endpoints they add in their own sections (13.3, 15.4, 17.6, 19.4 and 21.4) and do not change this table: after Phase 4 the API has 116 endpoints, after Phase 5 it has 128, after Phase 6 it has 135.
 
 | Group | Count | Endpoints |
 |---|---|---|
@@ -226,8 +226,8 @@ At the baseline both were **Missing**. Phase 3 builds the LinkedIn review (**Imp
 |---|---|---|---|
 | Skills asked for in stored jobs against verified skills | Implemented | `JobDiscoveryService.SkillDemandAsync` (L319). `Application.Tests · JobDiscoveryServiceTests.SkillDemand_CountsSkillsFromEligibleSponsoredPostings_AndFlagsGapsAgainstTheResume` | Counts only jobs that mention sponsorship. |
 | Dashboard counters | Implemented | `GET /api/dashboard` | |
-| Funnel, response rates, dismissal reasons, sample-size labels | Missing | | |
-| Telemetry | None | No application telemetry exists. | Angular CLI usage analytics are enabled for developers (R24). |
+| Funnel, response rates, dismissal reasons, sample-size labels | Implemented (Phase 6; was Missing) | `Application/Features/AnalyticsService.cs`, `GET /api/analytics`, the Insights page; reasons in `Domain/Entities/OutcomeReason.cs`. `Application.Tests · AnalyticsServiceTests`, `OutcomeReasonServiceTests`, `Api.Tests · PipelineApiTests`, Vitest `insights.component.spec.ts`, `insights.spec.ts` (section 21.2) | Counted on request from the records; reasons only where the user gave them; a job of an earlier version has no role family until it is analysed again. |
+| Telemetry | None (Phase 6: decided, ADR-010) | No application telemetry exists. Any in the future must be opt-in and anonymised. | R24 is closed: the Angular CLI's usage analytics are off for the workspace. |
 
 ### 4.9 Cross-cutting (plan 3, 7, 8)
 
@@ -243,14 +243,14 @@ At the baseline both were **Missing**. Phase 3 builds the LinkedIn review (**Imp
 | JSON storage: versioned envelope, atomic replace, backup, quarantine | Implemented | `Infrastructure/Persistence/JsonFileStore.cs`. `IntegrationTests · JsonFileStoreTests`, `JsonFileStoreRecoveryTests` | No migration mechanism. `audit.json` grows without limit (R22). |
 | Backup and restore | Implemented (Phase 1; was Partial) | `Infrastructure/Persistence/DataPortabilityService.cs` exports every data file except the three that hold secrets. An import keeps the API key saved on this computer and the applications submitted today. `IntegrationTests · DataPortabilityServiceTests`, `Api.Tests · DataHandlingApiTests.ABackup_HoldsEveryDataFileAndNoSecret_AndBringsBackTheSearchPreferencesAndTheBrowserApplications` (section 11.5) | The documents under `resumes/` are not part of it. A restore trusts its archive (R27). |
 | Logging and correlation ids | Implemented | `src/ArvindJobHunter.Logging`. `Logging.Tests` | |
-| LLM providers: offline Demo and any OpenAI-compatible endpoint | Partial | `Agents/Llm/*`. `Agents.Tests · DemoLlmProviderTests`. Phase 1: the provider's address must be a web address without credentials, query or fragment, and its redirects are not followed (`Agents/Llm/LlmEndpoint.cs`; `Agents.Tests · LlmEndpointTests`, `Api.Tests · DataHandlingApiTests`). | No retries, no schema-validated output, no prompt versions, no token or cost record on the run. |
+| LLM providers: offline Demo and any OpenAI-compatible endpoint | Implemented (Phase 6; was Partial) | `Agents/Llm/*`. `Agents.Tests · DemoLlmProviderTests`. Phase 1: the provider's address must be a web address without credentials, query or fragment, and its redirects are not followed (`Agents/Llm/LlmEndpoint.cs`; `Agents.Tests · LlmEndpointTests`, `Api.Tests · DataHandlingApiTests`). Phase 6: bounded retries and time limits, answers read as the shape asked for, versioned prompts recorded with what they produced, usage and cost from the user's prices (`OpenAiLlmProvider.cs`, `Application/Features/LlmAnswer.cs`, `LlmUsageService.cs`; `Agents.Tests · LlmResilienceTests`, `Application.Tests · LlmAnswerTests`, `LlmUsageServiceTests`, `Api.Tests · LlmUsageApiTests`; section 21.3) | Usage only on this computer; a cost only from prices the user enters. |
 | Untrusted content in prompts | Partial | `Tools.cs` `Prompts`: every prompt closes its data with `### END_OF_DATA` before the instruction, and text from outside cannot open a section or close the data (Phase 1; `Agents.Tests · EvidenceGuardTests.TextFromOutside_CanNeitherOpenASectionNorEndTheData`). Matched skills are filtered against verified facts. PR 1: resume import uses a model's answer only to find text in the resume and proposes that text (`ResumeEvidenceLocator.cs`), so nothing a model writes can be stored. | The text of a letter, an email or a resume change is not checked claim by claim. |
 | Personal data sent to the LLM | Implemented (Phase 1; was Partial) | The Jobs pages and Settings say which provider does the work and what each action sends (`Web/src/app/shared/llm-notice.component.ts`); the import page names the provider before the read and offers to read the resume on this computer instead (`ResumeAnalysisService.PreviewAsync(…, builtInRulesOnly)`); the audit trail says who read a resume and whether its text was sent. `Api.Tests · DataHandlingApiTests.AResumeReadOnThisComputer_IsNotSentToTheConfiguredModel_AndTheAuditTrailSaysWhoReadIt`, `AResumeSentToAModelThatGaveNoUsableAnswer_IsNotRecordedAsReadOnThisComputerOnly`, Vitest specs for the notice and the import page (section 11.5) | Contact details in the resume text are not masked before it is sent. |
 | API conventions | Partial | Authentication on all but 9 endpoints; OpenAPI in Development | Three error shapes; data annotations on contracts are not enforced; several endpoints return domain records. |
 | Deterministic time | Missing | Only the logger, the import preview store (`ResumeImportPreviewStore.cs`, PR 1) and the data import (`DataPortabilityService.cs`, Phase 1) use `TimeProvider`. | |
-| Health and diagnostics | Partial | `GET /health` returns a fixed payload. | No dependency checks. |
-| CI | Added in Phase 0 | `.github/workflows/ci.yml` | `main` is a protected branch on GitHub. No workflow existed, so no check could be required; make the new ones required once they have run. |
-| Packaging | Missing | Launcher scripts start three development processes. | |
+| Health and diagnostics | Implemented (Phase 6; was Partial) | `GET /health` says only that the API answers. `GET /api/diagnostics` checks the data folder, the data files, the Worker, the AI provider's settings and the follow-up task; `GET /api/diagnostics/bundle` saves a diagnostics file without secrets (`Api/Diagnostics/DiagnosticsService.cs`). A 5xx message names its correlation id. `Api.Tests · DiagnosticsTests`, Vitest `setup-check.component.spec.ts`, `auth.interceptor.spec.ts` (section 21.3) | The checks run on request; nothing watches the app while it runs. |
+| CI | Added in Phase 0 | `.github/workflows/ci.yml`. Phase 6: the smoke test runs against the API the workflow built. | `main` is a protected branch on GitHub. No workflow existed, so no check could be required; make the new ones required once they have run. |
+| Packaging | Missing (Phase 6: assessed in ADR-007) | Launcher scripts start three development processes. | ADR-007 proposes the API serving the built web app first, then a self-contained publish with a launcher. |
 
 ## 5. Risky or incorrect behaviour
 
@@ -317,9 +317,9 @@ A job classified `MENTIONED` is imported by discovery and shown in the Jobs list
 
 **R22.** `audit.json` is rewritten in full for every event and never trimmed (`Infrastructure/Persistence/JsonAuditStore.cs`).
 
-**R23.** Stale strings and unused code: the `/health` payload says `phase-3-approval-first-core` (`Program.cs` L114); `SubmitApplicationTool` describes itself as "Disabled in this build" (`Tools.cs` L152); `ArvindJobHunter.Api.http` calls `/weatherforecast`; `ISiteSettingsProvider` and `IDocumentExporter.TryConvertPdfToDocxAsync` have no callers; the Worker's `/resume/export-pdf` is not used by the API.
+**R23.** Stale strings and unused code: the `/health` payload says `phase-3-approval-first-core` (`Program.cs` L114); `SubmitApplicationTool` describes itself as "Disabled in this build" (`Tools.cs` L152); `ArvindJobHunter.Api.http` calls `/weatherforecast`; `ISiteSettingsProvider` and `IDocumentExporter.TryConvertPdfToDocxAsync` have no callers; the Worker's `/resume/export-pdf` is not used by the API. **Phase 6:** `/health` answers `{"status":"ok"}` and names no phase (section 21.3); the rest stands.
 
-**R24.** `angular.json` enables Angular CLI usage analytics (`cli.analytics`). This affects developers running `ng`, not users of the app.
+**R24.** `angular.json` enables Angular CLI usage analytics (`cli.analytics`). This affects developers running `ng`, not users of the app. **Closed in Phase 6:** `"cli": { "analytics": false }` (section 21; ADR-010).
 
 **R25.** `Arvind/external-templates` (on `origin`) and the local branch `Arvind/trust-sprint-1` point at the same commit, `5955256`, which moves every component template and style into separate files. 61 files differ from `main`; the work is not merged and has no pull request, and merging it into `main` today already produces two conflicts. Every further Angular change on `main` adds to them. Decision D2.
 
@@ -2059,3 +2059,182 @@ Five steps, each with its tests and documentation, in this order.
 | Q10 / D2 | The branch `Arvind/external-templates` | Still not merged. Phase 6 does not change the resume template pages. |
 
 The phase adds endpoints, one data file and optional properties on `jobs.json` and `applications.json`, and changes no existing response.
+
+## 21. Phase 6: as built
+
+Built as the five steps of section 20.3, each with its tests. An independent code review read the whole phase, the app ran in a browser, and a list of deliberate defects was run (section 21.7). **Not committed**: the phase is in the working tree of the branch `arvind-tatpudi-global-career-agent`, on top of the Phase 5 commits `c47d285` and `cbdf616`, and waits for the word to commit it. Not pushed either: the computer's credential helper gives no GitHub login. The decisions of section 20.4 were not answered before the build; it follows the recommendation of each, and section 21.9 says where it differs.
+
+The acceptance rule of the phase holds as follows. Every check CI runs passes on the final working tree, and CI now also runs the smoke test against the API it built; that step was run as written on this computer, since the branch cannot be pushed. The analytics reconcile with the events they come from: each figure is counted from the records on request and lists the jobs it counts, the page compares every move of the applications counted with the audit log and lists what does not match, and the smoke test requires both lists to be empty for the jobs it adds. There is no telemetry, and any in the future is to be opt-in and anonymised (ADR-010). Setup, backup and restore are documented in the user guide (sections 4 and 15) and checked by the setup check in Settings. Nothing new calls an outside service: the analytics, the AI usage and the setup check read local records and settings, the setup check asks only the Worker on this computer, and the AI provider is called where it was called before, now with retries.
+
+### 21.1 What each step does
+
+| Step | What it does | Main files |
+|---|---|---|
+| 6.1 Reasons and role family | Dismissing a job may take a reason from a short list and a note; an application that was rejected, withdrawn or closed may be given the reason it closed, also later, on the board and in the list. Neither is required or ever chosen by the app. A job keeps the role family its title matched when a search imported it or when it was analysed. The timeline shows both reasons. | `Domain/Entities/OutcomeReason.cs`, `Job.cs`, `JobApplication.cs`, `Application/Features/JobService.cs`, `ApplicationService.cs`, `RoleFamilyMatch.cs`, `JobDiscoveryService.cs`, `ApplicationTimelineService.cs`, `Agents/AgentOrchestrator.cs`, `Api/Endpoints/JobEndpoints.cs`, `ApplicationEndpoints.cs`, `Web/.../shared/reason-dialog.component.ts`, `jobs/jobs.component.ts`, `applications/application-board.component.ts`, `applications.component.ts` |
+| 6.2 Analytics | `GET /api/analytics` and the **Insights** page: how far applications got, what came back, where rejections came, the jobs grouped by source, role family, country and resume file, the reasons given, the skills the postings asked for, and the check against the audit log, for the jobs found in a range (section 21.2). | `Application/Features/AnalyticsService.cs`, `Abstractions/IJobDiscoverySource.cs` (`ISkillDemandSource` takes a range), `Api/Endpoints/AnalyticsEndpoints.cs`, `Web/.../insights/insights.ts`, `insights.component.ts`, `app.routes.ts`, `shell/shell.component.ts` |
+| 6.3 The AI provider | Retries and time limits, answers read as the shape asked for, versioned prompts recorded with what they produced, and every call counted with its tokens, with a cost only from prices the user enters (section 21.3). | `Application/Abstractions/ILlmProvider.cs`, `Application/Features/LlmAnswer.cs`, `LlmUsageService.cs`, `Domain/Entities/LlmUsage.cs`, `Agents/Llm/OpenAiLlmProvider.cs`, `Agents/Tools/Tools.cs`, `ToolFramework.cs`, `ResumeAnalysisService.cs`, `LinkedInProfileReviewService.cs`, `InterviewPlanService.cs`, `Api/Endpoints/LlmUsageEndpoints.cs`, `Api/Program.cs`, `Web/.../settings/llm-usage.component.ts`, `activity/activity.component.ts` |
+| 6.4 Health and diagnostics | `/health` says only that the API answers; a setup check of the data folder, the data files, the Worker, the AI provider's settings and the follow-up task, and a diagnostics file without secrets; the correlation id at the end of the message of a 5xx (section 21.3). | `Api/Diagnostics/DiagnosticsService.cs`, `Api/FollowUpTaskStatus.cs`, `FollowUpProposalHostedService.cs`, `Api/Endpoints/DiagnosticsEndpoints.cs`, `Logging/LogRedactor.cs`, `Web/.../core/auth.interceptor.ts`, `settings/setup-check.component.ts`, `settings.component.ts` |
+| 6.5 Decisions, distribution and documentation | Four decision records and an index; the user guide (the setup check, AI usage, backing up and restoring, dismissing with a reason, why an application closed, Insights, troubleshooting), `llm-provider.md`, `json-storage.md`, `local-development.md`, `logging.md`, the README, the roadmap and three Help Center articles; the Angular CLI's usage analytics off; the smoke test in CI. | `docs/adr/`, `docs/*.md`, `README.md`, `Web/.../help/help-content.ts`, `Web/angular.json`, `.github/workflows/ci.yml`, `scripts/smoke-test.ps1` |
+
+### 21.2 Reasons, role family and analytics
+
+**Reasons are the user's.** Ten reasons for a job (`OutcomeReasons.Dismissal`) and twelve for an application that closed (`OutcomeReasons.Closing`), each with an optional note of at most 500 characters; a note needs a reason. A code is accepted in any case and stored in capitals; a code the list does not have is refused (400), and nothing changes. A job's reason stands while it is dismissed: dismissing it again replaces the reason, and analysing it on purpose takes it up again and clears the reason, while a new score alone brings no dismissed job back. An application's reason is set by a request of its own, and only while the application is rejected, withdrawn or closed (409 otherwise), so a card moves on the board without a dialog and the reason can be given when it is known; a move from Rejected or Withdrawn to Closed keeps it. The audit log records the code and whether a note was written, never the note (`JOB_DISMISSED`, `APPLICATION_CLOSING_REASON_SET`, `APPLICATION_CLOSING_REASON_CLEARED`). A code that a later list no longer has is shown as the code.
+
+**The role family is recorded, not worked out again.** `RoleFamilyMatch` names the role of the job search preferences whose name or alias the title matched: at import from discovery's match of the posting's title, at analysis from the role part of the fit score. The job keeps it as the role was named then; a job of an earlier version has none until it is analysed again, and is counted as "Not recorded".
+
+**Analytics are counted from the records (ADR-009).** `AnalyticsService` reads, on each request, the jobs found in the range (by `CreatedAt`: the start included, the end not; the last 90 days by default), their applications, the resume versions and the audit log. Nothing is stored for it. An application counts at the furthest of eight stages its history reached: Found, Shortlisted, Resume prepared, Approved, Applied, Replied, Interview, Offer; each stage shows its share of the stage before. What came back counts, of the applications sent, those answered by a reply, an interview or an offer, and apart from them those whose only answer was a rejection; where rejections came gives the furthest stage before each rejection. The groups: the source (`MANUAL` as "Added by hand"), the role family, the country (the one the user set, else the first the posting names, else "Not stated") and the file name of the master or country resume the application's tailored version was made from ("No tailored resume"). A share gets a percentage only from 20 up (`MinimumForRate`); below that the counts are shown, labelled too few to compare. The skill demand is that of the Jobs page over the same range. Every figure carries the ids of the jobs it counts.
+
+**The check against the audit log.** For each application counted, the moves of its history (its creation is no move) are paired, status by status and in time order, with its `APPLICATION_TRANSITION` events. Moves without an event and events without a move are counted, and the latest 50 of each listed; the events of applications deleted since are counted apart. Every move the app makes is audited (Phase 5), so the two agree unless the data came from an earlier version or from a restore without its audit log, which the page says.
+
+### 21.3 The AI provider, and diagnostics
+
+**Retries and time limits (ADR-006).** A call is tried again after a `408` or `429` answer, a `5xx` other than `501` and `505`, no answer in time, or no connection: at most `Llm:MaxRetries` (2) more times, after 1 second and then 2, or after what `Retry-After` asks for. Each attempt has `Llm:AttemptTimeoutSeconds` (100) or what is left of the call's `Llm:CallTimeoutSeconds` (120), whichever is less. A wait longer than what is left is not made, and the message says so; the message of a call that failed after more than one attempt says how many were made. Redirects stay refused, and every other answer fails at once, as before. A request the user cancels is neither tried again nor counted. The settings are read at start-up and kept within bounds.
+
+**Answers read as the shape asked for.** `LlmAnswer.AskAsync<T>` names the type in the request (`LlmRequest.Answer`), so the provider checks an answer before it counts it, and reads the answer with `System.Text.Json` respecting required constructor parameters and nullable annotations. A required part that is missing or null, or a part of another kind, refuses the answer with the reason (`LlmAnswerException`), and nothing of it is used or filled in. Required: `requiredSkills` of a job analysis; `changes` of resume changes; `subject` and `body` of a cover letter or recruiter e-mail; `suggestions` of LinkedIn drafts; `outlines` of interview outlines; nothing of a resume import, which falls back to the built-in rules as before. Within a list each item is judged on its own (review finding R1). The parsers each caller had (`LlmJson`, `ParseJson`) are gone.
+
+**Prompt versions.** Seven prompts in `PromptCatalog`, all at version 1. The prompt and its version (`job-analysis@1`) are recorded on the tool call of an agent run, shown on the Activity page, on the provenance of a fact a model helped import (`llmPrompt`), on a LinkedIn review (`llmPrompt`) and on an interview plan (`wordedWithPrompt`). They are recorded when the provider answered, whether or not the answer could be used, and not when the call failed.
+
+**Usage and cost.** `LlmUsageService`, one for the API, counts under a lock each call that went out, by month (in this computer's time), provider, model and prompt, in `llm-usage.json`: calls, answered, unusable, failed, retries, and the prompt and completion tokens the provider reported. Counting never fails a call; a count it cannot write is logged. A call not made (no key, or an address that may not be used), a call the user cancelled and the Demo provider are not counted. A cost is worked out only from the prices the user enters per provider and model, in their own currency, rounded to four decimals; lines without a price are counted as such. Saving the prices replaces them all and is audited (`LLM_PRICES_SAVED`).
+
+**Health and diagnostics.** `GET /health` answers `{"status":"ok"}`, without a session as before. `DiagnosticsService`, in the API host, checks on request: the data folder (it writes and deletes a file; less than 1 GB free is a warning, less than 200 MB a failure), each data file (read as JSON without loading it into the stores; a file set aside earlier as damaged is a warning), the Worker (its `/health` within 3 seconds, when one is set up), the AI provider's settings (no call is made: no key, or an address that may not be used, is a failure; an unknown provider, or plain `http` to another computer, a warning) and the follow-up task (`FollowUpTaskStatus`, which the hosted service reports to: off, not run yet, last run failed, or late). The diagnostics file holds the report with the app's version, .NET and the operating system, the settings without secrets (whether a key is set; the address as shown on the page) and the last 200 lines of the latest API log passed through `LogRedactor`. Then every secret the installation holds (the saved API key, `OpenAI:ApiKey`, `Worker:SharedSecret`, the Google client secret), as written and as JSON escapes it, becomes `[secret]`, and the user's folder becomes `%USERPROFILE%`. The web app ends the message of a 5xx with `(Reference: <X-Correlation-Id>)`: CORS lets the page read the header, and the exception handler keeps it.
+
+### 21.4 API
+
+| Endpoint | Change |
+|---|---|
+| `GET /api/jobs/dismissal-reasons` | New. `code` and `label` of each reason a job can be dismissed for. |
+| `POST /api/jobs/{id}/dismiss` | Takes an optional body, `reasonCode` and `note`; without one the job is dismissed with no reason, as before. 400 keyed `reasonCode` for a code the list does not have, `note` for a note without a reason or over 500 characters; 404. |
+| `GET /api/applications/transitions` | Adds `closingReasons` (`code`, `label`). |
+| `PUT /api/applications/{id}/closing-reason` | New. `reasonCode` and `note`; no reason clears the one recorded. 200 with the application; 400 as above; 404; 409 when the application is not rejected, withdrawn or closed. |
+| `GET /api/analytics?from=&to=` | New. The report of section 21.2: the range, the minimum for a share, the funnel, the responses, the four groupings, the reasons, the stages rejections came at, the skill demand, the reconciliation and the jobs counted. 400 keyed `to` when the range does not end after it starts. |
+| `GET /api/llm-usage` | New. The months, the latest first, each with its lines (provider, model, prompt, calls, answered, unusable, failed, retries, tokens, cost and currency), its costs per currency and the number of lines without a price; and the prices. |
+| `PUT /api/llm-usage/prices` | New. `prices` (`provider`, `model`, `inputPerMillion`, `outputPerMillion`, `currency`) replaces the prices; 400 keyed `prices`. |
+| `GET /api/diagnostics` | New. `checkedAt`, `appVersion`, `runtime`, `operatingSystem` and `checks` (`key`, `title`, `status`: `OK`, `WARN`, `FAIL` or `OFF`, `detail`). |
+| `GET /api/diagnostics/bundle` | New. The diagnostics file, `application/json`, named `jobhunter-diagnostics-<UTC time>.json`. |
+| `GET /health` | Answers `{"status":"ok"}`; the phase name left from an earlier version is gone. |
+| Jobs, applications, agent runs, facts, LinkedIn reviews, interview plans | A job adds `dismissal` and `roleFamily`; an application `closingReason`; a tool call `prompt`; each entry of a fact's `provenance` `llmPrompt`; a review `llmPrompt`; a plan `wordedWithPrompt`. |
+
+The API has 135 endpoints (128 before).
+
+### 21.5 Stored data and compatibility
+
+| File | This version reading an earlier file | An earlier build reading this version's file |
+|---|---|---|
+| `jobs.json` | Without `dismissal` and `roleFamily`: a dismissed job has no reason, and the role family is "Not recorded" until the job is analysed again. | Passes over both; if it saves a job, it drops them. |
+| `applications.json` | Without `closingReason`: none was given. | Passes over it; if it saves an application, it drops it. |
+| `agent-runs.json`, `candidate-facts.json`, `profile-reviews.json`, `interview-plans.json` | Without the prompt: the earlier version had no prompt versions. | Passes over it; if it saves the file, it drops it. |
+| `settings.json` | Without `llmPrices`: no price. | Passes over it; if it saves the settings, it drops the prices. |
+| `llm-usage.json` | New, and part of a backup; written at the first call to a provider. | Not read. An earlier build that imports a backup holding it skips it and names it as skipped. |
+| `audit.json` | New event names: `APPLICATION_CLOSING_REASON_SET`, `APPLICATION_CLOSING_REASON_CLEARED`, `LLM_PRICES_SAVED`; `JOB_DISMISSED` names the reason, if one was given. | Events are text; an earlier build lists them. |
+| `appsettings.json` | `Llm:MaxRetries`, `Llm:AttemptTimeoutSeconds` and `Llm:CallTimeoutSeconds` are new; without them the defaults apply. | Not read. |
+
+`IntegrationTests · JobStoreCompatibilityTests.AJobOfAnEarlierBuild_HasNoDismissalReasonNorRoleFamily_AndAReasonGivenNowIsWrittenAndReadBack`, `PipelineStoreCompatibilityTests.AnApplicationOfAnEarlierBuild_HasNoClosingReason_AndOneGivenWhenItClosesIsReadBackByBothBuilds`, `AnAgentRunOfAnEarlierBuild_HasToolCallsWithoutAPrompt_AndAPromptRecordedNowIsReadBack` and `JsonRuntimeSettingsProviderTests.ASettingsFileOfAnEarlierBuild_HasNoPrices_AndPricesSavedNowAreReadBack` load files in the earlier shapes and read back what this version writes; the earlier-file tests of facts, reviews and plans from Phases 1, 3 and 5 pass unchanged.
+
+### 21.6 Behaviour a user will notice
+
+- **Dismiss** on a job opens a dialog with an optional reason and note, where it asked only to confirm. A dismissed job shows its reason.
+- A closed application has **Add a reason** or **Change reason** on its board card and in its details; its history shows the reason.
+- **Insights** is in the menu after **Applications**.
+- **Settings** ends with **Setup check** and **AI usage**.
+- A provider that refuses for a while is tried again, so an analysis may take up to two minutes before it fails. An answer without a part the feature needs is refused with the reason, where some features read it as empty before.
+- A failure on the API's side ends its message with "(Reference: …)".
+- The **Activity** page names the prompt and its version of each tool call that asked the AI provider.
+
+### 21.7 Verification
+
+An independent code review read the whole phase, the smoke test and a browser run used the app, and a list of deliberate defects was run after the review. Verified on 1 December 2026.
+
+**The review.** The reviewer found no way around the approvals, no new call to an outside service, no path for a secret into the diagnostics file, the log, an export or a response, and no data file of an earlier version that would no longer load. It reported three findings. Each was fixed with tests that fail without the fix.
+
+| # | Severity | Finding | Fix | Tests |
+|---|---|---|---|---|
+| R1 | Medium | An item of a list that left out a part (a resume change without `evidence`, a LinkedIn draft or an interview point without `factIds`, an outline without `points`) made the whole answer unusable: the strict reading required every constructor parameter without a default, nullable or not. Before, each item was judged on its own. | The parts of the items have defaults, so a part that is left out is absent there and the item is judged as before; the lists themselves stay required. | `Agents.Tests · EvidenceGuardTests.AChangeThatLeavesOutAPart_IsJudgedOnItsOwn_AndTheAnswerIsNotRefusedForIt`, `Application.Tests · LinkedInProfileReviewTests.ADraftThatLeavesOutAPart_IsJudgedOnItsOwn_AndTheOtherDraftsAreStillUsed`, `InterviewPlanServiceTests.AnOutlineOrAPointThatLeavesOutAPart_IsJudgedOnItsOwn_AndTheOthersAreStillWorded` |
+| R2 | Low | When an attempt had less than its own time because the end of the call was near, and the call's limit ended it, the message could name the attempt's 100 seconds instead of the call's 120. | An attempt keeps the limit it was given, and one that had less than its own time names the call's limit. A `Retry-After` longer than what is left now says "longer than what is left of the 120 seconds a call may take". | `Agents.Tests · LlmResilienceTests.AnAttemptLeftLessThanItsOwnTime_IsEndedByTheCallsLimit_AndTheReasonNamesThatLimit` |
+| R3 | Low | The retry tests ran with a call limit that was never reached, so they would pass without the call's limit, or with a wait measured against the whole call instead of what is left of it. | Tests with a call limit of three seconds: one where the limit ends the second attempt, and one where a `Retry-After` fits the call but not what is left of it. | `LlmResilienceTests.AWaitThatFitsTheCallButNotWhatIsLeftOfIt_IsNotWaited_AndTheReasonSaysSo`, and the test of R2 |
+
+**Found while building.**
+
+| # | Finding | Fix |
+|---|---|---|
+| B1 | Reading answers strictly at first refused resume imports whose model left out empty lists, which models commonly do. | A resume import requires no part: a resume need not state each, and nothing is filled in for one left out. A part that is given must be of its kind. |
+| B2 | The cover-letter tool's message for an answer without a subject or a body would have become the general refusal. | It keeps its own message and adds the reason. |
+| B3 | The "(too few)" labels of the Insights page lost their leading space: Angular drops text that is only white space. | The space is inside the label's element. |
+| B4 | The CI smoke step stopped the `dotnet run` launcher but not the API it starts. | It stops the launcher's child processes as well. |
+| B5 | `scripts/smoke-test.ps1` printed a middle dot, which Windows PowerShell 5.1 misreads in a file without a byte-order mark. | A hyphen. |
+| B6 | The Help Center's answer about backups did not name the files that Phases 3 to 6 added. | It names them, and three articles were added: the setup check, Insights and AI usage. |
+
+**Found in the browser run.**
+
+| # | Finding | Fix |
+|---|---|---|
+| V1 | At 390 pixels the Insights page was 646 pixels wide. The visually hidden heading of the group table's last column is placed outside the layout (`position: absolute`), and nothing inside the table's scrolling frame was its reference: the same cause as B6 of Phase 5. | The frame is its reference (`position: relative`). Checked: the page is as wide as the window, and the table scrolls inside its card. |
+| V2 | At 1280 pixels the bars and counts of **Skills the postings asked for** did not line up: each row is a grid of its own, and the words of the chip at its end differ in length. | Above 720 pixels the chip has a column of fixed width. Checked: every bar spans the same pixels. |
+| V3 | On the board, **Change reason** broke over two lines in a narrow Closed card. | The button stays on one line, and **Move** goes under it when the column is too narrow. Checked at both widths. |
+
+Seen, and left as they are because they predate the phase: the PrimeNG "Invalid PrimeUI License" banner (section 17.9); the Dashboard's **Add a job** label (section 19.7); and the dialogs that `NotifyService` opens, the new reason dialog among them, which have no padding above their title: the rule meant for it (`.p-dynamicdialog .p-dialog-content` in `_primeng-layout.scss`) does not match the classes PrimeNG 22 gives the dialog. In the browser the sign-in form could not be filled by the automation tool, which typed into the wrong field; the session was signed in through the API instead. The form is unchanged in this phase.
+
+**Deliberate defects.** The list was written with the code and, after the review, held 59 entries: 53 for the steps and 6 for the review's fixes (L16, L17 and N1 to N4). Each was put into the code on its own and the tests that should notice it were run. On the first run 51 made a test fail. Of the other eight, two named the wrong test project in the list (R1, R6: the tests that notice them are `Application.Tests · OutcomeReasonServiceTests` and `IntegrationTests · JobStoreCompatibilityTests`), and one did not compile and was rewritten (W5). Five showed a gap, and a test or an assertion was added for each: R4, a note without a reason when dismissing; A8, a rejection recorded before an application was sent, which only a restored or hand-edited file holds, counted as an answer in the groups; A9, a stage's share taken of every job found instead of the stage before; L7, the user's cancellation taken for a timeout and tried again; D2, a secret that JSON escapes, such as one with a `+`, left in the diagnostics file. Then all 59 made a test fail, and the working tree was the same afterwards. The group of the diagnostics was run again after the planted secret of `DiagnosticsTests` was changed for D2, with the same result.
+
+**Results.** The build, the tests, the smoke test and the design detector ran on the final working tree.
+
+| Command | Result |
+|---|---|
+| `dotnet build ArvindJobHunter.slnx --no-restore --no-incremental` | Passed. 0 errors. The only compiler warnings are the two from the baseline (`CS8604`, `CA1416`). |
+| `dotnet test ArvindJobHunter.slnx --no-build` | **3,081 passed**, 0 failed, 0 skipped (3,000 after Phase 5). Domain 382, Application 2,105, Agents 125, Integration 185, Logging 49, Api 203, Worker 32. |
+| The same with `DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1` | **3,081 passed**. |
+| `npm test -- --watch=false` | **315 passed** in 36 spec files (284 in 31 after Phase 5). |
+| `npm run build` | Passed. Initial bundle 792.33 kB, 182.97 kB transferred (792.16 kB after Phase 5): the Insights page is a chunk of its own, 28.85 kB, loaded with the page. |
+| `scripts/smoke-test.ps1` | Passed, started as the CI step starts it: the step's script taken from `ci.yml` and run in Windows PowerShell 5.1 against an empty data directory, `DEMO` mode, offline provider. It ends with "smoke test passed", which it prints only when every check held, among them the dismissal with a reason, the analytics of the jobs it added with no move or event left unmatched, and the setup check without a failure of the data folder or the data files. The API was no longer running once the step ended (B4). |
+| Run in a browser | Chromium through Playwright, 1280 and 390 pixels wide, on the smoke test's data with one application rejected and given a reason and one closed without: the Insights page with every card; Settings' **Setup check** (the Worker not working: this computer's own settings name one, and none ran) and **AI usage** (no call yet); dismissing a job with a reason and a note, and the dismissed card; the reason in an application's details with **Change reason**; the board's Closed column with **Add a reason** and **Change reason**. After V1 to V3 nothing ran over the width of the Insights, Settings and Applications pages at either width. |
+| Design detector (`impeccable`) | No findings in the nine changed components. |
+
+Not run against a live service: an OpenAI-compatible provider with retries, usage and prices; these rest on the tests with a scripted HTTP handler. The CI workflow has not run on GitHub, because the branch is not pushed. `appsettings.json` gained its `Llm` section, at the defaults, after the runs above; the API's tests (203 passed) and the smoke test ran again with it.
+
+### 21.8 Tests changed or removed, with the reason
+
+No test was removed, and no assertion was weakened. Phase 6 adds 81 .NET tests and 31 Vitest tests.
+
+| Test | Change | Reason |
+|---|---|---|
+| `Application.Tests · LinkedInProfileReviewTests` | The fake skill-demand source takes the range of `SkillDemandAsync`; one assertion also names the prompt version beside the provider and the model. | The interface gained the range (step 6.2); the review records its prompt (6.3). |
+| `Application.Tests · ResumeAnalysisServiceTests`, `InterviewPlanServiceTests` | Assertions on the prompt version recorded. | Step 6.3. |
+| `Api.Tests · PipelineApiTests`, `Application.Tests · JobDiscoveryServiceTests`, `ApplicationTimelineServiceTests`, `Agents.Tests · ToolRobustnessTests`, `EvidenceGuardTests`, `IntegrationTests · JobStoreCompatibilityTests`, `PipelineStoreCompatibilityTests`, `JsonRuntimeSettingsProviderTests` | Cases added; none changed. | Steps 6.1 to 6.3, the review, and section 21.5. |
+| Vitest `application-board.component.spec.ts`, `applications.component.spec.ts` | The transitions of the fixtures carry `closingReasons`; the mocks gain `setClosingReason` and `chooseReason`; cases added. | The response gained `closingReasons` (step 6.1). |
+| Vitest `jobs.component.spec.ts` | The mocks gain `chooseReason` and `dismissalReasons`; cases added. | Dismissing asks for a reason (step 6.1). |
+| Vitest `settings.component.spec.ts` | The mock API gains `llmUsage` and `diagnostics`. | The page holds the two new cards (steps 6.3 and 6.4). |
+| Vitest `api.service.spec.ts`, `auth.interceptor.spec.ts`, `help-content.spec.ts` | Cases added. | Steps 6.1 to 6.5. |
+| `scripts/smoke-test.ps1` | Expects `status` `ok` from `/health`, where it printed the phase; checks added (section 7 of `local-development.md`). | Step 6.4. |
+
+### 21.9 Decisions, and where the build differs from section 20
+
+| Item | As built |
+|---|---|
+| Q1 The stage of an application | The furthest stage its history reached, as recommended; the jobs a figure counts show their status now beside it. |
+| Q2 A response | A reply, an interview or an offer, and apart from them a rejection that was the only answer, as recommended. |
+| Q3 Minimum and range | A percentage from 20 up and the counts below it; the last 90 days by the time a job was found, with 30 days, 12 months, all, and a range of the user's own, as recommended. |
+| Q4 By resume | By the master or country resume file a tailored version was made from, as recommended; a version that is gone counts as "Not recorded". |
+| Q5 Reasons and role family | Optional codes, never required; the role family from now on and "Not recorded" for earlier jobs, as recommended. **Differs:** section 20.3 put the closing reason on the move to a closed status (`reasonCode` on `POST /transition`). It is a request of its own on the application, allowed only while it is closed, so that a reason can be given or changed later and a move on the board needs no dialog. Analysing a dismissed job clears its reason, as the job is no longer dismissed. |
+| Q6 Retries | At most two more attempts after `408`, `429`, a `5xx` other than `501` and `505`, no answer in time or no connection, honouring `Retry-After`, within 120 seconds a call, as recommended. **Differs:** a loop of the adapter's own instead of `Microsoft.Extensions.Http.Resilience`, so no package is added (ADR-006), and a limit for each attempt as well (`Llm:AttemptTimeoutSeconds`, 100 seconds, the earlier default of `HttpClient`). |
+| Q7 Cost | Only from the user's prices, as recommended. The month is this computer's; the Demo provider is not counted; an answer that could not be used is counted with its tokens, since the provider charges for it. |
+| Q8 Telemetry and CI | None, recorded in ADR-010; R24 closed; the smoke test in CI; as recommended. |
+| Q9 Distribution | A decision record only (ADR-007, proposed), as recommended. |
+| Q10 / D2 branch | Not decided. `Arvind/external-templates` is not merged. |
+| Diagnostics | Section 20.3 put `DiagnosticsService` in the Application project. It is in the API host, because what it checks belongs to the host: the data folder, the Worker client and the follow-up task. The card is named **Setup check**. The reference is shown with a 5xx only, because a 4xx answer says what to change. |
+| Responses | Section 20.4 said no existing response changes. Jobs, applications, the transitions, agent runs, facts, reviews and plans gain properties, and `/health` no longer names a phase (planned in section 20.3). Nothing else was removed or renamed. |
+| Decision records | Numbered as the engineering review of 8 October 2026 reserved them: ADR-006 for the AI provider and ADR-007 for distribution; analytics and telemetry are ADR-009 and ADR-010. `docs/adr/README.md` lists them. |
+| `appsettings.json` | Carries the three `Llm` settings at their defaults, so that they can be found beside `FollowUps`. |
+| Insights | Keeps the small heading over the title ("Tracking") that the other pages have. |
+
+### 21.10 Open risks
+
+| Risk | Detail |
+|---|---|
+| Small numbers | Below 20 no percentage is shown, but counts of a handful can still be read as a trend. The reasons cover only what the user chose to give. |
+| Large data | The analytics read every job, application and audit event on each request. That is quick for one person's search; it was not measured with thousands of jobs. |
+| Slower failures | A provider that keeps refusing fails after up to two minutes with the defaults, where it failed at once before; the page shows it is busy meanwhile. |
+| Usage and cost | Only this computer's calls, from this version on; tokens as the provider reports them, and none when it reports none; a cost only as good as the price entered, with no currency converted. |
+| Prompt versions | They trace a result to its prompt only if whoever changes a prompt's words raises its version (ADR-006); no test can tell. |
+| The diagnostics file | It removes the secrets the app knows and those the log rules recognise. The log lines still name jobs, companies and files, and text that is secret without looking like it stays. The page says to read the file before sharing it. |
+| Going back to an earlier build | It drops the reasons, the role family, the prompts and the prices when it saves the files that hold them (section 21.5). |
+| Distribution | Not built: three development processes, as before (ADR-007). |
+| CI | The workflow, the smoke step included, has not run on GitHub, since the branch is not pushed; the step was run on this computer as written. |

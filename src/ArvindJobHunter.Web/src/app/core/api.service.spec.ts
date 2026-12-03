@@ -103,4 +103,23 @@ describe('ApiService', () => {
     second.flush({ id: 'job-1' });
     await takenBack;
   });
+
+  it('dismissJob sends a reason with its note only when one was chosen, and setClosingReason sends nulls to clear one', async () => {
+    const bodies: unknown[] = [];
+    for (const reason of [{ code: 'PAY', note: 'Below my range.' }, { code: null, note: 'A note without a reason' }, null]) {
+      const dismissed = api.dismissJob('job-1', reason);
+      const req = http.expectOne(`${environment.apiBaseUrl}/api/jobs/job-1/dismiss`);
+      bodies.push(req.request.body);
+      req.flush({ id: 'job-1' });
+      await dismissed;
+    }
+    expect(bodies).toEqual([{ reasonCode: 'PAY', note: 'Below my range.' }, {}, {}]);
+
+    const cleared = api.setClosingReason('app-1', null, null);
+    const req = http.expectOne(`${environment.apiBaseUrl}/api/applications/app-1/closing-reason`);
+    expect(req.request.method).toBe('PUT');
+    expect(req.request.body).toEqual({ reasonCode: null, note: null });
+    req.flush({ id: 'app-1' });
+    await cleared;
+  });
 });

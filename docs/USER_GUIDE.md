@@ -51,6 +51,24 @@ Open **Settings** from the menu and work through these cards:
 | **Browser auto-apply sites** | *(Optional)* Turn sites on or off and set a daily limit for each. Click **Save sites**. |
 | **Backup & restore** | Click **Download export** now and then to keep a copy of your data. The export is a .zip of your data files, your job search preferences and browser applications included. It holds no secret: no password or recovery code, no API key, no Google token. It does not hold the resume documents themselves, so keep your own copy of those. After restoring on another computer you sign up, enter the keys and upload the master resume again. Restore only an export that you made yourself: a restore replaces your data with what the file says, and the app then treats it as yours. Two things on this computer are kept through a restore: the saved API key, and the applications you submitted today, so that the daily limit of each site still counts them. |
 | **Account recovery** | Create a new recovery code for your password (section 3). |
+| **Setup check** | Checks the parts of the app on this computer: that the data folder can be written to and has room, that every data file can be read, that the Worker answers (when one is set up), that the AI provider's settings can be used (no call is made), and when the follow-up check last ran. Each part says **In order**, **Look at this**, **Not working** or **Not set up**, with what to do. See *Check the setup* below. |
+| **AI usage** | Every call to an AI provider, counted on this computer by month, model and prompt: how many calls, how many answers could not be used, how many failed, how many were tried again, and the tokens the provider counted. The Demo provider is not counted. Enter what you pay per million tokens for a model under **Prices**, and a cost is shown for it; the app has no price list of its own. |
+
+### Check the setup
+
+Click **Check again** on the **Setup check** card after you change a setting or when something does not work. Nothing is sent anywhere, and the AI provider is not called: its settings are checked as they are saved.
+
+To ask someone for help, click **Save diagnostics file**. The file holds the checks, your settings without secrets (it says whether an API key is set, never the key), and the last 200 lines of the log. Every secret the app knows (the API key, the Worker's shared secret, the Google client secret) and anything the log rules recognise as a secret (a token, a password, a key in an address) is taken out, and your user folder is written as `%USERPROFILE%`. The log still names the jobs and companies you worked on: read the file before you share it.
+
+When the API fails, the message ends with **(Reference: …)**. The same reference stands in the log of that day beside what happened, so it is the line to look for, or to quote when you ask for help.
+
+### Back up and restore
+
+1. In **Settings**, under **Backup & restore**, click **Download export**. Keep the .zip somewhere safe, such as a second disk. It holds your data files: your profile and facts, jobs with their dismissal reasons, applications with their closing reasons and history, approvals, resume versions and emails, the audit log, offer notes, interview plans, the AI usage and your settings. It holds no secret.
+2. Keep your own copy of your resume documents: the export does not include them.
+3. To restore, on this computer or another: start the app, sign up, open **Settings**, choose the export file under **Backup & restore** and click **Import & replace**. Your current data files are copied aside first, into a folder in the data directory that the message names.
+4. Then enter the AI provider's API key again, connect Google again if you used it, and upload the master resume again.
+5. Click **Check again** on the **Setup check** card to see that everything reads.
 
 **Execution modes**
 
@@ -212,6 +230,10 @@ The status is read from the stored posting text by fixed rules, in English only,
 
 The list first shows the jobs that your sponsorship setting lets through. When it keeps jobs out, a line above the list says how many, and **Show all** shows them. The sponsorship filter, in the row under the search box beside **All**, **Qualified**, **New** and **Dismissed**, also lists one status at a time, or every job whatever its status. A job you add by hand is always saved; when the filter keeps it out of the view, the message says so.
 
+**Dismissing a job.** The **Dismiss** button on a job (the crossed-out eye) hides it from the active list. You may say why, from a short list (the skills or the level do not fit, the location or work mode, no visa sponsorship, the pay, the company, not a role you want, the posting closed or filled, the same as another job, or other), and add a note; neither is required, and the app never chooses one for you. The job then shows its reason under **Dismissed**, and the **Insights** page counts the reasons (section 13). Analysing a dismissed job again takes it up again and clears its reason.
+
+**Role family.** When a search imports a posting, or a job is analysed, the job keeps the role from your job search preferences that its title matched, such as ".NET Developer". It is recorded as it was then, and is what **Insights** groups jobs by; a job from before this version has none until it is analysed again, and is counted as "Not recorded".
+
 ## 7. Review a job and prepare your documents
 
 Click a job to open its detail page. You will see:
@@ -347,6 +369,8 @@ Some statuses are also set by the app: **Matched** when a job is matched against
 - You can still click **Draft email** yourself, on the Dashboard or in the application's details.
 - When the recruiter replies, the automatic reminder is cleared.
 
+**Why an application closed.** An application that was rejected, withdrawn or closed can keep the reason, as you know it: no response, turned down with no reason given, the skills, the level, the location or work mode, visa sponsorship, the pay, another offer you took, the role, the company, the position filled or closed, or other, with a note. On the board, a card under **Closed** has **Add a reason** (or **Change reason**); in the list, the **Status** part of the details has the same. The reason is never required and never chosen by the app. It appears in the application's history and is counted on the **Insights** page.
+
 ### Offer notes
 
 In an application's details, under **Offer**, click **Note an offer** to keep the terms of an offer as you receive them: the base pay with its currency (a code of three letters, such as EUR) and what period it is for, bonus, equity, location, work mode, start date, the date to answer by, benefits and notes. They are kept as you enter them, on your computer. Nothing is converted, estimated or compared with a market. The **Offers** view shows every offer you noted side by side, each in its own currency and for its own period, the one to answer first coming first. Noting an offer does not move the application; move it to **Offer** yourself. The Activity page records that offer notes were saved or deleted, and which fields they had, never the amounts. Deleting the job deletes its offer notes too.
@@ -370,10 +394,25 @@ Open **Interview prep**, from the menu or from a job's page, and choose the job.
 | Page | Use it for |
 |---|---|
 | **Dashboard** | Pending approvals, top matches and due follow-ups at a glance. |
+| **Insights** | How far your applications got, what came back, and the reasons you gave, for the jobs found in a range of time (see below). |
 | **Emails** | Edit drafts (cover letters, outreach, follow-ups) and request approval to send. |
 | **Interview prep** | Questions for a job with outlines made of your verified facts, your interviews, and links to study and practice resources. |
-| **Activity** | A full record of everything the app did, and when. |
+| **Activity** | A full record of everything the app did, and when. A tool call that asked the AI provider names the prompt it used and its version, such as `job-analysis@1`. |
 | **Help** | Search this documentation and ask questions about the app. |
+
+### Insights
+
+**Insights** counts, each time you open it, from the records on your computer: nothing is estimated, stored or sent. Choose the jobs found in the last 30 days, 90 days (the start), 12 months, all, or a range of your own.
+
+- **How far applications got** counts each application at the furthest stage it reached, whatever it stands at now: an application rejected after an interview counts as interviewed. Each stage shows its share of the stage before.
+- **What came back** counts, of the applications sent, those answered: by a reply, an interview or an offer, or, shown apart, by a rejection with nothing before it.
+- **Where rejections came** gives the furthest stage each rejected application had reached.
+- The table below groups the jobs, as you choose, by **Source** (where they were found), **Role family** (the role their title matched, section 6), **Country** (the one you set for the job, or else the first one the posting names) or **Resume** (the master resume file a tailored version was made from).
+- **Why jobs were dismissed** and **Why applications closed** count the reasons you gave, beside those given none.
+- **Skills the postings asked for** counts, like **Skills employers ask for** on the Jobs page, the skills named by the postings of the range that are in your target countries and pass your sponsorship setting.
+- **Checked against the audit log** compares every move in the applications' histories with the audit log, so that the figures can be checked rather than trusted. A move made by an earlier version of the app, or data restored without its audit log, can have no event; the page lists such moves.
+
+A share such as "8 of 12" gets a percentage only from 20 up; below that you see the counts, marked **too few to compare**, because a percentage of a handful says little. The **Jobs** button beside a count lists the jobs it counts, each linked to its page.
 
 ## 14. Your first day – checklist
 
@@ -409,5 +448,8 @@ Open **Interview prep**, from the menu or from a job's page, and choose the job.
 | I forgot my password | Use **Forgot password** with your recovery code (section 3). |
 | The API answers "400 Bad Request" with "Invalid Hostname" | The API answers only requests addressed to `localhost`, `127.0.0.1` or `[::1]`. Open the app at http://localhost:4200. To serve it under another name on purpose, see `AllowedHosts` in [local-development.md](local-development.md). |
 | A job analysis fails with "answered with a redirect" | The AI provider's address in **Settings** points somewhere that forwards to another address. Nothing was sent there. If the address named in the message is the provider's, save it as the **Base URL**. |
+| "The AI provider's answer could not be used: it has no …", or for a cover letter "did not contain both a subject and a body" | The provider answered, but without a part the feature needs (for example the required skills of a job). Nothing of the answer was used and nothing was filled in for it. Try again; if it keeps happening, the model may not follow the instruction to answer in JSON: try another model. **AI usage** in **Settings** counts such answers. |
+| "… It was tried 3 times." or "did not answer within … seconds" | The provider refused for a while (too many requests, or a fault of its own) or did not answer in time. The app tries a failed call twice more, waiting as the provider asks, within two minutes a call (`Llm:*` in [local-development.md](local-development.md)). Try again later, or check the provider's status. |
+| Something failed and the message ends with "(Reference: …)" | Open **Settings**, click **Check again** under **Setup check**, and fix what it reports. To ask for help, save the diagnostics file and quote the reference (section 4). |
 
 For more detail, see [STARTUP_GUIDE.md](STARTUP_GUIDE.md), [approval-engine.md](approval-engine.md) and [BROWSER_AUTO_APPLY.md](BROWSER_AUTO_APPLY.md).

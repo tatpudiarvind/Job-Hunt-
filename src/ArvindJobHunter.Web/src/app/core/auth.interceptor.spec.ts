@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { HttpClient, HttpErrorResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpHeaders, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Router, provideRouter } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -91,5 +91,13 @@ describe('describeError', () => {
   it('falls back to status text and a generic message', () => {
     expect(describeError(new HttpErrorResponse({ status: 500, statusText: 'Server Error' }))).toBe('500 Server Error');
     expect(describeError(new Error('x'))).toBe('Unexpected error.');
+  });
+
+  it('names the reference of a failure of the API, by which its log finds it, and of no answer about the request', () => {
+    const headers = new HttpHeaders({ 'X-Correlation-Id': '0HNABC123:00000001' });
+
+    expect(describeError(new HttpErrorResponse({ status: 500, headers, error: { title: 'An error occurred while processing your request.' } })))
+      .toBe('An error occurred while processing your request. (Reference: 0HNABC123:00000001)');
+    expect(describeError(new HttpErrorResponse({ status: 400, headers, error: { detail: 'Choose the reason first.' } }))).toBe('Choose the reason first.');
   });
 });

@@ -22,7 +22,12 @@ public sealed record Job(
     string? ExternalId = null,
     DateTimeOffset? PostedAt = null,
     DateTimeOffset? LastSeenAt = null,
-    DateTimeOffset? LastCheckedAt = null)
+    DateTimeOffset? LastCheckedAt = null,
+    // Why the user dismissed the job, if the user said; it stands only while the job is dismissed.
+    OutcomeReason? Dismissal = null,
+    // The role family the title matched when a search found the job or the job was last analysed: the name of one of
+    // the user's roles at that time. A job of an earlier version, and one whose title matched no role, has none.
+    string? RoleFamily = null)
 {
     public const string InvalidUrlMessage = "The address of a posting is a whole web address that begins with http:// or https://. Leave it empty when there is none.";
 
@@ -65,7 +70,8 @@ public sealed record Job(
             UpdatedAt = DateTimeOffset.UtcNow
         };
 
-    public Job Dismiss() => this with { Status = JobStatus.DISMISSED, UpdatedAt = DateTimeOffset.UtcNow };
+    /// <summary>Hides the job from the active list, with the reason the user gave, or none. Dismissing again replaces the reason.</summary>
+    public Job Dismiss(OutcomeReason? reason = null) => this with { Status = JobStatus.DISMISSED, Dismissal = reason, UpdatedAt = DateTimeOffset.UtcNow };
 
     /// <summary>
     /// Whether the posting was gone from its source when the source was last read: a search listed it there before,
