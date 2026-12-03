@@ -22,7 +22,8 @@ public static class DependencyInjection
         RuntimeSettings defaultSettings,
         string appSettingsPath,
         GoogleOAuthConfiguration googleOptions,
-        WorkerOptions? workerOptions = null)
+        WorkerOptions? workerOptions = null,
+        JobSourceOptions? jobSources = null)
     {
         services.AddSingleton<IJsonStore<List<AuditEvent>>>(sp => new JsonFileStore<List<AuditEvent>>(dataDirectory, "audit.json", null, StoreLogger(sp)));
         services.AddSingleton<IAuditStore, JsonAuditStore>();
@@ -34,7 +35,8 @@ public static class DependencyInjection
         AddStore<SecretStoreDocument>(services, dataDirectory, "secrets.json");
         AddStore<RuntimeSettings>(services, dataDirectory, "settings.json");
         AddStore<JobSearchPreferences>(services, dataDirectory, "job-search-preferences.json");
-        AddListRepository<CandidateFact>(services, dataDirectory, "candidate-facts.json", f => f.Id);
+        AddListRepository<CandidateFact>(services, dataDirectory, JsonCandidateFactBackup.FactsFileName, f => f.Id);
+        services.AddSingleton<ICandidateFactBackup>(new JsonCandidateFactBackup(dataDirectory));
         AddListRepository<Job>(services, dataDirectory, "jobs.json", j => j.Id);
         AddListRepository<JobApplication>(services, dataDirectory, "applications.json", a => a.Id);
         AddListRepository<ApprovalRequest>(services, dataDirectory, "approvals.json", a => a.Id);
@@ -44,6 +46,14 @@ public static class DependencyInjection
         AddListRepository<ExecutionReceipt>(services, dataDirectory, "receipts.json", r => r.Id);
         AddListRepository<ApplicationPackage>(services, dataDirectory, "application-packages.json", p => p.Id);
         AddListRepository<SubmissionPackage>(services, dataDirectory, "submissions.json", s => s.Id);
+        AddListRepository<ProfileReview>(services, dataDirectory, "profile-reviews.json", r => r.Id);
+        AddListRepository<PortfolioReview>(services, dataDirectory, "portfolio-reviews.json", r => r.Id);
+        // One note for each application, so the application's id is the key.
+        AddListRepository<OfferNote>(services, dataDirectory, "offers.json", o => o.ApplicationId);
+        // One plan for each job, so the job's id is the key.
+        AddListRepository<InterviewPlan>(services, dataDirectory, "interview-plans.json", p => p.JobId);
+        // Calls to the AI provider by month, model and prompt; the key is worked out from those (LlmUsage.KeyOf).
+        AddListRepository<LlmUsage>(services, dataDirectory, "llm-usage.json", u => u.Id);
 
         services.AddSingleton<ICandidateProfileRepository, CandidateProfileRepository>();
         services.AddSingleton<ICacheInvalidatable>(sp => (ICacheInvalidatable)sp.GetRequiredService<ICandidateProfileRepository>());
@@ -72,15 +82,25 @@ public static class DependencyInjection
                 AutomaticDecompression = System.Net.DecompressionMethods.All,
                 ConnectCallback = HttpJobPostingFetcher.ConnectToPublicAddressAsync
             });
-        services.AddHttpClient<GreenhouseJobDiscoverySource>(http => http.Timeout = TimeSpan.FromSeconds(20));
-        services.AddHttpClient<LeverJobDiscoverySource>(http => http.Timeout = TimeSpan.FromSeconds(20));
+        // Which boards the job sources ask is configuration. Without it they ask none, and say so.
+        var sourceOptions = (jobSources ?? new JobSourceOptions()).Normalized();
+        services.AddSingleton(sourceOptions);
+        // A source follows a redirect itself, and only on the host it asked (JobSourceHttp). The time limit of the
+        // client ends when the headers have arrived; the source keeps its own for the whole answer.
+        static SocketsHttpHandler SourceHandler() => new() { AllowAutoRedirect = false, AutomaticDecompression = System.Net.DecompressionMethods.All };
+        services.AddHttpClient<GreenhouseJobDiscoverySource>(http => http.Timeout = sourceOptions.RequestTimeout).ConfigurePrimaryHttpMessageHandler(SourceHandler);
+        services.AddHttpClient<LeverJobDiscoverySource>(http => http.Timeout = sourceOptions.RequestTimeout).ConfigurePrimaryHttpMessageHandler(SourceHandler);
         services.AddSingleton<IJobDiscoverySource>(sp => sp.GetRequiredService<GreenhouseJobDiscoverySource>());
         services.AddSingleton<IJobDiscoverySource>(sp => sp.GetRequiredService<LeverJobDiscoverySource>());
-        services.AddHttpClient<ArbeitnowJobDiscoverySource>(http => http.Timeout = TimeSpan.FromSeconds(20));
+        services.AddHttpClient<ArbeitnowJobDiscoverySource>(http => http.Timeout = sourceOptions.RequestTimeout).ConfigurePrimaryHttpMessageHandler(SourceHandler);
+        // GitHub's public API, for the portfolio review. No token: only public data is read.
+        services.AddHttpClient<IPortfolioSource, ArvindJobHunter.Infrastructure.Portfolio.GitHubPublicSource>(http => http.Timeout = TimeSpan.FromSeconds(30))
+            .ConfigurePrimaryHttpMessageHandler(SourceHandler);
         services.AddSingleton<IJobDiscoverySource>(sp => sp.GetRequiredService<ArbeitnowJobDiscoverySource>());
         services.AddSingleton(workerOptions);
         services.AddSingleton<OpenXmlResumeDocumentService>();
         services.AddSingleton<ITemplateFidelityChecker, OpenXmlTemplateFidelityChecker>();
+        services.AddSingleton<IResumeLayoutInspector, ArvindJobHunter.ResumeAutomation.Word.OpenXmlResumeLayoutInspector>();
         services.AddSingleton<ICoverLetterDocumentWriter, OpenXmlCoverLetterWriter>();
         services.AddSingleton<IDocumentExporter>(sp => new OfficeDocumentExporter(sp.GetRequiredService<ILogger<OfficeDocumentExporter>>()));
         if (workerOptions.Enabled)

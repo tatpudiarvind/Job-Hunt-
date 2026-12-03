@@ -138,9 +138,9 @@ Edit `src/ArvindJobHunter.Api/appsettings.Development.json`:
 
 **⚠️ WARNING:** Never commit actual credentials to source control. Use environment variables instead.
 
-### Step 5.3: Using appsettings.json Runtime Update
+### Step 5.3: Using the Settings Page
 
-The application also supports updating credentials at runtime through the API. See the testing section below.
+The application also supports saving the credentials at runtime under **Settings → Google / Gmail**. They are stored in the local data directory (the Client Secret encrypted), not in `appsettings.json`. See [GOOGLE_OAUTH_CONFIGURATION_GUIDE.md](GOOGLE_OAUTH_CONFIGURATION_GUIDE.md).
 
 ## Phase 6: Verification Checklist
 

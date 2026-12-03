@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { HttpClient, HttpErrorResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, HttpHeaders, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Router, provideRouter } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
@@ -63,15 +63,41 @@ describe('describeError', () => {
     expect(describeError(new HttpErrorResponse({ status: 0 }))).toContain('API is unavailable');
   });
 
-  it('prefers error, then detail, then title, then validation errors', () => {
+  it('prefers error, then detail, then validation errors, then title', () => {
     expect(describeError(new HttpErrorResponse({ status: 400, error: { error: 'boom' } }))).toBe('boom');
     expect(describeError(new HttpErrorResponse({ status: 400, error: { detail: 'd' } }))).toBe('d');
     expect(describeError(new HttpErrorResponse({ status: 400, error: { title: 't' } }))).toBe('t');
     expect(describeError(new HttpErrorResponse({ status: 400, error: { errors: { a: ['x'], b: ['y'] } } }))).toBe('x y');
   });
 
+  it('gives the reasons of a validation answer rather than its general title', () => {
+    const refused = new HttpErrorResponse({
+      status: 400,
+      error: {
+        title: 'One or more validation errors occurred.',
+        status: 400,
+        errors: { llmBaseUrl: ['Base URL must not contain a user name or a password. Enter the key in the API key field.'] }
+      }
+    });
+
+    expect(describeError(refused)).toBe('Base URL must not contain a user name or a password. Enter the key in the API key field.');
+  });
+
+  it('falls back to the title when a validation answer names no reason', () => {
+    expect(describeError(new HttpErrorResponse({ status: 400, error: { title: 't', errors: {} } }))).toBe('t');
+    expect(describeError(new HttpErrorResponse({ status: 400, error: { title: 't', errors: { a: [], b: [' '] } } }))).toBe('t');
+  });
+
   it('falls back to status text and a generic message', () => {
     expect(describeError(new HttpErrorResponse({ status: 500, statusText: 'Server Error' }))).toBe('500 Server Error');
     expect(describeError(new Error('x'))).toBe('Unexpected error.');
+  });
+
+  it('names the reference of a failure of the API, by which its log finds it, and of no answer about the request', () => {
+    const headers = new HttpHeaders({ 'X-Correlation-Id': '0HNABC123:00000001' });
+
+    expect(describeError(new HttpErrorResponse({ status: 500, headers, error: { title: 'An error occurred while processing your request.' } })))
+      .toBe('An error occurred while processing your request. (Reference: 0HNABC123:00000001)');
+    expect(describeError(new HttpErrorResponse({ status: 400, headers, error: { detail: 'Choose the reason first.' } }))).toBe('Choose the reason first.');
   });
 });

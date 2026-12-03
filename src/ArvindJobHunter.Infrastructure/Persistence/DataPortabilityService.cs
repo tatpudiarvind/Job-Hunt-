@@ -8,10 +8,13 @@ namespace ArvindJobHunter.Infrastructure.Persistence;
 /// <summary>
 /// Portable backup of the JSON data directory. Secrets (DataProtection keys, Google tokens, local account hash, the LLM API key)
 /// are never exported; imports are validated as JSON, confined to known file names, and preceded by a local backup.
+/// An import replaces each file it carries, with two exceptions: the API key saved on this computer is kept, and so
+/// are the applications that were submitted today.
 /// </summary>
-public sealed class DataPortabilityService(string dataDirectory, ILogger<DataPortabilityService>? logger = null)
+public sealed class DataPortabilityService(string dataDirectory, ILogger<DataPortabilityService>? logger = null, TimeProvider? clock = null)
 {
     private const string SettingsFile = "settings.json";
+    private const string SubmissionsFile = "submissions.json";
 
     /// <summary>Secret fields inside settings.json: blanked on export, kept from the local copy on import.</summary>
     private static readonly string[] SecretSettings = ["llmApiKey"];
@@ -21,7 +24,9 @@ public sealed class DataPortabilityService(string dataDirectory, ILogger<DataPor
     public static readonly IReadOnlySet<string> ExportableFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
     {
         "candidate.json", "candidate-facts.json", "jobs.json", "applications.json", "approvals.json",
-        "agent-runs.json", "resumes.json", "emails.json", "receipts.json", "application-packages.json", "audit.json", "google-oauth.json", SettingsFile
+        "agent-runs.json", "resumes.json", "emails.json", "receipts.json", "application-packages.json", SubmissionsFile,
+        "audit.json", "google-oauth.json", "job-search-preferences.json", SettingsFile, "profile-reviews.json", "portfolio-reviews.json",
+        "offers.json", "interview-plans.json", "llm-usage.json"
     };
 
     public sealed record ImportResult(IReadOnlyList<string> ImportedFiles, IReadOnlyList<string> SkippedEntries, string BackupDirectory);
@@ -102,6 +107,11 @@ public sealed class DataPortabilityService(string dataDirectory, ILogger<DataPor
             staged[SettingsFile] = KeepLocalSecrets(importedSettings, Path.Combine(dataDirectory, SettingsFile));
         }
 
+        if (staged.TryGetValue(SubmissionsFile, out var importedSubmissions))
+        {
+            staged[SubmissionsFile] = KeepTodaysSubmissions(importedSubmissions, Path.Combine(dataDirectory, SubmissionsFile), (clock ?? TimeProvider.System).GetUtcNow());
+        }
+
         Directory.CreateDirectory(dataDirectory);
         var backupDirectory = Path.Combine(dataDirectory, "backups", $"pre-import-{DateTimeOffset.UtcNow:yyyyMMddHHmmss}");
         Directory.CreateDirectory(backupDirectory);
@@ -166,6 +176,43 @@ public sealed class DataPortabilityService(string dataDirectory, ILogger<DataPor
             }
 
             return changed ? JsonSerializer.SerializeToUtf8Bytes(importedRoot, IndentedJson) : imported;
+        }
+        catch (JsonException)
+        {
+            return imported;
+        }
+    }
+
+    /// <summary>
+    /// An application that was submitted today stays on record when a backup is restored. An older backup does not
+    /// know it, or knows it as not yet submitted, and taking its word would give back the day's submissions that
+    /// count against each site's daily cap.
+    /// </summary>
+    private static byte[] KeepTodaysSubmissions(byte[] imported, string localPath, DateTimeOffset now)
+    {
+        if (!File.Exists(localPath)) return imported;
+        try
+        {
+            var importedRoot = JsonNode.Parse(imported);
+            if (importedRoot?["data"] is not JsonArray importedData || JsonNode.Parse(File.ReadAllBytes(localPath))?["data"] is not JsonArray localData) return imported;
+
+            var submittedToday = localData.OfType<JsonObject>()
+                .Where(package => string.Equals(StringValue(package, "status"), "SUBMITTED", StringComparison.OrdinalIgnoreCase)
+                    && DateTimeOffset.TryParse(StringValue(package, "updatedAt"), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var updatedAt)
+                    && updatedAt.UtcDateTime.Date == now.UtcDateTime.Date
+                    && StringValue(package, "id") is { Length: > 0 })
+                .ToList();
+            if (submittedToday.Count == 0) return imported;
+
+            foreach (var package in submittedToday)
+            {
+                var id = StringValue(package, "id");
+                var known = importedData.OfType<JsonObject>().FirstOrDefault(p => string.Equals(StringValue(p, "id"), id, StringComparison.OrdinalIgnoreCase));
+                if (known is not null) importedData.Remove(known);
+                importedData.Add(package.DeepClone());
+            }
+
+            return JsonSerializer.SerializeToUtf8Bytes(importedRoot, IndentedJson);
         }
         catch (JsonException)
         {

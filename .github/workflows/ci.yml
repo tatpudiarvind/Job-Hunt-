@@ -1,0 +1,144 @@
+name: CI
+
+# Quality gates for every pull request and for main. Mirrors the commands in docs/local-development.md.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  NG_CLI_ANALYTICS: false
+  WEB_DIR: src/ArvindJobHunter.Web
+
+jobs:
+  build-test:
+    name: Build and test
+    # Windows matches the supported desktop target (DPAPI key protection, optional Word PDF export).
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: src/ArvindJobHunter.Web/package-lock.json
+
+      - name: Install web dependencies
+        working-directory: ${{ env.WEB_DIR }}
+        run: npm ci
+
+      - name: Vitest
+        working-directory: ${{ env.WEB_DIR }}
+        run: npm test -- --watch=false
+
+      - name: Angular production build
+        working-directory: ${{ env.WEB_DIR }}
+        run: npm run build
+
+      - name: Restore
+        run: dotnet restore ArvindJobHunter.slnx
+
+      # Builds every project, including the Worker and the Angular app (.esproj).
+      - name: Build solution
+        run: dotnet build ArvindJobHunter.slnx --no-restore
+
+      # Without a browser the Worker form-adapter tests return early and pass without exercising anything.
+      - name: Install Playwright Chromium
+        run: pwsh bin/ArvindJobHunter.Worker.Tests/Debug/net10.0/playwright.ps1 install chromium
+
+      - name: Test
+        run: dotnet test ArvindJobHunter.slnx --no-build --logger trx --results-directory TestResults
+
+      # The smoke test drives the API as the web app does, offline and in a data folder of its own: it signs in, adds,
+      # analyses and prepares a job, approves and carries out the resume changes, dismisses a job with a reason, and
+      # checks the figures against the audit log and the setup check. Windows PowerShell, as the script is written for.
+      - name: Smoke test
+        shell: powershell
+        env:
+          ASPNETCORE_ENVIRONMENT: Development
+          Storage__DataDirectory: ${{ runner.temp }}\ajh-smoke-data
+          Runtime__Mode: DEMO
+          Runtime__LlmProvider: Demo
+        run: |
+          $log = Join-Path $env:RUNNER_TEMP 'api-smoke.log'
+          $api = Start-Process dotnet -ArgumentList 'run', '--project', 'src/ArvindJobHunter.Api', '--no-build', '--no-launch-profile', '--', '--urls', 'http://localhost:5228' `
+            -NoNewWindow -PassThru -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+          try {
+            $deadline = (Get-Date).AddSeconds(120)
+            do {
+              Start-Sleep -Seconds 2
+              try { $up = (Invoke-RestMethod http://localhost:5228/health).status -eq 'ok' } catch { $up = $false }
+            } until ($up -or $api.HasExited -or (Get-Date) -gt $deadline)
+            if (-not $up) { Get-Content $log, "$log.err" -ErrorAction SilentlyContinue; throw 'The API did not start.' }
+            & .\scripts\smoke-test.ps1
+          }
+          finally {
+            # dotnet run starts the API as a child process; stop it as well as the launcher.
+            Get-CimInstance Win32_Process -Filter "ParentProcessId=$($api.Id)" | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+            Stop-Process -Id $api.Id -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Upload test results
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: dotnet-test-results
+          path: TestResults
+          if-no-files-found: ignore
+          retention-days: 14
+
+  dependency-audit:
+    name: Dependency audit
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Restore
+        run: dotnet restore ArvindJobHunter.slnx
+
+      # Per project: the solution-level command stops at the Angular .esproj.
+      - name: NuGet vulnerability audit
+        run: |
+          $failed = $false
+          Get-ChildItem src, tests -Recurse -Filter *.csproj | ForEach-Object {
+            $report = dotnet list $_.FullName package --vulnerable --include-transitive 2>&1 | Out-String
+            Write-Host $report
+            if ($LASTEXITCODE -ne 0 -or $report -match 'has the following vulnerable packages') { $failed = $true }
+          }
+          if ($failed) { Write-Error 'Vulnerable NuGet packages were found, or the audit could not run.'; exit 1 }
+
+      # Report-only until the baseline in docs/IMPLEMENTATION_STATUS.md (section 2.3) is cleared with `npm audit fix`.
+      - name: npm audit (runtime dependencies)
+        continue-on-error: true
+        working-directory: ${{ env.WEB_DIR }}
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: npm audit (all dependencies, report only)
+        continue-on-error: true
+        working-directory: ${{ env.WEB_DIR }}
+        run: npm audit

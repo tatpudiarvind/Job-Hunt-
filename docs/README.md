@@ -25,6 +25,12 @@ The goals of this documentation set are to:
 
 ## 1. Product and Platform Overview
 
+- [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md)  
+  What is implemented, partial, missing or risky, measured against the source and tests, with the known risks and the next task list. Start here.
+
+- [GLOBAL_CAREER_AGENT_COPILOT_IMPLEMENTATION_PLAN.md](GLOBAL_CAREER_AGENT_COPILOT_IMPLEMENTATION_PLAN.md)  
+  The phased plan the status document is measured against.
+
 - [architecture.md](architecture.md)  
   High-level system architecture, application structure, and major runtime components.
 
@@ -33,6 +39,9 @@ The goals of this documentation set are to:
 
 - [phase2.md](phase2.md)  
   Historical implementation plan and milestone context for Phase 2 work.
+
+- [2026-10-08-engineering-review.md](2026-10-08-engineering-review.md), [2026-10-08-product-business-analysis.md](2026-10-08-product-business-analysis.md), [code-review-findings.md](code-review-findings.md)  
+  Dated reviews, kept as historical records. Where they disagree with the status document, the status document is current.
 
 ---
 
@@ -62,6 +71,9 @@ The goals of this documentation set are to:
 
 - [json-storage.md](json-storage.md)  
   JSON persistence model, storage layout, and file-based data behavior.
+
+- [logging.md](logging.md)  
+  Markdown log files, correlation ids, what is logged, and how secrets are masked.
 
 ---
 
@@ -101,17 +113,18 @@ The goals of this documentation set are to:
 
 ### For End Users
 Start with:
-1. `GOOGLE_OAUTH_USER_FLOW.md`
+1. `USER_GUIDE.md`
 2. `STARTUP_GUIDE.md`
 3. relevant Help content inside the application
 
 ### For Developers
 Start with:
-1. `architecture.md`
-2. `local-development.md`
-3. `agent-runtime.md`
-4. `approval-engine.md`
-5. `json-storage.md`
+1. `IMPLEMENTATION_STATUS.md`
+2. `architecture.md`
+3. `local-development.md`
+4. `agent-runtime.md`
+5. `approval-engine.md`
+6. `json-storage.md`
 
 ### For OAuth / Gmail Setup
 Start with:

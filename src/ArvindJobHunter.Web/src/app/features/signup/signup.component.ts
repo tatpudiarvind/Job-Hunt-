@@ -6,21 +6,27 @@ import { describeError } from '../../core/auth.interceptor';
 import { ButtonModule } from 'primeng/button';
 import { InputTextModule } from 'primeng/inputtext';
 import { ProgressBarModule } from 'primeng/progressbar';
+import { RecoveryCodeComponent } from '../../shared/recovery-code.component';
 
 @Component({
   selector: 'app-signup',
   standalone: true,
-  imports: [ButtonModule, InputTextModule, ProgressBarModule, FormsModule, RouterLink],
+  imports: [ButtonModule, InputTextModule, ProgressBarModule, FormsModule, RouterLink, RecoveryCodeComponent],
   template: `
     <div class="wrap">
       <section class="card panel">
         @if (busy()) { <p-progressbar mode="indeterminate" styleClass="busy-bar" /> }
         <header class="card-header">
-          <h2 class="card-heading">Create local account</h2>
-          <p class="muted">This app supports one local account per machine. Pick a password with at least 12 characters.</p>
+          <h2 class="card-heading">{{ recoveryCode() ? 'Account created' : 'Create local account' }}</h2>
+          <p class="muted">{{ recoveryCode() ? 'One thing to do before you start.' : 'This app supports one local account per machine. Pick a password with at least 12 characters.' }}</p>
         </header>
         <div class="card-body">
-          @if (configured()) {
+          @if (recoveryCode(); as code) {
+            <div class="stack">
+              @if (message()) { <div class="alert error"><span class="material-symbols-rounded">error</span><span>{{ message() }}</span></div> }
+              <app-recovery-code [code]="code" [continueLabel]="auth.isAuthenticated ? 'Continue to the app' : 'Continue to sign in'" (done)="finish()" />
+            </div>
+          } @else if (configured()) {
             <div class="stack">
               <div class="alert info"><span class="material-symbols-rounded">info</span><span>A local account already exists on this machine. Sign in or use Forgot password to change it.</span></div>
               <a pButton routerLink="/login" class="submit">Back to sign in</a>
@@ -54,9 +60,11 @@ import { ProgressBarModule } from 'primeng/progressbar';
             </form>
           }
         </div>
-        <div class="card-actions actions">
-          <a pButton text routerLink="/login">Back to sign in</a>
-        </div>
+        @if (!recoveryCode()) {
+          <div class="card-actions actions">
+            <a pButton text routerLink="/login">Back to sign in</a>
+          </div>
+        }
       </section>
     </div>
   `,
@@ -76,13 +84,15 @@ import { ProgressBarModule } from 'primeng/progressbar';
   `]
 })
 export class SignupComponent {
-  private readonly auth = inject(AuthService);
+  protected readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   readonly configured = signal(true);
   readonly busy = signal(false);
   readonly showPassword = signal(false);
   readonly showConfirm = signal(false);
   readonly message = signal('');
+  /** The recovery code of the account just created. It is held here only, and only until the page is left. */
+  readonly recoveryCode = signal<string | null>(null);
   username = '';
   password = '';
   confirmPassword = '';
@@ -101,9 +111,11 @@ export class SignupComponent {
     this.busy.set(true);
     this.message.set('');
     try {
-      await this.auth.signup(this.username, this.password);
+      const created = await this.auth.signup(this.username, this.password);
+      // Shown whatever happens next: it cannot be asked for again.
+      this.recoveryCode.set(created?.recoveryCode ?? null);
       await this.auth.login(this.username, this.password);
-      await this.router.navigateByUrl('/dashboard');
+      if (!this.recoveryCode()) await this.router.navigateByUrl('/dashboard');
     } catch (e) {
       this.message.set(describeError(e) || 'Sign up failed.');
       const status = await this.auth.status().catch(() => null);
@@ -111,5 +123,10 @@ export class SignupComponent {
     } finally {
       this.busy.set(false);
     }
+  }
+
+  /** Leaves the page once the user has confirmed that the recovery code is saved. */
+  finish(): void {
+    void this.router.navigateByUrl(this.auth.isAuthenticated ? '/dashboard' : '/login');
   }
 }

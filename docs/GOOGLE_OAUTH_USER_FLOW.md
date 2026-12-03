@@ -35,7 +35,7 @@ This guide explains:
 
 ### Step 2: Configure the Application
 
-Configure the OAuth credentials via **environment variables** or **configuration file**.
+Configure the OAuth credentials via **environment variables** or **configuration file**, or enter them in the application under **Settings → Google / Gmail** (see [GOOGLE_OAUTH_CONFIGURATION_GUIDE.md](GOOGLE_OAUTH_CONFIGURATION_GUIDE.md)).
 
 #### Option A: Environment Variables (Recommended for All Environments)
 
@@ -188,7 +188,7 @@ The redirect URI must match **exactly** what's registered in Google Cloud Consol
 
 **Solution**: 
 1. Check environment variables: `echo $env:Google__ClientId` (PowerShell) or `echo $Google__ClientId` (bash)
-2. Or check appsettings.json for Google section
+2. Or check **Settings → Google / Gmail**, or the Google section of appsettings.json if you configured it there
 3. Restart the application after configuring
 4. Verify in browser console that the authorization URL returns in the connect endpoint
 

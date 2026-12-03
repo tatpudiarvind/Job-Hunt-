@@ -64,6 +64,35 @@ public sealed class HttpJobPostingFetcherTests
         Assert.Contains(draft.Warnings, w => w.Contains("Structured job data was not found"));
     }
 
+    // Phase 2, step 2.5: a posting read from its address keeps its lines, as one read from a job source does. Until
+    // then its text was one run, in which a list item could not be told from the heading before it.
+    [Fact]
+    public async Task TheDescriptionOfAPosting_KeepsItsHeadingsAndListItemsAsLines()
+    {
+        const string html = """
+            <html><head>
+            <script type="application/ld+json">{"@context":"https://schema.org","@type":"JobPosting","title":"Backend Engineer",
+            "hiringOrganization":{"@type":"Organization","name":"Contoso"},
+            "description":"<p>You build services with <b>C#</b>.</p><h3>What we do not offer</h3><ul><li>Visa sponsorship</li><li>Relocation</li></ul>"}</script></head><body>x</body></html>
+            """;
+
+        var draft = await Create(html).FetchAsync(new Uri("https://jobs.example.com/1"), CancellationToken.None);
+
+        Assert.Equal("You build services with C#.\nWhat we do not offer\n- Visa sponsorship\n- Relocation", draft.Description);
+    }
+
+    [Fact]
+    public async Task ThePageOfAPostingWithoutStructuredData_KeepsItsLinesToo()
+    {
+        var html = "<html><head><title>Backend Dev - Fabrikam</title></head><body><nav>menu</nav><h1>Backend Dev</h1><p>" + new string('a', 300) + "</p><h2>Benefits</h2><ul><li>Visa sponsorship</li><li>Pension</li></ul><script>evil()</script></body></html>";
+
+        var draft = await Create(html).FetchAsync(new Uri("https://example.com/j"), CancellationToken.None);
+
+        Assert.EndsWith("\nBenefits\n- Visa sponsorship\n- Pension", draft.Description);
+        Assert.StartsWith("Backend Dev\n", draft.Description);
+        Assert.DoesNotContain("evil", draft.Description);
+    }
+
     [Theory]
     [InlineData("http://localhost/x")]
     [InlineData("http://127.0.0.1:5228/api")]

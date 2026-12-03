@@ -33,7 +33,7 @@ public sealed class OfficeDocumentExporterTests : IDisposable
         using (var doc = WordprocessingDocument.Create(docx, DocumentFormat.OpenXml.WordprocessingDocumentType.Document))
         {
             var main = doc.AddMainDocumentPart();
-            main.Document = new Document(new Body(new Paragraph(new Run(new Text("Arvind - Senior .NET Engineer")))));
+            main.Document = new Document(new Body(new Paragraph(new Run(new Text("Jordan - Senior .NET Engineer")))));
             main.Document.Save();
         }
         var before = await File.ReadAllBytesAsync(docx);

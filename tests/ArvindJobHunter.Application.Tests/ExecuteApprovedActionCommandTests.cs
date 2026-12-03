@@ -20,6 +20,7 @@ public sealed class ExecuteApprovedActionCommandTests : IDisposable
     private readonly RecordingResumeDocuments documents = new();
     private readonly FakeGmail gmail = new();
     private readonly InMemoryRepository<SubmissionPackage> submissions = new(s => s.Id);
+    private readonly InMemoryRepository<CandidateFact> facts = new(f => f.Id);
     private readonly FakeBrowser browser = new();
 
     public ExecuteApprovedActionCommandTests() => File.WriteAllBytes(masterResume, [1, 2, 3]);
@@ -31,11 +32,16 @@ public sealed class ExecuteApprovedActionCommandTests : IDisposable
         var settings = new FixedSettings(new RuntimeSettings { Mode = mode, Sites = sites ?? [] });
         var audit = new AuditService(auditStore, NullLogger<AuditService>.Instance);
         return new ExecuteApprovedActionCommand(
-            new ApprovalService(approvals, settings, audit, NullLogger<ApprovalService>.Instance),
-            new ExternalActionGuard(), settings, receipts, resumes, drafts, jobs, documents, gmail,
-            new ApplicationService(applications, audit, NullLogger<ApplicationService>.Instance), audit, NullLogger<ExecuteApprovedActionCommand>.Instance, packages,
+            ApprovalsFor(settings), new ExternalActionGuard(), settings, receipts, resumes, drafts, jobs, documents, gmail,
+            new ApplicationService(applications, audit, NullLogger<ApplicationService>.Instance), audit, NullLogger<ExecuteApprovedActionCommand>.Instance, Evidence(), packages,
             submissions: submissions, browser: browser);
     }
+
+    private ResumeEvidenceCheck Evidence() =>
+        new(resumes, new CandidateFactService(facts, new AuditService(auditStore, NullLogger<AuditService>.Instance), NullLogger<CandidateFactService>.Instance));
+
+    private ApprovalService ApprovalsFor(IRuntimeSettingsProvider settings) =>
+        new(approvals, settings, new AuditService(auditStore, NullLogger<AuditService>.Instance), NullLogger<ApprovalService>.Instance, Evidence());
 
     private async Task<(ApprovalRequest Approval, SubmissionPackage Package)> SubmissionApprovalAsync(ExecutionMode mode, string adapter = "company")
     {
@@ -148,9 +154,77 @@ public sealed class ExecuteApprovedActionCommandTests : IDisposable
 
     private async Task<ApprovalRequest> ResumeApprovalAsync(ExecutionMode mode, string masterPath)
     {
-        var version = ResumeVersion.Propose(Guid.NewGuid(), masterPath, [new ResumeChange("SUMMARY", "old", "new", [])]);
-        await resumes.UpsertAsync(version, CancellationToken.None);
+        var version = await ProposedResumeAsync(masterPath);
         return await ApprovedAsync(ApprovalActionType.APPLY_RESUME_CHANGES, version.Id, version.PayloadForApproval(), mode);
+    }
+
+    /// <summary>A resume version with one change, accepted by the user, and the verified fact that change names as its evidence.</summary>
+    private async Task<ResumeVersion> ProposedResumeAsync(string masterPath)
+    {
+        await facts.UpsertAsync(CandidateFact.Create("SKILL", "C#", "C#", "test").SetVerification(true, LocalUser.Id), CancellationToken.None);
+        var version = ResumeVersion.Propose(Guid.NewGuid(), masterPath, [new ResumeChange("SUMMARY", "old", "new", ["CandidateFact:C#"])])
+            .WithDecision("c1", ResumeChange.Accepted, DateTimeOffset.UtcNow);
+        await resumes.UpsertAsync(version, CancellationToken.None);
+        return version;
+    }
+
+    private async Task WithdrawTheEvidenceAsync()
+    {
+        var fact = Assert.Single(await facts.ListAsync(CancellationToken.None));
+        await facts.UpsertAsync(fact.SetVerification(false, LocalUser.Id), CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(ExecutionMode.DEMO)]
+    [InlineData(ExecutionMode.LIVE)]
+    public async Task ApprovedResumeChanges_AreNotApplied_OnceTheFactTheyNameAsEvidenceIsNoLongerVerified(ExecutionMode mode)
+    {
+        var approval = await ResumeApprovalAsync(mode, masterResume);
+        await WithdrawTheEvidenceAsync();
+
+        var ex = await Assert.ThrowsAsync<ApprovalViolationException>(() => Command(mode).ExecuteAsync(approval.Id, "k1", LocalUser.Id, CancellationToken.None));
+
+        Assert.StartsWith("These resume changes cannot go ahead: the evidence “C#” is not a verified fact now.", ex.Message);
+        Assert.Equal(0, documents.Applies);
+        Assert.Empty(await receipts.ListAsync(CancellationToken.None));
+        Assert.Equal(ApprovalStatus.APPROVED, await StatusOf(approval));
+        Assert.Equal(ResumeVersionStatus.PROPOSED, (await resumes.GetAsync(approval.TargetId, CancellationToken.None))!.Status);
+        Assert.Contains(auditStore.Events, e => e.Action == "EXECUTION_BLOCKED" && e.Details == ex.Message);
+    }
+
+    [Fact]
+    public async Task ResumeChanges_CannotBeApproved_OnceTheirEvidenceIsNoLongerVerified_ButCanStillBeRejected()
+    {
+        var settings = new FixedSettings(new RuntimeSettings { Mode = ExecutionMode.DEMO });
+        var version = await ProposedResumeAsync(masterResume);
+        var pending = ApprovalRequest.Create(ApprovalActionType.APPLY_RESUME_CHANGES, nameof(ResumeVersion), version.Id, version.PayloadForApproval(), "summary", ExecutionMode.DEMO, LocalUser.Id, TimeSpan.FromHours(1));
+        await approvals.UpsertAsync(pending, CancellationToken.None);
+        await WithdrawTheEvidenceAsync();
+
+        var ex = await Assert.ThrowsAsync<ApprovalViolationException>(() => ApprovalsFor(settings).DecideAsync(pending.Id, true, null, LocalUser.Id, CancellationToken.None));
+
+        Assert.StartsWith("These resume changes cannot go ahead: the evidence “C#” is not a verified fact now.", ex.Message);
+        Assert.Equal(ApprovalStatus.PENDING, await StatusOf(pending));
+        Assert.Contains(auditStore.Events, e => e.Action == "APPROVAL_BLOCKED" && e.TargetId == pending.Id.ToString() && e.Details == ex.Message);
+        Assert.DoesNotContain(auditStore.Events, e => e.Action == "APPROVAL_APPROVED");
+
+        var rejected = await ApprovalsFor(settings).DecideAsync(pending.Id, false, "no longer true", LocalUser.Id, CancellationToken.None);
+        Assert.Equal(ApprovalStatus.REJECTED, rejected!.Status);
+    }
+
+    [Fact]
+    public async Task AnApprovalOfSomethingElse_IsNotHeldBackByResumeEvidence()
+    {
+        // An email approval whose target happens to be no resume version: the evidence check has nothing to say.
+        var settings = new FixedSettings(new RuntimeSettings { Mode = ExecutionMode.DEMO });
+        var draft = EmailDraft.Create(null, "RECRUITER", "recruiter@example.com", "Hello", "Body");
+        await drafts.UpsertAsync(draft, CancellationToken.None);
+        var pending = ApprovalRequest.Create(ApprovalActionType.SEND_EMAIL, nameof(EmailDraft), draft.Id, draft.PayloadForApproval(), "summary", ExecutionMode.DEMO, LocalUser.Id, TimeSpan.FromHours(1));
+        await approvals.UpsertAsync(pending, CancellationToken.None);
+
+        var approved = await ApprovalsFor(settings).DecideAsync(pending.Id, true, null, LocalUser.Id, CancellationToken.None);
+
+        Assert.Equal(ApprovalStatus.APPROVED, approved!.Status);
     }
 
     private async Task<ApprovalRequest> SendApprovalAsync(string kind = "RECRUITER", Guid? jobId = null)
@@ -199,6 +273,107 @@ public sealed class ExecuteApprovedActionCommandTests : IDisposable
         Assert.Equal(ExecutionResult.SUCCESS, receipt.Result);
         Assert.Equal(1, documents.Applies);
         Assert.Equal(ApprovalStatus.CONSUMED, await StatusOf(approval));
+    }
+
+    /// <summary>An application of the job of a resume version, moved along the table to <paramref name="status"/>.</summary>
+    private async Task<JobApplication> ApplicationAtAsync(Guid jobId, ApplicationStatus status)
+    {
+        var application = JobApplication.Create(jobId, ApplicationStatus.SHORTLISTED).TransitionTo(ApplicationStatus.RESUME_PREPARED, "proposed");
+        if (status is ApplicationStatus.AWAITING_APPROVAL or ApplicationStatus.APPROVED) application = application.TransitionTo(ApplicationStatus.AWAITING_APPROVAL, "asked");
+        if (status == ApplicationStatus.APPROVED) application = application.TransitionTo(ApplicationStatus.APPROVED, "approved");
+        await applications.UpsertAsync(application, CancellationToken.None);
+        return application;
+    }
+
+    [Theory]
+    [InlineData(ApplicationStatus.APPROVED)]
+    // Its approval was given before applications moved with their approvals.
+    [InlineData(ApplicationStatus.AWAITING_APPROVAL)]
+    public async Task Live_TheApplicationKeepsTheWrittenResume_AndStandsAtApproved_NeverBackAtPreparing(ApplicationStatus before)
+    {
+        var approval = await ResumeApprovalAsync(ExecutionMode.LIVE, masterResume);
+        var version = (await resumes.GetAsync(approval.TargetId, CancellationToken.None))!;
+        var application = await ApplicationAtAsync(version.JobId, before);
+
+        await Command(ExecutionMode.LIVE).ExecuteAsync(approval.Id, "k1", LocalUser.Id, CancellationToken.None);
+
+        var after = (await applications.GetAsync(application.Id, CancellationToken.None))!;
+        Assert.Equal((ApplicationStatus.APPROVED, version.Id), (after.Status, after.ResumeVersionId));
+        Assert.DoesNotContain(after.History.Skip(application.History.Count), step => step.To == ApplicationStatus.RESUME_PREPARED);
+        // From there the application can be marked as applied, which a browser submission does.
+        Assert.True(JobApplication.CanTransition(after.Status, ApplicationStatus.APPLIED));
+    }
+
+    [Fact]
+    public async Task Demo_AnApplicationStillAwaitingApproval_MovesOnToApproved_WithoutAResumeToKeep()
+    {
+        var approval = await ResumeApprovalAsync(ExecutionMode.DEMO, masterResume);
+        var version = (await resumes.GetAsync(approval.TargetId, CancellationToken.None))!;
+        var application = await ApplicationAtAsync(version.JobId, ApplicationStatus.AWAITING_APPROVAL);
+
+        await Command(ExecutionMode.DEMO).ExecuteAsync(approval.Id, "k1", LocalUser.Id, CancellationToken.None);
+
+        var after = (await applications.GetAsync(application.Id, CancellationToken.None))!;
+        Assert.Equal((ApplicationStatus.APPROVED, (Guid?)null), (after.Status, after.ResumeVersionId));
+        Assert.Contains(auditStore.Events, e => e.Action == "APPLICATION_TRANSITION" && e.TargetId == application.Id.ToString() && e.Outcome == "APPROVED");
+    }
+
+    [Theory]
+    [InlineData(ExecutionMode.DEMO)]
+    [InlineData(ExecutionMode.LIVE)]
+    public async Task AnApplicationGoingAheadWithANewerResume_StaysWhereItIs_AndKeepsThatResume(ExecutionMode mode)
+    {
+        var approval = await ResumeApprovalAsync(mode, masterResume);
+        var version = (await resumes.GetAsync(approval.TargetId, CancellationToken.None))!;
+        var newer = Guid.NewGuid();
+        var application = (await ApplicationAtAsync(version.JobId, ApplicationStatus.AWAITING_APPROVAL)).WithResume(newer);
+        await applications.UpsertAsync(application, CancellationToken.None);
+
+        var receipt = await Command(mode).ExecuteAsync(approval.Id, "k1", LocalUser.Id, CancellationToken.None);
+
+        // The approved version is still carried out, and in LIVE its document is written.
+        Assert.Equal((ExecutionResult.SUCCESS, mode == ExecutionMode.LIVE ? 1 : 0), (receipt.Result, documents.Applies));
+        var after = (await applications.GetAsync(application.Id, CancellationToken.None))!;
+        Assert.Equal((ApplicationStatus.AWAITING_APPROVAL, (Guid?)newer), (after.Status, after.ResumeVersionId));
+    }
+
+    private async Task<ResumeVersion> ThreeChangesAsync(params string[] decisions)
+    {
+        await facts.UpsertAsync(CandidateFact.Create("SKILL", "C#", "C#", "test").SetVerification(true, LocalUser.Id), CancellationToken.None);
+        var version = ResumeVersion.Propose(Guid.NewGuid(), masterResume,
+        [
+            new ResumeChange("SUMMARY", "alpha", "first", ["CandidateFact:C#"]),
+            new ResumeChange("SUMMARY", "beta", "second", ["CandidateFact:C#"]),
+            new ResumeChange("SUMMARY", "gamma", "third", ["CandidateFact:C#"])
+        ]);
+        for (var i = 0; i < decisions.Length; i++) version = version.WithDecision($"c{i + 1}", decisions[i], DateTimeOffset.UtcNow);
+        await resumes.UpsertAsync(version, CancellationToken.None);
+        return version;
+    }
+
+    [Fact]
+    public async Task Live_WritesOnlyTheChangesTheUserAccepted()
+    {
+        var version = await ThreeChangesAsync(ResumeChange.Accepted, ResumeChange.Rejected, ResumeChange.Accepted);
+        var approval = await ApprovedAsync(ApprovalActionType.APPLY_RESUME_CHANGES, version.Id, version.PayloadForApproval(), ExecutionMode.LIVE);
+
+        var receipt = await Command(ExecutionMode.LIVE).ExecuteAsync(approval.Id, "k1", LocalUser.Id, CancellationToken.None);
+
+        Assert.Equal(ExecutionResult.SUCCESS, receipt.Result);
+        Assert.Equal(["first", "third"], documents.Written.Select(c => c.NewText));
+    }
+
+    [Fact]
+    public async Task AnApprovalOfChanges_DoesNotRun_OnceTheUserRejectedOneOfThem()
+    {
+        var version = await ThreeChangesAsync(ResumeChange.Accepted, ResumeChange.Accepted);
+        var approval = await ApprovedAsync(ApprovalActionType.APPLY_RESUME_CHANGES, version.Id, version.PayloadForApproval(), ExecutionMode.LIVE);
+        await resumes.UpsertAsync(version.WithDecision("c2", ResumeChange.Rejected, DateTimeOffset.UtcNow), CancellationToken.None);
+
+        var ex = await Assert.ThrowsAsync<ApprovalViolationException>(() => Command(ExecutionMode.LIVE).ExecuteAsync(approval.Id, "k1", LocalUser.Id, CancellationToken.None));
+
+        Assert.Equal("The payload changed after approval. Request a new approval.", ex.Message);
+        Assert.Equal(0, documents.Applies);
     }
 
     [Fact]
@@ -380,6 +555,7 @@ public sealed class ExecuteApprovedActionCommandTests : IDisposable
     private sealed class RecordingResumeDocuments : IResumeDocumentService
     {
         public int Applies { get; private set; }
+        public IReadOnlyList<ResumeChange> Written { get; private set; } = [];
         public Exception? Failure { get; set; }
 
         public Task<ResumeDocument> ReadAsync(string path, CancellationToken cancellationToken) => Task.FromResult(new ResumeDocument([]));
@@ -388,6 +564,7 @@ public sealed class ExecuteApprovedActionCommandTests : IDisposable
         {
             if (Failure is not null) throw Failure;
             Applies++;
+            Written = changes;
             return Task.FromResult(new ResumeChangeReport(outputPath, changes, []));
         }
     }

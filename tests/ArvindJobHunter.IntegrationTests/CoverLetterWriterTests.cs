@@ -24,7 +24,7 @@ public sealed class CoverLetterWriterTests : IDisposable
         var before = await File.ReadAllBytesAsync(template);
 
         var output = Path.Combine(_dir, "letter.docx");
-        await new OpenXmlCoverLetterWriter().WriteAsync(template, output, "Dear Hiring Manager,\n\nI am applying.\n\nKind regards,\nArvind", CancellationToken.None);
+        await new OpenXmlCoverLetterWriter().WriteAsync(template, output, "Dear Hiring Manager,\n\nI am applying.\n\nKind regards,\nJordan", CancellationToken.None);
 
         Assert.Equal(before, await File.ReadAllBytesAsync(template));
         using var result = WordprocessingDocument.Open(output, false);

@@ -69,6 +69,27 @@ public sealed class JsonRuntimeSettingsProviderTests : IDisposable
     }
 
     [Fact]
+    public async Task ASettingsFileOfAnEarlierBuild_HasNoPrices_AndPricesSavedNowAreReadBack()
+    {
+        // As the builds before Phase 6 wrote it: no llmPrices.
+        Directory.CreateDirectory(directory);
+        await File.WriteAllTextAsync(Path.Combine(directory, "settings.json"),
+            """{"schemaVersion":1,"lastUpdated":"2026-11-13T09:00:00+00:00","data":{"mode":"DRY_RUN","llmProvider":"OpenAI","llmDisplayName":"OpenAI","llmModel":"gpt-4o-mini"}}""");
+        var store = new JsonFileStore<RuntimeSettings>(directory, "settings.json");
+        var provider = new JsonRuntimeSettingsProvider(store, new MemorySecretStore(), Configured);
+
+        var loaded = await provider.GetAsync(CancellationToken.None);
+        Assert.Equal(ExecutionMode.DRY_RUN, loaded.Mode);
+        Assert.Empty(loaded.LlmPrices);
+
+        var price = new LlmPrice("OpenAI", "gpt-4o-mini", 0.15m, 0.6m, "USD");
+        await provider.SaveAsync(loaded with { LlmPrices = [price] }, CancellationToken.None);
+
+        var read = await new JsonRuntimeSettingsProvider(store, new MemorySecretStore(), Configured).GetAsync(CancellationToken.None);
+        Assert.Equal(price, Assert.Single(read.LlmPrices));
+    }
+
+    [Fact]
     public async Task ExistsAsync_BecomesTrueAfterTheFirstSave()
     {
         var store = new JsonFileStore<RuntimeSettings>(directory, "settings.json");

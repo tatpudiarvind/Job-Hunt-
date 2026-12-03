@@ -24,6 +24,30 @@ export const HELP_ARTICLES: HelpArticle[] = [
     ]
   },
   {
+    id: 'account-recovery',
+    category: 'Getting Started',
+    title: 'What if I forget my password?',
+    summary: 'Use the recovery code that was shown when the account was created. It is shown once and it works once.',
+    keywords: ['password', 'forgot', 'reset', 'recovery code', 'account', 'locked out', 'sign in'],
+    answer: 'When the account is created the app shows a recovery code once. Keep it somewhere safe, away from this computer. On the sign-in page choose “Forgot password?”, then enter the new password together with either your current password or the recovery code. A recovery code works once: after it has been used the app shows the next one, and the old one stops working. While signed in you can replace the code under Settings, which asks for your password. Only a hash of the code is stored, so the app cannot show a lost code again. An account created by an earlier version has no code until you create one under Settings or change the password.',
+    references: [
+      { title: 'User Guide', path: 'docs/USER_GUIDE.md' },
+      { title: 'Local Development', path: 'docs/local-development.md' }
+    ]
+  },
+  {
+    id: 'setup-check',
+    category: 'Getting Started',
+    title: 'Something does not work. How do I check the setup or ask for help?',
+    summary: 'Open Settings and click “Check again” under Setup check. To ask for help, save the diagnostics file, read it, and quote the reference shown with the error.',
+    keywords: ['setup check', 'diagnostics', 'not working', 'error', 'reference', 'health', 'support', 'help', 'worker', 'troubleshoot'],
+    answer: 'The Setup check card in Settings checks the parts of the app on this computer: that the data folder can be written to and has room, that every data file can be read, that the Worker answers when one is set up, that the AI provider\'s settings can be used, and when the follow-up check last ran. Each part says In order, Look at this, Not working or Not set up, with what to do. Nothing is sent anywhere and the AI provider is not called. When a request fails on the API\'s side, the message ends with “(Reference: …)”; the same reference stands beside what happened in that day\'s log. “Save diagnostics file” saves the checks, your settings without secrets and the last 200 lines of the log, with every secret the app knows taken out and your user folder written as %USERPROFILE%. The log lines still name the jobs and companies you worked on, so read the file before you share it.',
+    references: [
+      { title: 'User Guide', path: 'docs/USER_GUIDE.md' },
+      { title: 'Logging', path: 'docs/logging.md' }
+    ]
+  },
+  {
     id: 'google-oauth-config',
     category: 'Google OAuth',
     title: 'How do I configure Google OAuth in the application?',
@@ -123,12 +147,47 @@ export const HELP_ARTICLES: HelpArticle[] = [
     id: 'runtime-modes',
     category: 'Runtime & AI',
     title: 'What are the Demo, Dry Run, and Live modes?',
-    summary: 'Execution mode controls whether the app stays offline, simulates actions, or performs real approved work.',
-    keywords: ['demo', 'dry run', 'live', 'mode', 'runtime'],
-    answer: 'Demo mode is intended for safe offline exploration. Dry Run exercises the workflow without real external effects. Live mode enables real work such as file updates and Gmail operations, but still requires user approval before execution. The selected mode affects how far the system is allowed to go during automation.',
+    summary: 'The execution mode decides what executing an approved action does. It does not decide who analyses your jobs and your resume.',
+    keywords: ['demo', 'dry run', 'live', 'mode', 'runtime', 'offline'],
+    answer: 'The execution mode decides what happens when you execute an action you approved. In Demo and Dry Run modes the result is only recorded on this computer: no email is sent, Gmail is not contacted and no document is written. Live mode writes the document, uses Gmail or submits the application form in the browser, and only for an action you approved and then executed. The mode does not choose who analyses jobs and writes the proposals. That is the AI provider, which is selected separately in Settings, so a provider other than Demo receives job and resume text in every mode, Demo included. Job discovery, importing a posting from its address, the browser assistant and a connected Google account also use the internet when you use them, whatever the mode.',
     references: [
       { title: 'LLM Provider', path: 'docs/llm-provider.md' },
       { title: 'Approval Engine', path: 'docs/approval-engine.md' }
+    ]
+  },
+  {
+    id: 'ai-provider-data',
+    category: 'Runtime & AI',
+    title: 'What is sent to the AI provider?',
+    summary: 'With the Demo provider nothing is sent. Another provider receives the job posting, the names of your verified facts and your resume text for the action you start.',
+    keywords: ['ai provider', 'llm', 'privacy', 'data', 'sent', 'openai', 'gemini', 'resume text', 'cloud', 'offline'],
+    answer: 'The Demo provider works on this computer and sends nothing. With an OpenAI-compatible provider or Gemini, each action sends what it needs to the address saved in Settings. Analysing a job sends its title, company and description; the fit score is then worked out on this computer by fixed rules, and your verified skills are not sent for it. Preparing an application also sends your name, the type and name of up to 40 verified facts, and the text of the master resume used for the job. Drafting a recruiter email sends the job title, the company, your name and the type and name of up to 40 verified facts. A job that has not been analysed yet is analysed first when you prepare an application or draft an email, which sends its description as well. A match that is out of date because your verified skills changed is worked out again on this computer from the analysis that is stored, and nothing is sent for that. Finding facts in your resume sends up to 8,000 characters of the resume, unless you choose to read it on this computer with the built-in rules. Only verified facts are listed for the provider, each by its type and name; the resume text is sent as it is written, contact details included. This applies in Demo and Dry Run modes as well, because the execution mode does not choose the provider. A provider that runs on this computer, such as a local model server, keeps the text on this computer.',
+    references: [
+      { title: 'LLM Provider', path: 'docs/llm-provider.md' },
+      { title: 'User Guide', path: 'docs/USER_GUIDE.md' }
+    ]
+  },
+  {
+    id: 'fit-score',
+    category: 'Runtime & AI',
+    title: 'How is the fit score of a job worked out?',
+    summary: 'By fixed rules, from the job\'s analysis, your verified skills and your job search preferences. No AI model gives the score, and the job page shows every part of it.',
+    keywords: ['fit', 'score', 'match', 'qualified', 'threshold', 'breakdown', 'points', 'weights', 'why'],
+    answer: 'The score is worked out on this computer by fixed rules from the analysis of the job, your verified skills and your preferences: the same analysis, the same skills and the same preferences always give the same score. Analysing a job again may read the posting differently, with an AI provider in particular, and the score follows what was read. It has seven parts: required skills (45 points), preferred skills (10), role (15), location (10), work mode (5), visa sponsorship (10) and freshness (5). A skill of the posting counts only when one of your verified skills covers it. A part that cannot be evaluated, such as the location of a posting that names no place, is left out: the score is the share of the points that could be evaluated, so missing information neither raises nor lowers it. The job page lists every part with its points and what they rest on, and says which reservations go with the score. The skills that yours are compared with are the ones the analysis read in the posting; with an AI provider that reading is the provider\'s, and the Demo provider only finds the skills on its own short list, so check them against the posting. A job is marked as qualified when its score reaches the minimum fit score under Job search preferences in Settings, and only when the score rests on required skills. After you change your verified skills, your preferences, the country of a job or your own sponsorship status, choose “Update score” on the job page: it works the score out again from the same analysis and sends nothing. A score from an earlier version of the app has no parts, and how it was worked out is not recorded; “Update score” replaces it as well. Freshness counts the days since the posting was published, where its job source gave that date: 5 points up to a week, 4 up to two weeks, 3 up to a month, 1 up to two months, 0 after that. A job you added by hand has no such date, and the part is left out.',
+    references: [
+      { title: 'User Guide', path: 'docs/USER_GUIDE.md' }
+    ]
+  },
+  {
+    id: 'ai-usage',
+    category: 'Runtime & AI',
+    title: 'What does AI usage count, and where does a cost come from?',
+    summary: 'Every call to an AI provider is counted on this computer by month, model and prompt. A cost is shown only from the prices you enter.',
+    keywords: ['ai usage', 'tokens', 'cost', 'price', 'retry', 'prompt version', 'openai', 'gemini', 'billing'],
+    answer: 'AI usage in Settings counts each call this computer made to an AI provider, by month, provider, model and prompt: how many calls, how many answers could not be used because they lacked a part the feature needs, how many failed, how many attempts were made again, and the tokens the provider reported. A call that fails in a way that may pass, such as too many requests or a fault of the provider, is tried twice more within two minutes. The Demo provider makes no call and is not counted. The app has no price list of its own: enter what you pay per million input and output tokens for a model under Prices, and a cost is shown for it in its currency. No text of a prompt or an answer is kept for the count, and nothing of it is sent anywhere. Each prompt has a version, such as job-analysis@1, which the Activity page names on each tool call that used it.',
+    references: [
+      { title: 'LLM Provider', path: 'docs/llm-provider.md' },
+      { title: 'User Guide', path: 'docs/USER_GUIDE.md' }
     ]
   },
   {
@@ -141,6 +200,29 @@ export const HELP_ARTICLES: HelpArticle[] = [
     references: [
       { title: 'JSON Storage', path: 'docs/json-storage.md' },
       { title: 'Architecture', path: 'docs/architecture.md' }
+    ]
+  },
+  {
+    id: 'backup-contents',
+    category: 'Data & Storage',
+    title: 'What does a backup contain, and what does it leave out?',
+    summary: 'The export holds your data files without any secret. Resume and cover-letter documents are not part of it.',
+    keywords: ['backup', 'export', 'import', 'restore', 'zip', 'secrets', 'move', 'new computer'],
+    answer: 'The export under Settings is a .zip of the data files: jobs with the reasons you dismissed them for, applications with their packages and the reasons they closed, approvals, receipts, resume versions, email drafts, browser applications, agent runs, the audit log, your profile and facts, the LinkedIn and GitHub reviews, offer notes, interview plans, the AI usage counts, the job-search preferences and the settings. It never contains the account file with the password and recovery-code hashes, the Google tokens, API keys or the encryption keys, so after restoring on another computer you create the account and enter the keys again. The resume and cover-letter documents in the resumes folder are not exported; copy that folder yourself and upload the master resume again. Importing replaces the current data files and keeps a backup copy of the previous ones in the data directory.',
+    references: [
+      { title: 'JSON Storage', path: 'docs/json-storage.md' },
+      { title: 'User Guide', path: 'docs/USER_GUIDE.md' }
+    ]
+  },
+  {
+    id: 'insights',
+    category: 'Data & Storage',
+    title: 'What do the figures on the Insights page count?',
+    summary: 'They are counted from your records each time you open the page: how far applications got, what came back, and the reasons you gave. Nothing is estimated, stored or sent.',
+    keywords: ['insights', 'analytics', 'funnel', 'response rate', 'interview rate', 'statistics', 'reasons', 'dismissed', 'rejected', 'too few'],
+    answer: 'Insights counts the jobs found in the range you choose, 90 days to start with, from the records on this computer. An application counts at the furthest stage it reached, so one rejected after an interview counts as interviewed. What came back counts the replies, interviews and offers of the applications sent, and apart from them a rejection with nothing before it. The jobs can be grouped by source, role family, country or the master resume a tailored version was made from. A share gets a percentage only when it rests on 20 or more; below that you see the counts, marked too few to compare. The reasons count only what you chose when you dismissed a job or recorded why an application closed; the app never chooses a reason. The Jobs button beside a count lists the jobs it counts, and the last card checks every move of the applications against the audit log and lists any that do not match.',
+    references: [
+      { title: 'User Guide', path: 'docs/USER_GUIDE.md' }
     ]
   },
   {

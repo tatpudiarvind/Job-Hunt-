@@ -2,12 +2,13 @@ import { Component, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { ApiService } from '../../core/api.service';
-import { ApprovalRequest, Dashboard, Job, JobApplication, Settings } from '../../core/models';
+import { ApprovalRequest, Dashboard, hasScore, Job, JobApplication, Settings } from '../../core/models';
 import { describeError } from '../../core/auth.interceptor';
 import { PageHeaderComponent } from '../../shared/page-header.component';
 import { StatusChipComponent } from '../../shared/status-chip.component';
 import { LoadingSkeletonComponent } from '../../shared/loading-skeleton.component';
 import { ButtonModule } from 'primeng/button';
+import { followUpDraftProposed } from '../applications/follow-up';
 
 @Component({
   selector: 'app-dashboard',
@@ -25,6 +26,12 @@ import { ButtonModule } from 'primeng/button';
       }
 
       @if (dashboard(); as d) {
+        @if (d.factsNeedingReview > 0) {
+          <div class="alert warn" data-testid="facts-review-prompt">
+            <span class="material-symbols-rounded">rule</span>
+            <span>{{ d.factsNeedingReview }} fact(s) read from your resume are waiting for your review. They are not used for matching or applications until you verify them. <a routerLink="/profile" [queryParams]="{ filter: 'review' }">Review them</a></span>
+          </div>
+        }
         <div class="grid-3 metrics">
           <div class="metric"><b>{{ d.jobs }}</b><span>Jobs tracked</span></div>
           <div class="metric"><b>{{ d.qualifiedJobs }}</b><span>Qualified matches</span></div>
@@ -66,8 +73,13 @@ import { ButtonModule } from 'primeng/button';
                 <div class="row between"><a class="title" [routerLink]="['/jobs', f.jobId]">{{ jobTitle(f.jobId) }}</a><app-status-chip [status]="f.status" /></div>
                 <div class="row between">
                   <span class="muted small">due {{ f.followUpDueAt | date:'short' }}@if (f.followUpNote) { · {{ f.followUpNote }}}</span>
+                  @if (draftProposed(f)) {
+                    <a pButton text routerLink="/emails" data-testid="follow-up-proposed"><span class="material-symbols-rounded">drafts</span>Review draft</a>
+                  } @else {
 <button pButton text [disabled]="drafting() === f.id" (click)="draftFollowUp(f)">Draft email</button>
+                  }
                 </div>
+                @if (draftProposed(f)) { <span class="small muted">A draft was proposed for this reminder. Nothing is sent until you approve it.</span> }
                 @if (drafted() === f.id) { <span class="small">Draft created. <a routerLink="/emails">Review and approve it</a>.</span> }
               </div>
             } @empty { <div class="empty"><span class="material-symbols-rounded">notifications_off</span>No follow-ups due.</div> }
@@ -103,6 +115,7 @@ export class DashboardComponent {
   readonly error = signal('');
   readonly drafting = signal<string | null>(null);
   readonly drafted = signal<string | null>(null);
+  readonly draftProposed = followUpDraftProposed;
   private jobs: Job[] = [];
 
   async draftFollowUp(app: JobApplication): Promise<void> {
@@ -115,13 +128,14 @@ export class DashboardComponent {
   jobTitle(jobId: string): string { const j = this.jobs.find(x => x.id === jobId); return j ? `${j.title} · ${j.company}` : jobId; }
 
   constructor() {
-    Promise.all([this.api.dashboard(), this.api.approvals(), this.api.jobs(true), this.api.dueFollowUps()])
+    Promise.all([this.api.dashboard(), this.api.approvals(), this.api.jobs(), this.api.dueFollowUps()])
       .then(([d, approvals, jobs, due]) => {
         this.dashboard.set(d);
         this.jobs = jobs;
         this.dueFollowUps.set(due);
         this.pending.set(approvals.filter(a => a.status === 'PENDING'));
-        this.topJobs.set(jobs.filter(j => j.match).sort((a, b) => (b.match!.score - a.match!.score)).slice(0, 5));
+        // A job of which nothing could be evaluated has no score, and is not a match to show here.
+        this.topJobs.set(jobs.filter(j => hasScore(j.match)).sort((a, b) => (b.match!.score - a.match!.score)).slice(0, 5));
       })
       .catch(e => this.error.set(describeError(e)));
     this.api.settings().then(s => this.settings.set(s)).catch(() => undefined);

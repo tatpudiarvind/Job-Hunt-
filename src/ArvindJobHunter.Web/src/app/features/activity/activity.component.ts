@@ -60,7 +60,7 @@ import { ProgressBarModule } from 'primeng/progressbar';
                       <ng-template #body let-c>
                         <tr>
                           <td><span class="material-symbols-rounded" [class.ok]="c.succeeded" [class.bad]="!c.succeeded">{{ c.succeeded ? 'check_circle' : 'cancel' }}</span></td>
-                          <td><b>{{ c.toolName }}</b></td>
+                          <td><b>{{ c.toolName }}</b>@if (c.prompt) { <span class="muted small prompt" data-testid="tool-prompt">prompt {{ c.prompt }}</span> }</td>
                           <td class="small">{{ c.inputSummary }}</td>
                           <td class="small">{{ c.outputSummary }}</td>
                           <td class="muted small">{{ c.durationMs }} ms</td>
@@ -107,6 +107,7 @@ import { ProgressBarModule } from 'primeng/progressbar';
     .desc { justify-content: flex-end; gap: .4rem; align-items: center; }
     :host ::ng-deep .calls { width: 100%; }
     .ok { color: var(--ajh-success); } .bad { color: var(--ajh-danger); }
+    .prompt { display: block; font-weight: 400; }
     .audit { display: grid; grid-template-columns: 150px 1fr; gap: 1rem; }
     .what { display: grid; gap: .25rem; min-width: 0; }
     .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

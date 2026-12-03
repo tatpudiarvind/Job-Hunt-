@@ -75,8 +75,8 @@ Before trying to connect, ensure you have:
 - No typos, no trailing slashes, exact port 5228
 
 **Check 2: Verify settings were saved**
-- Look at `src/ArvindJobHunter.Api/appsettings.Development.json` or `appsettings.json`
-- Should contain your Client ID and Secret:
+- Settings saved on the Settings page are stored in the data directory, not in `appsettings.json`: the Client ID and Redirect URI in `data/google-oauth.json`, and the Client Secret, encrypted, in `data/secrets.json`. Open **Settings → Google / Gmail**: the Client ID should be shown, and the hint under the Client Secret field should say a secret is saved.
+- If you configured Google through `src/ArvindJobHunter.Api/appsettings.Development.json`, `appsettings.json` or environment variables instead, that source should contain your Client ID and Secret:
 ```json
 {
   "Google": {
@@ -98,7 +98,7 @@ Before trying to connect, ensure you have:
 
 ### Getting different error?
 
-- **"Google OAuth is not configured"**: Settings weren't saved, check `appsettings.json` has your credentials
+- **"Google OAuth is not configured"**: Settings weren't saved. Save them again under **Settings → Google / Gmail**, or check the configuration source you used
 - **"authorization failed"**: State validation timeout, try again immediately
 - **Access blocked from Google**: Your account may not have Gmail API access enabled, check Google account settings
 

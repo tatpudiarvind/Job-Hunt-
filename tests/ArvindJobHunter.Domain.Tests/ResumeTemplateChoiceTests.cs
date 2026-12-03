@@ -4,8 +4,10 @@ namespace ArvindJobHunter.Domain.Tests;
 
 public sealed class ResumeTemplateChoiceTests
 {
+    // The change is accepted: only accepted changes are in the payload.
     private static ResumeVersion Version() =>
-        ResumeVersion.Propose(Guid.NewGuid(), "master.docx", [new ResumeChange("SUMMARY", "old", "new", [])], "DE");
+        ResumeVersion.Propose(Guid.NewGuid(), "master.docx", [new ResumeChange("SUMMARY", "old", "new", [])], "DE")
+            .WithDecision("c1", ResumeChange.Accepted, DateTimeOffset.UtcNow);
 
     [Fact]
     public void DefaultTemplate_KeepsLegacyPayload() =>
