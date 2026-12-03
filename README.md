@@ -199,6 +199,7 @@ Known gaps in this model are listed in [docs/IMPLEMENTATION_STATUS.md](docs/IMPL
 - [docs/local-development.md](docs/local-development.md)
 - [docs/roadmap.md](docs/roadmap.md) – what is next
 - [docs/adr/](docs/adr/README.md) – architecture decision records
+- [docs/ideas/](docs/ideas/README.md) – how to propose an idea or an improvement, with a template
 
 ## Also included
 
@@ -217,6 +218,10 @@ Known gaps in this model are listed in [docs/IMPLEMENTATION_STATUS.md](docs/IMPL
 A review of a portfolio website, recruiter replies read from the inbox, a packaged installer (assessed in [docs/adr/ADR-007-distribution.md](docs/adr/ADR-007-distribution.md)), multi-user support, and a database backend. See [docs/IMPLEMENTATION_STATUS.md](docs/IMPLEMENTATION_STATUS.md) and the roadmap.
 
 ## Contributing
+
+**Have an idea, or an improvement you would like to make?** You are welcome to propose it, with or without code: create a branch, add a short Markdown file that says what you would like to do, and open a pull request. [docs/ideas/](docs/ideas/README.md) explains how and has a template.
+
+To change the code:
 
 1. Create a feature branch from `main` (`git checkout -b feature/my-change`); fork first if you cannot push to this repository. `main` is protected: changes reach it through pull requests only.
 2. Keep the safety model intact: no new side-effect path may bypass `ExecuteApprovedActionCommand` and `ExternalActionGuard`, and nothing extracted by a machine may be marked verified without a user action.
